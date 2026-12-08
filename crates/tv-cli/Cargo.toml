@@ -1,0 +1,17 @@
+[package]
+name = "tv-cli"
+description = "teraviewer のコアを操作する CLI"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "tv"
+path = "src/main.rs"
+
+[dependencies]
+tv-core = { path = "../tv-core" }
+
+[lints]
+workspace = true
