@@ -1,8 +1,8 @@
 # teraviewer 計画書（PLAN）
 
 - 作成日: 2026-12-09
-- 状態: S1 完了（コア: 保管場所の抽象、本の入れ物、画像の判定・縮小復号・余白検出・先読み。§8.7）。次は S2（コア: EPUB の解析）
-- 現在の版: v0.3.0（§10）
+- 状態: S2 完了（コア: EPUB の解析。OPF・目次・書字方向・難読化フォント・資源・本文の抽出と検索。§8.8）。次は S3（コア: PDF）
+- 現在の版: v0.4.0（§10）
 - 参照アプリ: ブック（Apple Books、macOS 27）＝ライブラリと EPUB の読書画面、プレビュー（Preview、macOS 27）＝PDF・画像の表示（§3）。利用者が「見立てどおり」と回答（§9.1 Q5）
 - 参考実装: 未定（§8.6 の候補を S0〜S2 で確かめる）
 
@@ -134,6 +134,10 @@ S0（2026-12-09）で候補ごとに最小の画面を作って計測し、**Tau
 | 4K の画像の先読み中のメモリのピーク（S0 の WebView での復号では 384〜460 MB） | S1 でコアの分を計測（1920 px 幅に縮小、100 ms ごとのめくりで 164〜169 MB。§11.2）。WebView へ渡した後の合計は S6 で計測 |
 | 空いた Mac での初回描画（S0 は負荷平均 3〜62 の中での計測） | S5 で再計測 |
 | ~~rar の展開の仕組み（`unrar` クレートは unRAR の独自ライセンス）~~ | S1 で確認済み（§8.6。クレートは MIT/Apache-2.0、同梱の unRAR のソースは独自ライセンスで組み込み・配布は可。macOS でビルドに追加の設定は不要）。RAR 4 形式の書庫・solid 書庫・分割書庫・暗号化された書庫は見本が無く未確認（S6 で実物に近い見本を作って確かめる） |
+| 書字方向の推定（簡略化した CSS の解釈。§8.8）が実物の日本語の本で当たるか（電書協の `vrtl`/`hltr` のクラス、子の要素だけに指定した本、`@import`） | S7 で手元の縦書き・横書きの本を開いて確かめる（S2 は作った素材と羅生門だけ） |
+| Adobe 方式の難読化フォント・EPUB 2 の固定レイアウト（Apple の display-options）の実物 | S2 は作った素材だけ。S7 で実物があれば確かめる |
+| UTF-8・UTF-16 以外（Shift_JIS 等）で書かれた XHTML | S2 は UTF-8 として読む（壊れた所は U+FFFD）。実物が出たら `encoding_rs` を検討 |
+| 本の XHTML に付ける CSP（`'self'` で本の資源を許す前提）と iframe・カスタム URL スキームの構成 | S7 で WebView に出して確かめる |
 | 冷えた状態（OS のファイルキャッシュに無い）で 1 GB の zip を開いて最初のページを出す時間 | S1 は作った直後のファイル（キャッシュに載った状態）で 68 ms。`purge` に管理者の権限が要るため未計測。S6 か S10（SMB）で測る |
 | zip の名前が UTF-8 でない（Windows で作った Shift_JIS の名前）ときの並び | S1 は `zip` クレートの CP437 の解釈のまま（並びが崩れる恐れ）。S6 で文字コードの推定（`encoding_rs` 等）を検討 |
 | HEIC の復号（tv-core は判定と寸法まで） | S6 の前に tv-mac（ImageIO の縮小しながらの復号）を作って確かめる。他 OS は libheif を検討 |
@@ -176,19 +180,19 @@ S0（2026-12-09）で候補ごとに最小の画面を作って計測し、**Tau
 | R-011 | zipとrar形式の圧縮ファイルを解凍せずに閲覧可能 | 必須 | 計画済 | S1、S6（画面） | S1 でコアは済んだ（zip・rar をディスクに展開せずページごとにメモリへ読む。zip 爆弾・`../` の対策、`tv info`・`tv page`。§8.7）。画面で読めるのは S6 |
 | R-012 | モバイルデバイスで、縦と横の両方の向きに対応 | 将来 | 将来 | 将来（iOS・Android 版） | 縦横で単ページ／見開きを自動で切り替える設計を S6 で入れておく |
 | R-013 | 全画面モードを搭載し、メニューバーやツールバーを非表示にできる | 高 | 計画済 | S6 | |
-| R-014 | EPUB: EPUB 2.0、EPUB 3.0に対応 | 必須 | 計画済 | S2（解析）、S7（表示） | |
-| R-015 | EPUB: EPUBの目次を表示可能 | 必須 | 計画済 | S2（nav・NCX の解析）、S7 | |
-| R-016 | EPUB: 日本語の縦書きと横書きを切り替え可能 | 必須 | 計画済 | S7 | 本の指定を既定にし、利用者が上書きできる |
+| R-014 | EPUB: EPUB 2.0、EPUB 3.0に対応 | 必須 | 計画済 | S2（解析）、S7（表示） | S2 で解析を作った（OCF・OPF の metadata・manifest・spine・rendition、固定レイアウト、表紙、資源を返す仕組み、`tv info`・`tv cover`。§8.8）。表示は S7 |
+| R-015 | EPUB: EPUBの目次を表示可能 | 必須 | 計画済 | S2（nav・NCX の解析）、S7 | S2 で nav（toc・page-list・landmarks）と NCX（navMap・pageList）・guide を同じ木の型にし、href を spine の位置と断片に解決した（`tv toc`。§8.8）。画面は S7 |
+| R-016 | EPUB: 日本語の縦書きと横書きを切り替え可能 | 必須 | 計画済 | S2（既定値の推定）、S7 | 本の指定を既定にし、利用者が上書きできる。S2 で既定値の推定（CSS の writing-mode と page-progression-direction）と、上書きに使う CSS（`direction::override_css`）を作った（§8.8）。切り替えの画面は S7 |
 | R-017 | EPUB: ルビを表示可能 | 必須 | 計画済 | S7 | |
-| R-018 | EPUB: 埋め込みフォントと外部フォントの両方に対応 | 高 | 計画済 | S7 | 難読化されたフォント（IDPF・Adobe 方式）の復号は S2 |
+| R-018 | EPUB: 埋め込みフォントと外部フォントの両方に対応 | 高 | 計画済 | S2（難読化の復号）、S7 | 難読化されたフォント（IDPF・Adobe 方式）の復号を S2 で作った（それ以外の暗号化は DRM として開かない。§8.8）。表示は S7 |
 | R-019 | EPUB: EPUBの画像を表示可能 | 必須 | 計画済 | S7 | |
 | R-020 | EPUB: EPUBの注釈を表示可能 | 中 | 計画済 | S7 | 脚注（`epub:type="noteref"`）をポップアップで出す |
 | R-021 | EPUB: EPUBのリンクをクリック可能 | 高 | 計画済 | S7 | 本の中のリンクは移動、外部リンクは既定のブラウザー |
 | R-022 | EPUB: EPUBのCSSを適用可能 | 必須 | 計画済 | S7 | |
 | R-023 | EPUB: 余白や行間を調整可能 | 高 | 計画済 | S7 | |
-| R-024 | EPUB: EPUBのページ番号を表示可能 | 中 | 計画済 | S7 | `page-list` があればそれ、無ければ表示上のページ数 |
+| R-024 | EPUB: EPUBのページ番号を表示可能 | 中 | 計画済 | S7 | `page-list` があればそれ、無ければ表示上のページ数。S2 で page-list（nav）・pageList（NCX）の解析は済んだ |
 | R-025 | EPUB: 時計を表示可能 | 低 | 計画済 | S7 | |
-| R-026 | EPUB: EPUBの文章を検索可能 | 高 | 計画済 | S2（本文の抽出）、S7（画面） | |
+| R-026 | EPUB: EPUBの文章を検索可能 | 高 | 計画済 | S2（本文の抽出）、S7（画面） | S2 で本文の抽出（ルビの rt・rp を除く。壊れた HTML は寛容に読む）、位置の手掛かり、NFKC で大文字小文字・全角半角を同一視する検索、`tv text`・`tv search` を作った（§8.8）。画面は S7 |
 | R-027 | EPUB: EPUBの文章をコピー可能 | 高 | 計画済 | S7 | |
 | R-028 | EPUB: EPUBの文章をハイライト可能 | 中 | 計画済 | S4（保存）、S9（画面） | 位置は EPUB CFI（Canonical Fragment Identifier）で持つ |
 | R-029 | 画像: JPEG、PNG、GIF、BMP、TIFF、HEICなどの画像形式に対応 | 必須 | 計画済 | S1（判定・寸法）、S6（表示） | S1 で先頭のバイトでの判定（JPEG・PNG・GIF・BMP・TIFF・WebP・HEIC・AVIF）、復号せずに寸法、縮小しながらの復号（HEIC・AVIF 以外）を作った。HEIC の復号は tv-mac（ImageIO）に回す（§6） |
@@ -219,7 +223,7 @@ S0（2026-12-09）で候補ごとに最小の画面を作って計測し、**Tau
 teraviewer/                Cargo ワークスペース
 ├── crates/tv-core/        GUI・OS 非依存のコア（入れ物・EPUB・PDF・画像・ライブラリ・読書位置・同期の併合）
 ├── crates/tv-mac/         macOS 固有の処理（HEIC の復号、ブックマーク付きのファイルアクセス、辞書の連携）。S1 以降で必要になったら作る
-├── crates/tv-cli/         コアを操作する CLI（`tv info|page|flip` は S1 で作った。`toc|text|cover` は S2 以降）
+├── crates/tv-cli/         コアを操作する CLI（`tv info|page|flip` は S1、`toc|text|search|cover` と EPUB の `info` は S2 で作った）
 ├── crates/tv-app/         Tauri 2 のアプリ（S5 で作る。default-members には入れない）
 └── ui/                    WebView の画面（素の HTML/JS/CSS。読書画面のページ割りの JS もここ）
 ```
@@ -233,7 +237,7 @@ teraviewer/                Cargo ワークスペース
 |---|---|---|---|---|
 | S0 | 【完了 v0.2.0】土台の計測と技術の確定。候補（Tauri 2／SwiftUI＋Rust）ごとに最小の画面（空の窓・縦書きとルビの EPUB の1章・4K の画像・PDF の1ページ）を作り、メモリ・初回描画・無操作時の CPU・バイナリの大きさ・ページめくりの時間を計測。参照アプリ（ブック・プレビュー）の同じ条件の値も比較の基準として測る | R-002、R-003 | §11 に記録。§1.3 を確定 | 0.2.0 |
 | S1 | 【完了 v0.3.0】コア: 保管場所の抽象（一覧・読み出し・範囲の読み出し。§9.1 Q4）、本の入れ物（単体ファイル・フォルダ・zip・rar）、項目の自然順の並べ替え、画像の形式の判定と寸法、余白の検出、先読みのキャッシュ（上限つき）。CLI の `tv info`・`tv page` | R-011、R-029、R-031、R-034 | 単体テスト（壊れた zip・zip 爆弾・`../` を含む名前を含む）が通る | 0.3.0 |
-| S2 | コア: EPUB の解析（OCF・OPF・spine・nav・NCX・page-list・`page-progression-direction`・書字方向・難読化フォント）、本文の文字の抽出（検索用）、資源を返す仕組み。CLI の `tv toc`・`tv text` | R-014、R-015、R-018、R-026 | EPUB 2・3 の見本で単体テストが通る | 0.4.0 |
+| S2 | 【完了 v0.4.0】コア: EPUB の解析（OCF・OPF・spine・nav・NCX・page-list・`page-progression-direction`・書字方向・難読化フォント）、本文の文字の抽出（検索用）、資源を返す仕組み。CLI の `tv toc`・`tv text` | R-014、R-015、R-018、R-026 | EPUB 2・3 の見本で単体テストが通る | 0.4.0 |
 | S3 | コア: PDF（S0 で選んだ仕組み）。ページの描画、しおり（目次）、リンク、ページラベル、文字の抽出、余白の検出 | R-035、R-036、R-038、R-039、R-040、R-043 | 単体テストと CLI での描画の確認 | 0.5.0 |
 | S4 | コア: ライブラリと読書の記録。書籍の ID（§4.2）、表紙の取り出しとキャッシュ、読書位置（EPUB は CFI、PDF・画像はページ）、ハイライトの保存、同期用の記録の形式と併合 | R-006、R-008、R-028、R-042 | 併合（同時の更新・削除）の単体テストが通る | 0.6.0 |
 | S5 | GUI の骨格: ライブラリの窓（表紙のグリッド／リスト、フォルダの追加）、ライト／ダーク、版の表示、読書の窓を開く。`.app` にして `/Applications` に入れる | R-008、R-009、R-010 | 画面の確認。ここから毎回入れ替える | 0.7.0 |
@@ -273,7 +277,8 @@ teraviewer/                Cargo ワークスペース
 |---|---|
 | zip | **採用（S1）** `zip` 9.9.0（MIT）。`default-features = false` に `deflate-flate2-zlib-rs`（Deflate の読み書き。flate2＋zlib-rs、純 Rust）だけを足した。理由: 漫画の zip は無圧縮か Deflate がほとんどで、AES・bzip2・LZMA・zstd 等の既定の機能は要らない。中央ディレクトリと必要な項目だけを `Read + Seek` で読むので、1 GB の zip も 2 ms で開ける（§11.2） |
 | rar | **採用（S1）** `unrar` 0.5.8。クレート（`unrar`・`unrar_sys`）は MIT OR Apache-2.0。同梱の unRAR の C++ のソースは unRAR の独自ライセンス（`unrar_sys/vendor/unrar/license.txt`）: RAR 互換の圧縮ソフトの開発・RAR の圧縮方式の再現に使わない限り、どのソフトにも無償で組み込め、配布もできる。改変したソースを配布するときはその段落を含める。個人用の閲覧ソフトの用途は問題ない（AI の解釈）。ビルドは `cc` で C++ を Xcode の clang でコンパイルし、追加の設定は不要だった（初回のリリースビルドで約 30 秒）。制約: unRAR はファイルのパスでしか開けない（`Read + Seek` を渡せない）ので、rar は実体のパスがある保管場所でだけ開ける。また先頭から順にたどる仕組みなので、ページを読むたびに開き直して目的の項目まで進む（solid 書庫では前の項目の展開も要る。未計測） |
-| EPUB の解析 | 自作（`roxmltree`、`quick-xml`）。`epub` クレート等は機能の不足を確かめてから判断 |
+| EPUB の解析 | **採用（S2）** 自作＋`quick-xml` 0.42.0（MIT、`default-features = false`。依存は memchr だけで、memchr は S1 で既に入っていた）。理由: ストリーム型で DTD の実体・外部実体を展開せず（XXE・billion laughs の対策が要らない）、木を作る・作らないを自分で選べる（本文の抽出は木を作らずに流す）。`roxmltree` は DTD を既定で拒み（`<!DOCTYPE html>` の付いた XHTML が読めない）、許すと DTD の実体を展開するので採らなかった。`epub` クレート等は、nav・page-list・rendition・難読化フォント・寛容な HTML の読み取りを揃えたものが無く、使わなかった。壊れた HTML は自前の寛容な字句解析（`epub::markup`）で読む（HTML5 の解析器 `html5ever` は依存が大きく見送った） |
+| SHA-1 | **採用（S2）** `sha1` 0.11.0（RustCrypto、MIT/Apache-2.0、`default-features = false`）。IDPF 方式の難読化フォントの鍵を作るためだけ。新たに入ったのは digest・block-buffer・crypto-common・hybrid-array・typenum・cpufeatures 等（いずれも RustCrypto の小さなクレート） |
 | EPUB のページ割り | foliate-js（MIT、縦書き・CFI・検索を持つ）を候補として S0 で試す。自作なら CSS の段組み |
 | PDF | `pdfium-render`（MIT/Apache-2.0）＋ PDFium のビルド済みライブラリ（BSD）、または PDFKit。MuPDF は AGPL のため使わない |
 | 画像 | **採用（S1）** `image` 0.25.10（MIT/Apache-2.0）。`default-features = false` に `png`・`gif`・`bmp`・`tiff`・`webp`（いずれも純 Rust）。rayon と、使わない形式（AVIF・EXR・QOI 等）を外した。JPEG は `jpeg-decoder` 0.3.2（MIT/Apache-2.0、`default-features = false` で rayon なし）: DCT の縮小（1/2・1/4・1/8）で復号できるため（`image` 0.25 の JPEG は zune-jpeg で、縮小しながらの復号を持たない）。jpeg-decoder は保守のみの状態（新機能は入らない）だが、JPEG の仕様は変わらないので受け入れる。HEIC・AVIF は判定と寸法（ISOBMFF の `ispe`・`irot` を自前で読む）だけで、復号は tv-mac の ImageIO に回す |
@@ -282,6 +287,8 @@ teraviewer/                Cargo ワークスペース
 | テストの素材 | `jpeg-encoder` 0.7.1（MIT/Apache-2.0）。dev-dependencies だけ（製品のバイナリには入らない）。JPEG の素材をテストの中で作る |
 
 依存を足した影響（S1）: tv-core の通常の依存は 56 クレート（tv-core を含む）。`tv`（tv-cli のリリースビルド）は 427,376 バイト（v0.2.0）→ 2,404,640 バイト（v0.3.0、2.3 MiB）。§11.1 のバイナリの上限（30 MB）の中。
+
+依存を足した影響（S2）: `quick-xml`・`sha1` で tv-core の通常の依存は 56 → 64 クレート（`cargo tree -e normal` の重複を除いた数。tv-core を含む）。`tv` は 2,404,640 バイト（v0.3.0）→ 2,715,840 バイト（v0.4.0、2.6 MiB。EPUB の解析・CLI の追加を含めて +311 KB）。
 
 ### 8.7 S1 の詳細
 
@@ -321,6 +328,67 @@ tv flip <パス> [--width N] [--height N] [--count N] [--interval-ms N]   先読
 - rar は実体のパスがある保管場所でだけ開ける。RAR 5 の見本でだけ確かめた（§6）。
 - zip の名前が UTF-8 でないときは CP437 として読む（Shift_JIS の名前の並びは崩れうる。§6）。
 - `tv flip` で間を空けずにめくり続けると、復号（4K→1920 px で約 60 ms／枚、2 本）が追いつかず待ちが出る。100 ms ごとのめくりなら 99% が 1 ms 未満（§11.2）。
+
+### 8.8 S2 の詳細
+
+作ったもの（`crates/tv-core/src/epub/`。GUI・OS 非依存、`unsafe` なし、失敗は `tv_core::Error`。DRM 用に `Error::Drm` を足した）:
+
+| モジュール | API | 内容 |
+|---|---|---|
+| `epub` | `Epub::open(storage, path, EpubLimits)`・`open_local`・`from_reader`、`is_epub`・`is_epub_local`、`metadata`・`version`・`spine`・`manifest`・`navigation`・`direction`・`rendition`・`is_fixed_layout`・`cover`・`read_cover`・`resource`・`resource_for_url_path`・`spine_index_of`・`chapter_text`・`text_index`・`encryption`・`warnings` | 入れ物は zip（S1 の `Storage` の範囲の読み出し）と展開済みのフォルダ。`mimetype` → `META-INF/container.xml` → rootfile（OPF）の順にたどり、container.xml が無ければ浅い所の `.opf` を探す。zip の名前は NFC で引き、無ければ小文字で引く（大文字小文字を取り違えた本の対策）。`Epub` は `Send + Sync`（zip の読み出しは `Mutex` で 1 本ずつ） |
+| `epub::opf` | `Package`・`Metadata`・`ManifestItem`・`SpineItem`・`Rendition`・`Layout`・`Spread`・`PageSpread`・`PageProgression` | metadata（題名は EPUB 3 の `title-type` が `main` のもの、著者、言語、識別子と一意の識別子、出版者、日付、`dcterms:modified`、`primary-writing-mode`）、manifest（href のパーセントエンコードを戻す。本の外を指すものはパス無し＋警告）、spine（`linear`、`page-progression-direction`、`page-spread-left/right`・`rendition:page-spread-center`、項目ごとの `rendition:layout-*`・`rendition:spread-*`）、rendition（`layout`・`spread`・`orientation`。EPUB 2 の `<meta name="fixed-layout">` と Apple の `com.apple.ibooks.display-options.xml` も固定レイアウトとみなす）、guide。表紙は `properties="cover-image"` → `<meta name="cover">`（id、無ければ href）→ id か href に cover を含む画像（推測による最後の手段） |
+| `epub::nav` | `Navigation { toc, page_list, landmarks, source }`・`TocEntry { label, href, target, kind, children }`・`Target { path, fragment, spine_index }` | EPUB 3 の nav（`epub:type` と ARIA の `doc-toc`・`doc-pagelist`）を優先し、目次が無ければ NCX の navMap。page-list は nav、無ければ NCX の pageList。landmarks は nav、無ければ EPUB 2 の guide。名前からルビの rt・rp を除く。href は文書の位置から解決し、spine の位置と断片にする |
+| `epub::direction` | `Direction { writing_mode, writing_mode_source, progression, progression_source }`・`WritingMode`・`DirectionSource`・`override_css` | 書字方向の推定（下記） |
+| `epub::crypto` | `Encryption`・`Obfuscation`・`idpf_key`・`adobe_key`・`deobfuscate` | `META-INF/encryption.xml`。IDPF 方式（一意の識別子から空白を除いた文字列の SHA-1 で先頭 1040 バイトを XOR）と Adobe 方式（UUID の 16 バイトで先頭 1024 バイト）を `resource` で復号して返す。それ以外の方式が 1 つでもあれば `Error::Drm` で開かない（§2） |
+| `epub::path` | `CONTENT_SECURITY_POLICY`・`Href`・`resolve_href`・`request_path`・`percent_decode`・`normalize_path`・`mime_for` | 本の中のパスの解決（相対パス・`#`・`?`・`/` 始まり・パーセントエンコード。戻してから `..` を畳み、根より上へ出るものは `InvalidPath`。`http:` 等は `Href::External`）。MIME は拡張子を優先し、知らない拡張子だけ manifest の申告（知っている型に限る）を使う |
+| `epub::text` | `ChapterText { text, char_len, anchors, lenient }`・`TextAnchor { char_offset, steps, id }`・`TextIndex::search`・`SearchHit`・`normalize_for_search` | 本文の抽出と検索（下記） |
+| `epub::markup`（crate の中だけ） | `parse_tree`・`parse` | XML・HTML の読み取り。厳密な XML（quick-xml）→ 読めなければ寛容な字句解析。木を作る読み手と、木を作らずに流す読み手（本文の抽出）がある |
+
+書字方向の推定（R-016 の既定値）:
+
+- spine の linear な本文の文書から等間隔に最大 12 個を見本にし、各文書の頭（64 KiB）から `<html>`・`<body>` の class・id・style 属性と、`<link rel="stylesheet">`・`<style>` を読む（文書全体は読まない）。
+- CSS は `writing-mode`・`-epub-writing-mode`・`-webkit-writing-mode`・`-ms-writing-mode`（古い `tb-rl` 等も）を持つ規則だけを集め（`@media`・`@supports` の中も）、セレクターの最後の部分が `html`・`body`・`:root`・`*`・クラス・id で `<html>`・`<body>` に当たるものを採る。後の規則が勝つ（詳細度は見ない）。`<body>` の指定を `<html>` より、style 属性を規則より優先する。
+- 文書ごとの判定の多数決（同数なら縦書き）。CSS に手掛かりが無ければ OPF の `primary-writing-mode`、それも無ければ「言語が日本語・中国語・韓国語で右開き → 縦書き（推定）」、それ以外は横書き（既定値）。
+- ページの進む向きは spine の `page-progression-direction`、無ければ `primary-writing-mode` の `horizontal-rl` → 右開き、無ければ縦書き（vertical-rl）→ 右開き・横書き → 左開き（推定）。手掛かりが何も無ければ左開き（既定値）。
+- 利用者の縦書き↔横書きの切り替え（S7）は、`direction::override_css(mode)` の CSS（`!important`）を画面側が本の CSS の後に足して上書きする（本のファイルは書き換えない）。利用者の ConvertEPUB（読むだけで参照）も `!important` の CSS で上書きして変換している。
+
+本文の抽出と検索（R-026）:
+
+- 本文は spine の XHTML（`application/xhtml+xml`・`text/html`）から取る。`rt`・`rp`・`script`・`style`・`head`・`template`・`noscript` の中を外す。ブロック要素の境目と `<br>` で改行し、ASCII の空白の並びは 1 つにまとめる（全角の空白は残す）。
+- 位置の手掛かり: ブロック要素ごとに、文字の位置（Unicode のスカラー値の数）、`<html>` からの道筋（EPUB CFI の偶数の番号。`/4/2/6` → `[4, 2, 6]`）、id を持つ。S4（CFI での読書位置）と S7（検索結果へ移動）で使う。
+- 検索: NFKC に正規化して小文字にしてから比べる。基底の文字と後ろの結合文字（半角の濁点・半濁点を含む）をまとめて正規化し、当たった所を元の文字の位置に戻す（「ｶﾞ」で「ガ」、「か＋゛」で「が」が当たる）。ひらがなとカタカナは区別する。索引（`TextIndex`）はメモリにだけ置き、ディスクには書かない。
+- 厳密な XML で読めなければ寛容な読み方に落とす（閉じ忘れ・裸の `&`・引用符の無い属性・`<br>`。`p`・`li`・`dt`/`dd`・`tr`/`td`・`rt`/`rp` の省略された閉じタグを HTML の規則の一部に従って補う）。
+
+安全策（§5）の実装:
+
+- XML: DTD は読み飛ばし、外部実体・DTD で宣言した実体を展開しない。展開するのは XML の 5 つ、数値の文字参照、よく使う HTML の名前付き実体（約 60）だけで、知らない実体は `&name;` のまま文字として残す。billion laughs と XXE を単体テストで確かめた。
+- 上限（`EpubLimits` の既定）: zip の項目・manifest・spine の項目 10 万、資源 1 つの展開後 256 MiB、XML・XHTML 1 つ 32 MiB、要素の入れ子 256 段、文書 1 つの節 200 万、書字方向の判定で読む CSS 1 つ 2 MiB。zip の申告の大きさが嘘でも上限＋1 バイトで止める。
+- 壊れた本: OPF が無い・OPF に package が無いものは `Corrupt`。mimetype・container.xml の欠け、manifest に無い idref、本の外を指す href、読めない nav・NCX は `warnings()` に記録して続ける。読めない章（上限超えを含む）は `text_index()` の `errors` に記録して空の章にする。途中で切った・中身を壊した EPUB で panic しないことを確かめた。
+- 資源: 本の外を指すパスは `InvalidPath`。MIME は拡張子を優先する（画像を `text/html` と申告されても HTML として返さない）。CSP（`CONTENT_SECURITY_POLICY`）は `default-src 'none'`・`script-src 'none'` で、本の資源（`'self'`）と `data:` の画像・CSS・フォント・音声だけを許す。
+
+テスト: 86 件（S1 の 51 件＋S2 の 35 件、`cargo test`）。素材はテストの中で作る: EPUB 3 の nav 版（縦書き・右開き・表紙・page-list・landmarks・ルビ・パーセントエンコードの名前・難読化フォント 2 種）、EPUB 2 の NCX 版（guide・`<meta name="cover">`・壊れた HTML）、固定レイアウト（`page-spread-*`）、DRM の encryption.xml、XXE・billion laughs の OPF、container.xml の無いもの、深い入れ子、展開済みのフォルダ、途中で切った・壊した zip。羅生門（prototypes の S0 の素材）は読むだけで確かめる（無ければ飛ばす）。
+
+CLI（`tv`）:
+
+```text
+tv info <epub>                    EPUB なら題名・著者・言語・識別子・EPUB の版・書字方向・レイアウト・章数・目次の項目数・表紙・注意
+tv toc <epub>                     目次・ページ番号の一覧・ランドマーク（行き先の章と断片）
+tv text <epub> [--chapter N]      本文の文字（ルビを除く）
+tv search <epub> <語> [--max N]   検索（前後 12 字と、含むブロックの id）
+tv cover <epub> -o <出力>         表紙の画像をそのまま書き出す
+```
+
+`tv info` は中身で EPUB かを判定し（`is_epub`）、EPUB でなければ S1 の表示にする。`TERAVIEWER_MEASURE=1` で開く・抽出・索引・検索の時間を標準エラーに出す。計測用の大きな EPUB は `cargo run --release -p tv-core --example make_bench_epub -- <出力.epub> [章=100] [1 章の字数=10000]` で作る（リポジトリには置かない）。
+
+制限・推測:
+
+- 書字方向の CSS の解釈は簡略化している（詳細度・子孫セレクター・`@import`・`:not()` 等を見ない）。`<html>`・`<body>` ではなく段落等の子の要素だけに縦書きを指定した本は、CSS からは判定できず、日本語で右開きなら推定で縦書き、そうでなければ横書きになる。実物の日本語の本での確かめは S7（§6）。
+- XHTML の文字コードは UTF-8 と UTF-16（BOM あり）だけを扱う。Shift_JIS 等の宣言は見ずに UTF-8 として読む（壊れた所は U+FFFD。§6）。
+- 位置の手掛かりの道筋は、寛容な読み方をした壊れた文書ではブラウザーが作る DOM とずれうる。文字の位置は Unicode のスカラー値の数で、JavaScript の UTF-16 の位置とは違う（S7 で変換する）。
+- 検索の索引は 1 文字あたり約 12 バイトの対応表を持つ（100 万字でメモリのピーク 29 MB。§11.2）。足りなくなったら S7 で章ごとに作って捨てる等に変える。
+- 固定レイアウトの各ページの大きさ（XHTML の `viewport`）は読んでいない（S7）。メディアオーバーレイ（SMIL）・EPUB 3 の collection は扱わない。
+- Adobe 方式の鍵は一意の識別子、無ければ UUID の形をした識別子から作る。実物の Adobe 方式の本では確かめていない（§6）。
+- CSP は S7 で iframe とカスタム URL スキームの構成を決めたら見直す（本の資源を `'self'` で許す前提。推測）。
 
 ---
 
@@ -371,6 +439,7 @@ tv flip <パス> [--width N] [--height N] [--count N] [--interval-ms N]   先読
 | 0.1.0 | 2026-12-09 | 初版（PLAN.md 作成、要望 43 件の転記、ステップの設計、Cargo ワークスペース作成） |
 | 0.2.0 | 2026-12-09 | S0: Tauri 2 と SwiftUI＋Rust の試作と計測。フロントエンドを Tauri 2、PDF を PDFium に決定 |
 | 0.3.0 | 2026-12-09 | S1: 保管場所の抽象、本の入れ物（単体の画像・フォルダ・zip・rar）、画像の判定・寸法・縮小しながらの復号・余白の検出・先読みのキャッシュ、CLI の `tv info`・`tv page`・`tv flip`（R-011・R-029・R-031・R-034） |
+| 0.4.0 | 2026-12-09 | S2: EPUB の解析（OCF・OPF・spine・rendition・nav・NCX・page-list・書字方向の推定・難読化フォントの復号・DRM の判定・資源を返す仕組みと CSP・本文の抽出と NFKC の検索）、CLI の `tv info`（EPUB）・`tv toc`・`tv text`・`tv search`・`tv cover`（R-014・R-015・R-018・R-026） |
 
 ---
 
@@ -420,6 +489,17 @@ S1（2026-12-09）の条件: 同じ Mac、`tv` のリリースビルド、負荷
 | 2026-12-09 | 余白の検出 | 1200×1800 の PNG（白い余白とページ番号） / 1920×1080（余白なし） | 3.9 ms / 0.2 ms |
 | 2026-12-09 | バイナリ | `tv`（リリース） | 2,404,640 バイト（2.3 MiB）。v0.2.0 は 427,376 バイト（§8.6） |
 
+S2（2026-12-09）の条件: 同じ Mac、`tv` のリリースビルド、負荷平均 約 3。素材は `make_bench_epub` で作った EPUB 3（100 章、1 章約 1 万字、本文の合計 1,028,012 字、ルビ入りの縦書き、XHTML の合計 4.3 MiB、zip 198 KiB）。作った直後のファイルなので OS のファイルキャッシュに載った状態。時間は 5〜6 回の中央値（初回は別に書く）。メモリは `/usr/bin/time -l` の peak memory footprint。計測の後に素材は消した。
+
+| 日付 | 項目 | 条件 | 結果 |
+|---|---|---|---|
+| 2026-12-09 | EPUB を開く | `tv info big.epub`（container.xml・OPF・nav の解析、書字方向の判定で 12 文書の頭と CSS を読む） | 1.6 ms（素材を作り直して 7 回とも 1.6 ms。最初の計測では初回 6.9 ms、続けて 3.9→1.7 ms と下がった）。メモリのピーク 2.3 MB |
+| 2026-12-09 | 本文の抽出 | `tv text big.epub`（100 章を順に読んで出力。章ごとに捨てる） | 24.4 ms（102 万字）。メモリのピーク 2.4 MB |
+| 2026-12-09 | 検索の索引を作る | `tv search` の中（100 章の抽出＋NFKC の正規化と位置の対応表） | 73.8 ms |
+| 2026-12-09 | 検索 | 「羅生門」（11,373 件）/ 当たり無し（「ｚｚｚ」） | 4.6 ms / 0.63 ms。メモリのピーク 28.8 MB / 23.4 MB（索引を含む） |
+| 2026-12-09 | 小さな本 | 羅生門（1 章・5,818 字） | 開く 0.3 ms、索引 0.5 ms、検索 0.02 ms |
+| 2026-12-09 | バイナリ | `tv`（リリース） | 2,715,840 バイト（2.6 MiB）。v0.3.0 は 2,404,640 バイト（§8.6） |
+
 ---
 
 ## 12. 気づきの台帳（distill 待ち）
@@ -437,6 +517,10 @@ S1（2026-12-09）の条件: 同じ Mac、`tv` のリリースビルド、負荷
 | 2026-12-09 | `unrar` クレートはファイルのパスでしか書庫を開けない（`Read + Seek` を渡せない）。ネットワークの保管場所を抽象化するなら、rar だけは一時ファイル等の別の道が要る | S1、R-011 | 候補 |
 | 2026-12-09 | 先読みのキャッシュのメモリのピークは「キャッシュの上限＋復号の作業（約 70 MB、2 本）」になった。上限はメモリの予算から逆算して決める（S1 では 160 MiB → 96 MiB で 259 → 167 MB） | S1、R-034 | 候補 |
 | 2026-12-09 | macOS の `/usr/bin/time -l` は peak memory footprint（phys_footprint の最大）も出す。CLI の計測なら `footprint` を別に呼ばなくてよい | S1 | 候補 |
+| 2026-12-09 | `quick-xml` 0.42 は DTD の実体も外部実体も展開せず、テキスト中の実体参照を `Event::GeneralRef` として分けて返す。知らない実体の扱い（文字のまま残す等）は自分で書く。`roxmltree` は DTD を既定で拒む（`<!DOCTYPE html>` の付いた XHTML が読めない）ので、EPUB の XHTML には向かない | S2、R-014 | 候補 |
+| 2026-12-09 | NFKC を 1 文字ずつかけると、半角カナの濁点（ﾞ U+FF9E）が結合文字 U+3099 になるだけで前の文字と合成されず「ｶﾞ」が「ガ」に当たらない。基底の文字と後ろの結合文字・半角の濁点をまとめて正規化し、元の位置への対応表を持つ | S2、R-026 | 候補 |
+| 2026-12-09 | Rust の生文字列 `r#"…"#` は中に `"#`（`href="#id"`・`refines="#t"`）があるとそこで閉じる。XML・HTML の素材は `r##"…"##` で書く | S2 | 候補 |
+| 2026-12-09 | `cargo build -p A --example X` は X だけを作り、A のバイナリは作り直さない。計測の前に `cargo build --release -p <bin のクレート>` を別に実行しないと古いバイナリで測ってしまう | S2 | 候補 |
 
 ---
 

@@ -1,6 +1,6 @@
 //! tv-core の失敗を表す独自のエラー型。
 //!
-//! 外部から来るファイル（壊れた・悪意のある zip・rar・画像）を解釈するので、失敗は panic せずに
+//! 外部から来るファイル（壊れた・悪意のある zip・rar・画像・EPUB）を解釈するので、失敗は panic せずに
 //! すべてこの型で返す（PLAN §5）。
 
 use std::fmt;
@@ -35,6 +35,8 @@ pub enum Error {
     },
     /// 先読みの依頼が取り消された、または先読みのスレッドが止まった。
     Cancelled,
+    /// DRM 付きの本（PLAN §2 で対象外）。
+    Drm(String),
 }
 
 impl fmt::Display for Error {
@@ -56,6 +58,7 @@ impl fmt::Display for Error {
                 )
             }
             Error::Cancelled => write!(f, "取り消された"),
+            Error::Drm(m) => write!(f, "DRM 付きの本は対象外: {m}"),
         }
     }
 }
