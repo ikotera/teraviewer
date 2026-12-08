@@ -14,10 +14,15 @@ jpeg-decoder = { version = "0.3.2", default-features = false }
 unicode-normalization = "0.1.26"
 quick-xml = { version = "0.42.0", default-features = false }
 sha1 = { version = "0.11.0", default-features = false }
+# S4: 書籍 ID（先頭と末尾の一部・全体のハッシュ）。sha1 と同じ RustCrypto の digest 0.11 を共有する
+sha2 = { version = "0.11.3", default-features = false }
+# S4: ライブラリ・読書の記録（PLAN §9.1 Q6）。SQLite を同梱してビルドする（OS の SQLite の版に左右されない）
+rusqlite = { version = "0.43.0", default-features = false, features = ["bundled"] }
+# S4: 読書の記録の値（JSON）と同期用の記録ファイル（PLAN §4.3）
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.157"
+# S4: 表紙のサムネイルを JPEG で書く（S1 までは dev-dependencies だった。依存の無い純 Rust）
+jpeg-encoder = "0.7.1"
 
 [lints]
 workspace = true
-
-[dev-dependencies]
-# テストと計測の素材（JPEG）を作るためだけに使う（製品のバイナリには入らない）
-jpeg-encoder = "0.7"

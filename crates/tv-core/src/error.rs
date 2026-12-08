@@ -43,6 +43,8 @@ pub enum Error {
     Timeout(String),
     /// 外部のライブラリ（PDFium）が無い・読み込めない。
     Library(String),
+    /// ライブラリのデータベース（SQLite）の失敗。
+    Database(String),
 }
 
 impl fmt::Display for Error {
@@ -68,6 +70,7 @@ impl fmt::Display for Error {
             Error::Password(m) => write!(f, "パスワードで保護されている: {m}"),
             Error::Timeout(m) => write!(f, "時間の上限を超えた: {m}"),
             Error::Library(m) => write!(f, "ライブラリを使えない: {m}"),
+            Error::Database(m) => write!(f, "データベースの失敗: {m}"),
         }
     }
 }
@@ -128,5 +131,21 @@ impl From<jpeg_decoder::Error> for Error {
 impl From<unrar::error::UnrarError> for Error {
     fn from(e: unrar::error::UnrarError) -> Self {
         Error::Corrupt(format!("rar: {e}"))
+    }
+}
+
+impl From<rusqlite::Error> for Error {
+    fn from(e: rusqlite::Error) -> Self {
+        Error::Database(e.to_string())
+    }
+}
+
+impl From<serde_json::Error> for Error {
+    fn from(e: serde_json::Error) -> Self {
+        if e.is_io() {
+            Error::Io(io::Error::other(e.to_string()))
+        } else {
+            Error::Corrupt(format!("JSON: {e}"))
+        }
     }
 }

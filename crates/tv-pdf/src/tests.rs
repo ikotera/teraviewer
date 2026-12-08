@@ -656,3 +656,39 @@ fn many_threads_share_one_pdfium_thread() -> Result<()> {
     assert_eq!(other.render(0, &RenderOptions::width(50))?.image.width, 50);
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// tv-core のライブラリに渡す仕組み（S4）
+
+#[test]
+fn handler_reads_meta_and_renders_cover_for_the_library() -> Result<()> {
+    use tv_core::inspect::{self, BookFormat, PdfHandler};
+    need_pdfium!();
+    let dir = std::env::temp_dir().join(format!("tv-pdf-handler-{}", std::process::id()));
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("a.pdf"), testpdf::build(&sample()))?;
+    let mut locked = sample();
+    locked.encrypt = Some(("user".into(), "owner".into()));
+    std::fs::write(dir.join("locked.pdf"), testpdf::build(&locked))?;
+    let s: Arc<dyn tv_core::storage::Storage> = Arc::new(LocalStorage::new(&dir));
+    let h = PdfiumHandler::default();
+    let m = h.inspect(s.as_ref(), "a.pdf")?;
+    assert_eq!((m.title.as_deref(), m.pages), (Some("テスト文書"), 5));
+    let info = inspect::inspect(s.clone(), "a.pdf", BookFormat::Pdf, Some(&h))?;
+    assert_eq!(info.pages, Some(5));
+    // 1 ページ目（612×792 点）を長い辺 512 に
+    let img =
+        inspect::cover_image(s.clone(), "a.pdf", BookFormat::Pdf, 512, Some(&h))?.expect("表紙");
+    assert_eq!(img.height, 512);
+    assert!((img.width as i32 - 396).abs() <= 1, "{}", img.width);
+    // パスワード付きは「表紙なし」、情報は失敗（ライブラリには理由つきで載る）
+    assert!(
+        inspect::cover_image(s.clone(), "locked.pdf", BookFormat::Pdf, 512, Some(&h))?.is_none()
+    );
+    assert!(matches!(
+        h.inspect(s.as_ref(), "locked.pdf"),
+        Err(Error::Password(_))
+    ));
+    let _ = std::fs::remove_dir_all(&dir);
+    Ok(())
+}

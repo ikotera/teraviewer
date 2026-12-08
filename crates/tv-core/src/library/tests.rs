@@ -1,0 +1,688 @@
+//! ライブラリの単体テスト。素材（EPUB・zip・画像のフォルダ・展開済みの EPUB・壊れた本）はテストの中で作る。
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use std::io::{Cursor, Write};
+use std::sync::atomic::AtomicBool;
+
+use super::*;
+use crate::cover::{CoverCache, CoverState};
+use crate::device::load_or_create;
+use crate::record::{PageLayout, ReadingDirection};
+use crate::testutil::{TempDir, jpeg, png, zip};
+
+/// 表紙つきの小さな EPUB 3。
+pub(crate) fn epub(title: &str, author: &str) -> Vec<u8> {
+    let opf = format!(
+        r##"<?xml version="1.0" encoding="UTF-8"?>
+<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="uid">
+<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+<dc:identifier id="uid">urn:uuid:{title}</dc:identifier><dc:title>{title}</dc:title>
+<dc:creator>{author}</dc:creator><dc:language>ja</dc:language>
+</metadata>
+<manifest>
+<item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav"/>
+<item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/>
+<item id="cover" href="cover.png" media-type="image/png" properties="cover-image"/>
+</manifest>
+<spine><itemref idref="c1"/></spine>
+</package>"##
+    );
+    let nav = r##"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><body>
+<nav epub:type="toc"><ol><li><a href="c1.xhtml">一</a></li></ol></nav></body></html>"##;
+    let c1 = r##"<?xml version="1.0" encoding="UTF-8"?>
+<html xmlns="http://www.w3.org/1999/xhtml"><body><p>本文</p></body></html>"##;
+    let cover = png(300, 450, |x, y| [(x % 256) as u8, (y % 256) as u8, 80, 255]);
+    let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    w.start_file("mimetype", stored).unwrap();
+    w.write_all(b"application/epub+zip").unwrap();
+    for (name, data) in [
+        (
+            "META-INF/container.xml",
+            br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec(),
+        ),
+        ("OEBPS/content.opf", opf.into_bytes()),
+        ("OEBPS/nav.xhtml", nav.as_bytes().to_vec()),
+        ("OEBPS/c1.xhtml", c1.as_bytes().to_vec()),
+        ("OEBPS/cover.png", cover),
+    ] {
+        w.start_file(name, stored).unwrap();
+        w.write_all(&data).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+fn cbz(seed: u8, pages: usize) -> Vec<u8> {
+    let imgs: Vec<(String, Vec<u8>)> = (0..pages)
+        .map(|i| {
+            (
+                format!("{:03}.jpg", i + 1),
+                jpeg(64, 96, seed.wrapping_add(i as u8)),
+            )
+        })
+        .collect();
+    let refs: Vec<(&str, &[u8])> = imgs
+        .iter()
+        .map(|(n, d)| (n.as_str(), d.as_slice()))
+        .collect();
+    zip(&refs, false)
+}
+
+/// 本のフォルダ（EPUB 2 冊・cbz・画像のフォルダ・展開済みの EPUB・PDF もどき・壊れた zip・本でないもの）。
+fn make_books(root: &Path) {
+    std::fs::create_dir_all(root.join("漫画/巻1")).unwrap();
+    std::fs::create_dir_all(root.join("小説")).unwrap();
+    std::fs::create_dir_all(root.join(".teraviewer/sync")).unwrap();
+    std::fs::create_dir_all(root.join("@eaDir/x")).unwrap();
+    std::fs::write(
+        root.join("小説/第2巻.epub"),
+        epub("吾輩は猫である 2", "夏目漱石"),
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("小説/第10巻.epub"),
+        epub("吾輩は猫である 10", "夏目漱石"),
+    )
+    .unwrap();
+    std::fs::write(root.join("漫画/a.cbz"), cbz(1, 3)).unwrap();
+    std::fs::write(root.join("漫画/巻1/001.jpg"), jpeg(64, 96, 9)).unwrap();
+    std::fs::write(root.join("漫画/巻1/002.jpg"), jpeg(64, 96, 8)).unwrap();
+    std::fs::write(root.join("broken.cbz"), b"PK\x03\x04garbage").unwrap();
+    std::fs::write(root.join("doc.pdf"), b"%PDF-1.7\n% not really\n").unwrap();
+    std::fs::write(root.join("memo.txt"), b"not a book").unwrap();
+    std::fs::write(root.join("@eaDir/x/y.cbz"), cbz(2, 1)).unwrap();
+    std::fs::write(root.join(".teraviewer/sync/x.json"), b"{}").unwrap();
+    // 展開済みの EPUB
+    let ex = root.join("展開");
+    std::fs::create_dir_all(ex.join("META-INF")).unwrap();
+    std::fs::create_dir_all(ex.join("OEBPS")).unwrap();
+    let mut a = zip::ZipArchive::new(Cursor::new(epub("展開した本", "著者"))).unwrap();
+    for i in 0..a.len() {
+        let mut f = a.by_index(i).unwrap();
+        let name = f.name().unwrap().to_string();
+        let mut buf = Vec::new();
+        std::io::Read::read_to_end(&mut f, &mut buf).unwrap();
+        std::fs::write(ex.join(name), buf).unwrap();
+    }
+}
+
+fn scan(lib: &Library) -> ScanReport {
+    lib.scan(
+        &ScanOptions::default(),
+        &AtomicBool::new(false),
+        &mut |_| {},
+    )
+    .unwrap()
+}
+
+fn titles(lib: &Library, q: &BookQuery) -> Vec<String> {
+    lib.books(q).unwrap().into_iter().map(|b| b.title).collect()
+}
+
+#[test]
+fn schema_is_versioned_and_migrations_apply_in_order() -> Result<()> {
+    let dir = TempDir::new("lib-schema")?;
+    let lib = Library::open(dir.path())?;
+    assert_eq!(lib.schema_version()?, MIGRATIONS.len() as u32);
+    drop(lib);
+    // 開き直しても移行は当て直さない
+    assert_eq!(Library::open(dir.path())?.schema_version()?, 1);
+
+    // 版を上げる移行の仕組み（仮の移行で確かめる）
+    let mut conn = Connection::open(dir.path().join("t.sqlite3"))?;
+    assert_eq!(migrate(&mut conn, &["CREATE TABLE a (x)"])?, 1);
+    assert_eq!(
+        migrate(
+            &mut conn,
+            &["CREATE TABLE a (x)", "ALTER TABLE a ADD COLUMN y"]
+        )?,
+        2
+    );
+    conn.execute("INSERT INTO a (x, y) VALUES (1, 2)", [])?;
+    // 失敗した移行は版を上げない（取り消される）
+    assert!(migrate(&mut conn, &["", "", "CREATE TABLE b (; broken"]).is_err());
+    let v: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+    assert_eq!(v, 2);
+    // このアプリより新しい版は開かない
+    conn.pragma_update(None, "user_version", 99)?;
+    assert!(matches!(
+        migrate(&mut conn, MIGRATIONS),
+        Err(Error::Unsupported(_))
+    ));
+    let main = Connection::open(dir.path().join(DB_FILE))?;
+    main.pragma_update(None, "user_version", 5)?;
+    drop(main);
+    assert!(matches!(
+        Library::open(dir.path()),
+        Err(Error::Unsupported(_))
+    ));
+    Ok(())
+}
+
+#[test]
+fn scan_finds_books_and_is_incremental() -> Result<()> {
+    let dir = TempDir::new("lib-scan")?;
+    let books = dir.path().join("books");
+    make_books(&books);
+    let lib = Library::open(&dir.path().join("data"))?;
+    let f = lib.add_folder(&books)?;
+    assert_eq!(lib.add_folder(&books)?.id, f.id, "同じフォルダは 1 つ");
+    let mut phases = Vec::new();
+    let r = lib.scan(&ScanOptions::default(), &AtomicBool::new(false), &mut |p| {
+        phases.push(p.phase)
+    })?;
+    assert!(phases.contains(&ScanPhase::Listing) && phases.contains(&ScanPhase::Reading));
+    // 第2巻・第10巻・a.cbz・巻1・broken.cbz・doc.pdf・展開
+    assert_eq!((r.found, r.added, r.unchanged), (7, 7, 0), "{r:?}");
+    assert_eq!(r.errors.len(), 1, "{:?}", r.errors);
+    assert!(r.errors[0].0.contains("broken"));
+    let all = lib.books(&BookQuery::default())?;
+    let by_rel: HashMap<&str, &BookEntry> = all.iter().map(|b| (b.rel_path.as_str(), b)).collect();
+    assert_eq!(by_rel["小説/第2巻.epub"].title, "吾輩は猫である 2");
+    assert_eq!(
+        by_rel["小説/第2巻.epub"].authors.as_deref(),
+        Some("夏目漱石")
+    );
+    assert_eq!(by_rel["小説/第2巻.epub"].format, BookFormat::Epub);
+    assert_eq!(by_rel["漫画/a.cbz"].pages, Some(3));
+    assert_eq!(by_rel["漫画/巻1"].format, BookFormat::Folder);
+    assert_eq!(by_rel["漫画/巻1"].title, "巻1");
+    assert_eq!(by_rel["展開"].format, BookFormat::Epub);
+    assert_eq!(by_rel["展開"].title, "展開した本");
+    assert_eq!(by_rel["doc.pdf"].title, "doc");
+    assert!(by_rel["broken.cbz"].error.is_some());
+    assert!(
+        by_rel
+            .keys()
+            .all(|k| !k.contains("eaDir") && !k.contains(".teraviewer"))
+    );
+
+    // 2 回目: 何も読み直さない
+    let r2 = scan(&lib);
+    assert_eq!(
+        (r2.found, r2.unchanged, r2.added, r2.updated),
+        (7, 7, 0, 0),
+        "{r2:?}"
+    );
+
+    // 書き換え（大きさが変わる）→ 読み直す。消した本は記録を残して「見つからない」
+    std::fs::write(books.join("漫画/a.cbz"), cbz(5, 4))?;
+    let gone = by_rel["小説/第10巻.epub"].book_id.clone();
+    lib.set_position(
+        &gone,
+        Locator::Epub {
+            cfi: "epubcfi(/6/2!/4/2/1:3)".into(),
+            chapter: 0,
+            chapter_progress: Some(0.5),
+        },
+        0.5,
+        "aaaa",
+    )?;
+    std::fs::remove_file(books.join("小説/第10巻.epub"))?;
+    let r3 = scan(&lib);
+    assert_eq!((r3.updated, r3.missing, r3.unchanged), (1, 1, 5), "{r3:?}");
+    let all = lib.books(&BookQuery::default())?;
+    let missing: Vec<&str> = all
+        .iter()
+        .filter(|b| b.missing)
+        .map(|b| b.rel_path.as_str())
+        .collect();
+    assert_eq!(missing, vec!["小説/第10巻.epub"]);
+    assert_eq!(
+        all.iter()
+            .find(|b| b.rel_path == "漫画/a.cbz")
+            .and_then(|b| b.pages),
+        Some(4)
+    );
+    assert!(lib.position(&gone)?.is_some(), "記録は消さない");
+    assert_eq!(
+        lib.books(&BookQuery {
+            hide_missing: true,
+            ..BookQuery::default()
+        })?
+        .len(),
+        6
+    );
+
+    // 動かした本: 見つからなかった行を新しいパスにつなぐ（加えた日と読書位置を保つ）
+    let added_at = all.iter().find(|b| b.book_id == gone).map(|b| b.added_at);
+    std::fs::write(
+        books.join("猫10.epub"),
+        epub("吾輩は猫である 10", "夏目漱石"),
+    )?;
+    let r4 = scan(&lib);
+    assert_eq!((r4.moved, r4.added, r4.missing), (1, 0, 0), "{r4:?}");
+    let moved = lib
+        .books(&BookQuery::default())?
+        .into_iter()
+        .find(|b| b.book_id == gone)
+        .unwrap();
+    assert_eq!(moved.rel_path, "猫10.epub");
+    assert!(!moved.missing);
+    assert_eq!(Some(moved.added_at), added_at);
+    assert_eq!(moved.progress, Some(0.5));
+
+    // 中止: 途中で止め、「見つからない」の印は付けない
+    std::fs::remove_file(books.join("doc.pdf"))?;
+    let cancel = AtomicBool::new(false);
+    let r5 = lib.scan(&ScanOptions::default(), &cancel, &mut |p| {
+        if p.phase == ScanPhase::Reading {
+            cancel.store(true, Ordering::Relaxed);
+        }
+    })?;
+    assert!(r5.cancelled);
+    assert_eq!(r5.missing, 0);
+    assert!(
+        lib.books(&BookQuery::default())?
+            .iter()
+            .all(|b| b.rel_path != "doc.pdf" || !b.missing)
+    );
+
+    // フォルダごと無くなった（外したディスク）: 全部「見つからない」、記録は残る
+    std::fs::rename(&books, dir.path().join("away"))?;
+    let r6 = scan(&lib);
+    assert!(r6.missing >= 6, "{r6:?}");
+    assert!(
+        lib.books(&BookQuery {
+            hide_missing: true,
+            ..BookQuery::default()
+        })?
+        .is_empty()
+    );
+    std::fs::rename(dir.path().join("away"), &books)?;
+    let r7 = scan(&lib);
+    assert_eq!(r7.unchanged, 6, "{r7:?}");
+    Ok(())
+}
+
+#[test]
+fn names_are_compared_in_nfc() -> Result<()> {
+    let dir = TempDir::new("lib-nfc")?;
+    let books = dir.path().join("books");
+    std::fs::create_dir_all(&books)?;
+    // NFD の名前（か＋濁点）
+    std::fs::write(books.join("\u{304b}\u{3099}.cbz"), cbz(1, 1))?;
+    let lib = Library::open(&dir.path().join("data"))?;
+    lib.add_folder(&books)?;
+    scan(&lib);
+    let b = &lib.books(&BookQuery::default())?[0];
+    assert_eq!(b.title, "\u{304c}", "表示名は NFC");
+    let key: String = lib
+        .conn
+        .query_row("SELECT rel_key FROM books", [], |r| r.get(0))?;
+    assert_eq!(key, "\u{304c}.cbz");
+    assert!(
+        lib.find_by_path(&books.join("\u{304b}\u{3099}.cbz"))?
+            .is_some()
+    );
+    Ok(())
+}
+
+#[test]
+fn quick_id_collision_is_resolved_with_full_hash() -> Result<()> {
+    let dir = TempDir::new("lib-collide")?;
+    let books = dir.path().join("books");
+    std::fs::create_dir_all(&books)?;
+    // 先頭と末尾の 64 KiB と大きさが同じで、真ん中だけが違う 2 冊（PDF の形だけをしたもの。
+    // PDF を読む仕組みを渡さないので中身は解釈しない）
+    let body = |flip: usize| -> Vec<u8> {
+        let mut v = b"%PDF-1.7\n".to_vec();
+        v.extend((0..300_000u32).map(|i| (i % 251) as u8));
+        v.extend_from_slice(b"\n%%EOF\n");
+        v[flip] ^= 0xff;
+        v
+    };
+    let (a, b) = (body(150_000), body(150_001));
+    assert_eq!(a.len(), b.len());
+    assert_eq!(bookid::quick_id_of_bytes(&a), bookid::quick_id_of_bytes(&b));
+    std::fs::write(books.join("a.pdf"), &a)?;
+    let lib = Library::open(&dir.path().join("data"))?;
+    lib.add_folder(&books)?;
+    scan(&lib);
+    let qa = lib.books(&BookQuery::default())?[0].book_id.clone();
+    assert!(!qa.is_full());
+    lib.set_position(
+        &qa,
+        Locator::Page {
+            page: 2,
+            x: None,
+            y: 0.0,
+        },
+        0.6,
+        "aaaa",
+    )?;
+
+    std::fs::write(books.join("b.pdf"), &b)?;
+    std::fs::write(books.join("a-copy.pdf"), &a)?;
+    let r = scan(&lib);
+    assert!(r.collisions >= 1, "{r:?}");
+    let all = lib.books(&BookQuery::default())?;
+    let id = |rel: &str| {
+        all.iter()
+            .find(|x| x.rel_path == rel)
+            .map(|x| x.book_id.clone())
+            .unwrap()
+    };
+    let (ia, ib, ic) = (id("a.pdf"), id("b.pdf"), id("a-copy.pdf"));
+    assert!(ia.is_full() && ib.is_full());
+    assert_ne!(ia, ib);
+    assert_eq!(ia, ic, "同じ中身の複製は同じ ID");
+    assert_eq!(ia, bookid::full_id_of_bytes(&a));
+    // 速い ID に付いていた記録は、先にあった本の全体の ID へ移る
+    assert!(lib.position(&qa)?.is_none());
+    assert_eq!(lib.position(&ia)?.map(|p| p.progress), Some(0.6));
+    // 次の走査では読み直さない
+    let r2 = scan(&lib);
+    assert_eq!(r2.unchanged, 3);
+    Ok(())
+}
+
+#[test]
+fn sorting_and_filtering() -> Result<()> {
+    let dir = TempDir::new("lib-sort")?;
+    let (b1, b2) = (dir.path().join("b1"), dir.path().join("b2"));
+    std::fs::create_dir_all(&b1)?;
+    std::fs::create_dir_all(&b2)?;
+    std::fs::write(b1.join("x.epub"), epub("巻10", "Bさん"))?;
+    std::fs::write(b1.join("y.epub"), epub("巻2", "Aさん"))?;
+    std::fs::write(b2.join("z.epub"), epub("Ｃｏｍｉｃ", "Cさん"))?;
+    std::fs::write(b2.join("w.cbz"), cbz(3, 1))?;
+    let lib = Library::open(&dir.path().join("data"))?;
+    let f1 = lib.add_folder(&b1)?;
+    lib.add_folder(&b2)?;
+    scan(&lib);
+    assert_eq!(
+        titles(&lib, &BookQuery::default()),
+        ["Ｃｏｍｉｃ", "w", "巻2", "巻10"]
+    );
+    let by_author = BookQuery {
+        sort: BookSort::Author,
+        ..BookQuery::default()
+    };
+    assert_eq!(titles(&lib, &by_author), ["巻2", "巻10", "Ｃｏｍｉｃ", "w"]);
+    let f1_only = BookQuery {
+        folder: Some(f1.id),
+        reverse: true,
+        ..BookQuery::default()
+    };
+    assert_eq!(titles(&lib, &f1_only), ["巻10", "巻2"]);
+    let text = BookQuery {
+        text: Some("comic".into()),
+        ..BookQuery::default()
+    };
+    assert_eq!(titles(&lib, &text), ["Ｃｏｍｉｃ"]);
+    let a = BookQuery {
+        text: Some("ａさん".into()),
+        ..BookQuery::default()
+    };
+    assert_eq!(titles(&lib, &a), ["巻2"]);
+    // 最近開いた順（開いていない本は後ろ）
+    let all = lib.books(&BookQuery::default())?;
+    let id = |t: &str| all.iter().find(|b| b.title == t).unwrap().book_id.clone();
+    lib.mark_opened(&id("巻10"), 100)?;
+    lib.mark_opened(&id("w"), 200)?;
+    let recent = BookQuery {
+        sort: BookSort::Opened,
+        limit: Some(3),
+        ..BookQuery::default()
+    };
+    assert_eq!(titles(&lib, &recent), ["w", "巻10", "Ｃｏｍｉｃ"]);
+    let added = BookQuery {
+        sort: BookSort::Added,
+        ..BookQuery::default()
+    };
+    assert_eq!(lib.books(&added)?.len(), 4);
+    Ok(())
+}
+
+#[test]
+fn positions_settings_and_highlights() -> Result<()> {
+    let dir = TempDir::new("lib-records")?;
+    let lib = Library::open(dir.path())?;
+    let id = bookid::quick_id_of_bytes(b"book");
+    assert!(lib.position(&id)?.is_none());
+    let p1 = lib.set_position(
+        &id,
+        Locator::Page {
+            page: 3,
+            x: None,
+            y: 0.25,
+        },
+        0.1,
+        "aaaa",
+    )?;
+    let p2 = lib.set_position(
+        &id,
+        Locator::Page {
+            page: 4,
+            x: Some(0.5),
+            y: 0.0,
+        },
+        0.2,
+        "aaaa",
+    )?;
+    assert!(p2.updated_at > p1.updated_at, "時刻は必ず進む");
+    assert_eq!(lib.position(&id)?, Some(p2));
+    assert!(
+        lib.set_position(
+            &id,
+            Locator::Page {
+                page: 1,
+                x: None,
+                y: 2.0
+            },
+            0.1,
+            "aaaa"
+        )
+        .is_err()
+    );
+    assert!(
+        lib.set_position(
+            &id,
+            Locator::Epub {
+                cfi: "epubcfi(bad".into(),
+                chapter: 0,
+                chapter_progress: None
+            },
+            0.1,
+            "aaaa"
+        )
+        .is_err()
+    );
+
+    let s = lib.set_settings(
+        &id,
+        &BookSettings {
+            layout: Some(PageLayout::Spread),
+            direction: Some(ReadingDirection::Rtl),
+            crop: Some(true),
+            ..BookSettings::default()
+        },
+        "aaaa",
+    )?;
+    assert_eq!(lib.settings(&id)?, Some(s.clone()));
+    assert_eq!(s.device, "aaaa");
+
+    let h = lib.add_highlight(
+        &id,
+        HighlightAnchor::Epub {
+            cfi: "epubcfi(/6/2!/4/2,/1:0,/1:5)".into(),
+        },
+        "yellow",
+        Some("メモ"),
+        Some("本文の一部"),
+        "aaaa",
+    )?;
+    assert_eq!(h.id.len(), 32);
+    let h2 = lib.update_highlight(&id, &h.id, Some("blue"), Some(""), "aaaa")?;
+    assert_eq!((h2.color.as_str(), h2.note.as_deref()), ("blue", None));
+    assert!(h2.updated_at > h.updated_at);
+    assert!(
+        lib.update_highlight(&id, &h.id, Some("nope"), None, "aaaa")
+            .is_err()
+    );
+    let d = lib.delete_highlight(&id, &h.id, "aaaa")?;
+    assert!(d.deleted && d.text.is_none());
+    assert!(lib.highlights(&id, false)?.is_empty());
+    assert_eq!(lib.highlights(&id, true)?.len(), 1, "削除の印は残る");
+    assert!(
+        lib.update_highlight(&id, &h.id, Some("blue"), None, "aaaa")
+            .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn two_devices_sync_through_the_book_folder() -> Result<()> {
+    let dir = TempDir::new("lib-sync")?;
+    let books = dir.path().join("books");
+    std::fs::create_dir_all(&books)?;
+    std::fs::write(books.join("猫.epub"), epub("猫", "漱石"))?;
+    std::fs::write(books.join("漫画.cbz"), cbz(4, 2))?;
+    let before: Vec<String> = std::fs::read_dir(&books)?
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+
+    let (da, db) = (dir.path().join("dev-a"), dir.path().join("dev-b"));
+    let (a, b) = (Library::open(&da)?, Library::open(&db)?);
+    let (dev_a, dev_b) = (
+        load_or_create(&da, Some("A"))?,
+        load_or_create(&db, Some("B"))?,
+    );
+    for l in [&a, &b] {
+        l.add_folder(&books)?;
+        scan(l);
+    }
+    let all = a.books(&BookQuery::default())?;
+    let cat = all
+        .iter()
+        .find(|x| x.title == "猫")
+        .unwrap()
+        .book_id
+        .clone();
+    let manga = all
+        .iter()
+        .find(|x| x.title == "漫画")
+        .unwrap()
+        .book_id
+        .clone();
+
+    // A で読み、ハイライトを付けて同期
+    a.set_position(
+        &cat,
+        Locator::Epub {
+            cfi: "epubcfi(/6/2!/4/2/1:10)".into(),
+            chapter: 0,
+            chapter_progress: Some(0.3),
+        },
+        0.3,
+        &dev_a.id,
+    )?;
+    let h = a.add_highlight(
+        &cat,
+        HighlightAnchor::Epub {
+            cfi: "epubcfi(/6/2!/4/2,/1:0,/1:2)".into(),
+        },
+        "yellow",
+        None,
+        Some("本文"),
+        &dev_a.id,
+    )?;
+    // 予行: 何も書かない
+    let dry = a.sync_folder(&books, &dev_a, true)?;
+    assert!(dry.own_file_written);
+    assert!(!sync::sync_dir(&books).exists());
+    let ra = a.sync_folder(&books, &dev_a, false)?;
+    assert!(ra.own_file_written && ra.changes.is_empty());
+    assert_eq!(ra.books_in_file, 1);
+    // 変わらなければ書き直さない
+    assert!(!a.sync_folder(&books, &dev_a, false)?.own_file_written);
+
+    // B で同期すると A の記録が入る
+    let rb = b.sync_folder(&books, &dev_b, false)?;
+    assert_eq!(rb.changes.len(), 2, "{:?}", rb.changes);
+    assert_eq!(b.position(&cat)?.map(|p| p.device), Some(dev_a.id.clone()));
+    assert_eq!(b.highlights(&cat, false)?.len(), 1);
+
+    // 同時の更新: A は色を変え、B は消す（B が後）。漫画は B だけが読む
+    a.update_highlight(&cat, &h.id, Some("green"), None, &dev_a.id)?;
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    b.delete_highlight(&cat, &h.id, &dev_b.id)?;
+    b.set_position(
+        &manga,
+        Locator::Page {
+            page: 1,
+            x: None,
+            y: 0.5,
+        },
+        0.75,
+        &dev_b.id,
+    )?;
+    b.sync_folder(&books, &dev_b, false)?;
+    let ra2 = a.sync_folder(&books, &dev_a, false)?;
+    assert!(
+        ra2.changes
+            .iter()
+            .any(|c| matches!(c, Change::HighlightDeleted { .. }))
+    );
+    assert!(a.highlights(&cat, false)?.is_empty(), "後の削除が勝つ");
+    assert_eq!(a.position(&manga)?.map(|p| p.progress), Some(0.75));
+    // 両方の端末の記録が同じになる
+    b.sync_folder(&books, &dev_b, false)?;
+    let ids: BTreeSet<BookId> = [cat.clone(), manga.clone()].into();
+    let (xa, xb) = (a.records(&ids)?, b.records(&ids)?);
+    for id in &ids {
+        assert!(xa[id].same_content(&xb[id]));
+    }
+    // 本のフォルダに増えたのは .teraviewer/sync/<端末 ID>.json だけ
+    let mut after: Vec<String> = std::fs::read_dir(&books)?
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    after.retain(|n| !before.contains(n));
+    assert_eq!(after, vec![".teraviewer".to_string()]);
+    let mut files: Vec<String> = std::fs::read_dir(sync::sync_dir(&books))?
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    files.sort();
+    let mut want = vec![format!("{}.json", dev_a.id), format!("{}.json", dev_b.id)];
+    want.sort();
+    assert_eq!(files, want);
+    // ライブラリに無いフォルダでは同期しない
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::create_dir_all(&elsewhere)?;
+    assert!(a.sync_folder(&elsewhere, &dev_a, false).is_err());
+    Ok(())
+}
+
+#[test]
+fn covers_from_scanned_books() -> Result<()> {
+    let dir = TempDir::new("lib-cover")?;
+    let books = dir.path().join("books");
+    make_books(&books);
+    let lib = Library::open(&dir.path().join("data"))?;
+    lib.add_folder(&books)?;
+    scan(&lib);
+    let cache = CoverCache::new(lib.covers_dir(), crate::cover::DEFAULT_MAX_BYTES)?;
+    let mut made = HashMap::new();
+    for b in lib.books(&BookQuery::default())? {
+        let (s, rel) = LocalStorage::for_path(&b.path)?;
+        let s: Arc<dyn Storage> = Arc::new(s);
+        let st = cache.get_or_create(&b.book_id, || {
+            inspect::cover_image(s, &rel, b.format, crate::cover::COVER_SIZE, None)
+        })?;
+        made.insert(b.rel_path.clone(), st);
+    }
+    for rel in ["小説/第2巻.epub", "漫画/a.cbz", "漫画/巻1", "展開"] {
+        assert!(
+            matches!(made[rel], CoverState::Cached(_)),
+            "{rel}: {:?}",
+            made[rel]
+        );
+    }
+    for rel in ["broken.cbz", "doc.pdf"] {
+        assert_eq!(made[rel], CoverState::NoCover, "{rel}");
+    }
+    Ok(())
+}
