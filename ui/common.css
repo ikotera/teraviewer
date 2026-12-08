@@ -1,0 +1,57 @@
+/* teraviewer の画面の共通の見た目。
+ * 配色は OS の外観に従う（prefers-color-scheme）。アプリの「外観」の設定はネイティブの窓の外観を上書きするだけで、
+ * ここでは :root に既定の色を書き込まない（R-010）。色は WCAG の本文 4.5:1 を満たすものを選んだ（PLAN §8.11）。 */
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff;
+  --sidebar-bg: #efeff1;
+  --text: #1d1d1f;
+  --text2: #66666b;
+  --sep: #d9d9de;
+  --hover: rgba(0, 0, 0, 0.045);
+  --sel-bg: #0062d6;
+  --sel-text: #ffffff;
+  --sidebar-sel: #dcdce1;
+  --row-alt: #f4f4f6;
+  --field-bg: #ececee;
+  --focus: rgba(0, 98, 214, 0.45);
+  --cover-empty: #e3e3e7;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.18), 0 3px 10px rgba(0, 0, 0, 0.12);
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #1e1e20;
+    --sidebar-bg: #29292c;
+    --text: #f2f2f4;
+    --text2: #a3a3a9;
+    --sep: #3a3a3e;
+    --hover: rgba(255, 255, 255, 0.06);
+    --sel-bg: #0a5ccc;
+    --sel-text: #ffffff;
+    --sidebar-sel: #3c3c41;
+    --row-alt: #262629;
+    --field-bg: #333337;
+    --focus: rgba(64, 140, 255, 0.55);
+    --cover-empty: #333337;
+    --shadow: 0 1px 2px rgba(0, 0, 0, 0.5), 0 3px 12px rgba(0, 0, 0, 0.35);
+  }
+}
+
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Hiragino Kaku Gothic ProN", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -webkit-user-select: none;
+  user-select: none;
+  cursor: default;
+}
+button, select, input { font: inherit; color: inherit; }
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: -1px; border-radius: 5px; }
+svg { display: block; }
+[hidden] { display: none !important; }

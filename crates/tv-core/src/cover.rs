@@ -134,6 +134,19 @@ impl CoverCache {
         None
     }
 
+    /// キャッシュの状態を見るだけ（[`CoverCache::get`] と違い、最後に使った時刻を変えない）。
+    /// 一覧の全冊について「表紙があるか」を調べるときに使う（S5）。
+    pub fn peek(&self, id: &BookId) -> Option<CoverState> {
+        let p = self.jpg(id);
+        if p.is_file() {
+            Some(CoverState::Cached(p))
+        } else if self.none(id).is_file() {
+            Some(CoverState::NoCover)
+        } else {
+            None
+        }
+    }
+
     /// キャッシュにあれば返し、無ければ `make` で画像を作ってサムネイルにして置く。
     /// `make` が `Ok(None)` なら「表紙なし」を覚える。`make` の失敗は覚えずに返す（次の機会に作り直す）。
     pub fn get_or_create(

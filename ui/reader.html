@@ -1,0 +1,42 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>teraviewer</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 読書の窓（S5 は仮の画面。表示は S6〜S8） */
+  body { display: flex; flex-direction: column; }
+  .bar { height: 52px; flex: none; border-bottom: 1px solid var(--sep); }
+  .page { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 32px; }
+  .card { max-width: 520px; width: 100%; }
+  h1 { font-size: 22px; margin: 0 0 4px; -webkit-user-select: text; user-select: text; }
+  .author { color: var(--text2); margin-bottom: 22px; }
+  .note { padding: 12px 14px; border-radius: 8px; background: var(--field-bg); margin-bottom: 18px; }
+  dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 12px; }
+  dt { color: var(--text2); }
+  dd { margin: 0; word-break: break-all; -webkit-user-select: text; user-select: text; }
+  .version { position: fixed; right: 14px; bottom: 10px; font-size: 11px; color: var(--text2); }
+</style>
+</head>
+<body>
+<div class="bar" data-tauri-drag-region></div>
+<div class="page">
+  <div class="card">
+    <h1 id="title"></h1>
+    <div class="author" id="author"></div>
+    <div class="note" data-t="reader.placeholder"></div>
+    <dl>
+      <dt data-t="reader.kind"></dt><dd id="kind"></dd>
+      <dt data-t="reader.pages"></dt><dd id="pages"></dd>
+      <dt data-t="reader.path"></dt><dd id="path"></dd>
+      <dt data-t="reader.openedAt"></dt><dd id="opened"></dd>
+    </dl>
+  </div>
+</div>
+<div class="version" id="version"></div>
+<script src="common.js"></script>
+<script src="reader.js"></script>
+</body>
+</html>
