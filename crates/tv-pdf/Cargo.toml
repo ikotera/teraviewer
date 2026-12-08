@@ -1,0 +1,19 @@
+[package]
+name = "tv-pdf"
+description = "teraviewer の PDF（PDFium を実行時に読み込む。PLAN §8.9）"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+tv-core = { path = "../tv-core" }
+# PDFium のビルド済みライブラリ（scripts/fetch_pdfium.sh）を実行時に読み込む。
+# `pdfium_latest` は 0.9.7 では chromium/8179 の関数の定義。呼び出しは専用のスレッド 1 本に閉じ込めて
+# 直列にするが、`thread_safe` は外さない: 0.9.7 は `thread_safe` なしだと `Pdfium::new` が
+# FPDF_InitLibrary を呼ばず、最初のページの読み込みで SIGSEGV になる（PLAN §12）。`image` の機能は使わない。
+pdfium-render = { version = "=0.9.7", default-features = false, features = ["pdfium_latest", "thread_safe"] }
+
+[lints]
+workspace = true
+

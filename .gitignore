@@ -1,3 +1,5 @@
 /target
 /dist
 .DS_Store
+# PDFium のビルド済みライブラリ（scripts/fetch_pdfium.sh で取る）
+/vendor/

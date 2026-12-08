@@ -1,14 +1,14 @@
 # teraviewer の Cargo ワークスペース（dotfiles/shared-references/dev/stack-selection.md の決まりごと）
 [workspace]
 resolver = "2"
-members = ["crates/tv-core", "crates/tv-cli"]
+members = ["crates/tv-core", "crates/tv-pdf", "crates/tv-cli"]
 # GUI を含まないクレートだけを既定のビルド・テスト対象にする（cargo test を速く保つ）。
 # GUI のクレートは S0 でフロントエンドを決めてから members にだけ足す。
-default-members = ["crates/tv-core", "crates/tv-cli"]
+default-members = ["crates/tv-core", "crates/tv-pdf", "crates/tv-cli"]
 
 [workspace.package]
 # 版の唯一の正本。scripts/bump_version.sh で上げる（versioning.md）
-version = "0.4.0"
+version = "0.5.0"
 edition = "2024"
 rust-version = "1.95"
 license = "MIT"

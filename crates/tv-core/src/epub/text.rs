@@ -10,11 +10,9 @@
 //! - 検索は NFKC に正規化して小文字にしてから比べる（大文字小文字・全角半角・合成済みの文字と
 //!   結合文字の違いを同一視する）。ひらがなとカタカナは区別する。
 
-use unicode_normalization::UnicodeNormalization;
-use unicode_normalization::char::is_combining_mark;
-
 use super::markup::{ParseLimits, ParseMode, Sink, parse};
 use crate::error::Result;
+use crate::textsearch::{CharOffsets, NormalizedText};
 
 /// 位置の手掛かり。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -232,48 +230,9 @@ pub(crate) fn extract(
 }
 
 // ---------------------------------------------------------------------------
-// 検索
+// 検索（正規化と照合は PDF と共通の `crate::textsearch`）
 
-/// 正規化した章（検索用）。
-#[derive(Debug, Clone)]
-struct NormChapter {
-    norm: String,
-    /// 正規化した文字ごと: (正規化した文字列の中のバイト位置, 元の文字の位置の始め, 終わり)
-    map: Vec<(u32, u32, u32)>,
-}
-
-fn is_joiner(c: char) -> bool {
-    // 半角の濁点・半濁点（NFKC で結合文字になる）も前の文字とまとめる
-    is_combining_mark(c) || c == '\u{FF9E}' || c == '\u{FF9F}'
-}
-
-/// 検索用の正規化（NFKC → 小文字）。
-pub fn normalize_for_search(s: &str) -> String {
-    s.nfkc().flat_map(char::to_lowercase).collect()
-}
-
-fn normalize_chapter(text: &str) -> NormChapter {
-    let mut norm = String::with_capacity(text.len());
-    let mut map = Vec::with_capacity(text.len() / 2);
-    let chars: Vec<char> = text.chars().collect();
-    let mut i = 0usize;
-    let mut cluster = String::new();
-    while i < chars.len() {
-        // 基底の文字と、後ろに続く結合文字をまとめて正規化する
-        let start = i;
-        i += 1;
-        while i < chars.len() && is_joiner(chars[i]) {
-            i += 1;
-        }
-        cluster.clear();
-        cluster.extend(&chars[start..i]);
-        for c in cluster.nfkc().flat_map(char::to_lowercase) {
-            map.push((norm.len() as u32, start as u32, i as u32));
-            norm.push(c);
-        }
-    }
-    NormChapter { norm, map }
-}
+pub use crate::textsearch::normalize_for_search;
 
 /// 検索の 1 件。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -301,14 +260,14 @@ pub struct TextIndex {
     pub chapters: Vec<ChapterText>,
     /// 読めなかった章（spine の位置と理由）。
     pub errors: Vec<(usize, String)>,
-    norm: Vec<NormChapter>,
+    norm: Vec<NormalizedText>,
 }
 
 impl TextIndex {
     pub(crate) fn new(chapters: Vec<ChapterText>, errors: Vec<(usize, String)>) -> Self {
         let norm = chapters
             .iter()
-            .map(|c| normalize_chapter(&c.text))
+            .map(|c| NormalizedText::new(&c.text))
             .collect();
         Self {
             chapters,
@@ -330,43 +289,21 @@ impl TextIndex {
             return hits;
         }
         for (ch, nc) in self.chapters.iter().zip(&self.norm) {
-            let mut found: Vec<(usize, usize)> = Vec::new();
-            for (pos, m) in nc.norm.match_indices(&q) {
-                let first = nc.map.partition_point(|e| (e.0 as usize) < pos);
-                let last = nc.map.partition_point(|e| (e.0 as usize) < pos + m.len());
-                let (Some(a), Some(b)) = (
-                    nc.map.get(first),
-                    last.checked_sub(1).and_then(|l| nc.map.get(l)),
-                ) else {
-                    continue;
-                };
-                found.push((a.1 as usize, b.2 as usize));
-                if hits.len() + found.len() >= max_hits {
-                    break;
-                }
-            }
+            let found = nc.find(&q, max_hits - hits.len());
             if found.is_empty() {
                 continue;
             }
             // 元の文字の位置 → バイト位置（当たりのある章だけで作る）
-            let offs: Vec<usize> = ch
-                .text
-                .char_indices()
-                .map(|(b, _)| b)
-                .chain(std::iter::once(ch.text.len()))
-                .collect();
-            let byte = |c: usize| offs[c.min(offs.len() - 1)];
-            let clean = |s: &str| s.replace('\n', " ");
+            let offs = CharOffsets::new(&ch.text);
             for (s, e) in found {
-                let bs = s.saturating_sub(context);
-                let ae = (e + context).min(ch.char_len);
+                let (before, matched, after) = offs.snippet(s, e, context);
                 hits.push(SearchHit {
                     spine_index: ch.spine_index,
                     char_offset: s,
                     char_len: e - s,
-                    before: clean(&ch.text[byte(bs)..byte(s)]),
-                    matched: clean(&ch.text[byte(s)..byte(e)]),
-                    after: clean(&ch.text[byte(e)..byte(ae)]),
+                    before,
+                    matched,
+                    after,
                     anchor: ch.anchor_at(s).cloned(),
                 });
             }
