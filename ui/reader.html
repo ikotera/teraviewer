@@ -6,9 +6,10 @@
 <title>teraviewer</title>
 <link rel="stylesheet" href="common.css">
 <link rel="stylesheet" href="reader.css">
+<link rel="stylesheet" href="epub.css">
 </head>
 <body>
-<!-- 画像の本（S6。参照アプリ: プレビュー）。EPUB・PDF は S7・S8 まで下の仮の画面 -->
+<!-- 画像の本（S6。参照アプリ: プレビュー）。PDF は S8 まで下の仮の画面 -->
 <div id="viewer" hidden>
   <header id="toolbar" data-tauri-drag-region>
     <div class="tb-left" data-tauri-drag-region>
@@ -62,6 +63,106 @@
   </footer>
 </div>
 
+<!-- EPUB（S7。参照アプリ: ブック）。本文は章ごとの iframe（ui/epub.js） -->
+<div id="ereader" hidden>
+  <header id="etoolbar" data-tauri-drag-region>
+    <div class="tb-left" data-tauri-drag-region>
+      <button id="e-toc-btn" class="tb-btn" type="button" data-t-title="epub.tb.toc" aria-label="toc">
+        <svg viewBox="0 0 18 16" aria-hidden="true"><path d="M2 3.5h1.6M2 8h1.6M2 12.5h1.6M6 3.5h10M6 8h10M6 12.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+      <button id="e-back" class="tb-btn wide" type="button" hidden data-t="epub.back" data-t-title="epub.tb.back"></button>
+    </div>
+    <div class="tb-title" data-tauri-drag-region>
+      <h1 id="e-title" data-tauri-drag-region></h1>
+      <span id="e-chapter" data-tauri-drag-region></span>
+    </div>
+    <div class="seg" role="group" data-t-title="reader.tb.layout">
+      <button id="e-lay-continuous" type="button" data-t-title="reader.tb.continuous" aria-label="continuous">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="1" width="8" height="6" rx="1"/><rect x="4" y="9" width="8" height="6" rx="1"/></svg>
+      </button>
+      <button id="e-lay-single" type="button" data-t-title="reader.tb.single" aria-label="single">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="2" width="8" height="12" rx="1"/></svg>
+      </button>
+      <button id="e-lay-spread" type="button" data-t-title="reader.tb.spread" aria-label="spread">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="3" width="6.5" height="10" rx="1"/><rect x="8.5" y="3" width="6.5" height="10" rx="1"/></svg>
+      </button>
+      <button id="e-lay-auto" type="button" data-t-title="reader.tb.auto" aria-label="auto">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h5v10H2zM9 3h5v10H9z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 1.4"/><text x="8" y="10.6" font-size="7" text-anchor="middle" font-family="-apple-system" font-weight="700">A</text></svg>
+      </button>
+    </div>
+    <button id="e-prefs-btn" class="tb-btn aa" type="button" data-t-title="epub.tb.prefs">Aa</button>
+    <input id="e-search" type="search" data-t-placeholder="epub.searchPlaceholder" data-t-title="epub.tb.search" autocomplete="off" spellcheck="false">
+  </header>
+  <div id="e-body">
+    <aside id="e-side" hidden>
+      <div id="e-side-head"></div>
+      <div id="e-side-list" tabindex="-1"></div>
+    </aside>
+    <div id="e-stage" tabindex="0">
+      <div id="e-views"></div>
+      <div id="e-msg" hidden></div>
+      <div id="e-note" class="popover" hidden role="dialog">
+        <div id="e-note-body"></div>
+        <button id="e-note-go" class="link-btn" type="button" data-t="epub.note.go"></button>
+      </div>
+    </div>
+  </div>
+  <footer id="e-bar">
+    <span id="e-pageno"></span>
+    <span id="e-remain"></span>
+    <span class="spacer"></span>
+    <span id="e-clock" hidden></span>
+    <span id="e-version" class="version"></span>
+  </footer>
+  <div id="e-prefs" class="popover" hidden role="dialog">
+    <div class="row themes">
+      <button type="button" data-theme="auto" data-t="epub.theme.auto"></button>
+      <button type="button" data-theme="light" class="sw-light" data-t="epub.theme.light"></button>
+      <button type="button" data-theme="sepia" class="sw-sepia" data-t="epub.theme.sepia"></button>
+      <button type="button" data-theme="dark" class="sw-dark" data-t="epub.theme.dark"></button>
+    </div>
+    <div class="row size">
+      <button id="e-smaller" type="button" class="sz small" data-t-title="epub.smaller">A</button>
+      <span id="e-size"></span>
+      <button id="e-bigger" type="button" class="sz big" data-t-title="epub.bigger">A</button>
+    </div>
+    <div class="label" data-t="epub.font"></div>
+    <div class="row seg2">
+      <button type="button" data-font="book" data-t="epub.font.book"></button>
+      <button type="button" data-font="mincho" class="f-mincho" data-t="epub.font.mincho"></button>
+      <button type="button" data-font="gothic" class="f-gothic" data-t="epub.font.gothic"></button>
+    </div>
+    <div class="label" data-t="epub.line"></div>
+    <div class="row seg2">
+      <button type="button" data-line="0" data-t="epub.line.book"></button>
+      <button type="button" data-line="1.5">1.5</button>
+      <button type="button" data-line="1.75">1.75</button>
+      <button type="button" data-line="2">2.0</button>
+    </div>
+    <div class="label" data-t="epub.margin"></div>
+    <div class="row seg2">
+      <button type="button" data-margin="s" data-t="epub.margin.s"></button>
+      <button type="button" data-margin="m" data-t="epub.margin.m"></button>
+      <button type="button" data-margin="l" data-t="epub.margin.l"></button>
+    </div>
+    <div class="label" data-t="epub.wm"></div>
+    <div class="row seg2">
+      <button type="button" data-wm="auto" data-t="epub.wm.auto"></button>
+      <button type="button" data-wm="vertical" data-t="epub.wm.vertical"></button>
+      <button type="button" data-wm="horizontal" data-t="epub.wm.horizontal"></button>
+    </div>
+    <div class="label" data-t="epub.dir"></div>
+    <div class="row seg2">
+      <button type="button" data-dir="auto" data-t="epub.dir.auto"></button>
+      <button type="button" data-dir="rtl" data-t="reader.dir.rtl"></button>
+      <button type="button" data-dir="ltr" data-t="reader.dir.ltr"></button>
+    </div>
+    <label class="check"><input id="e-bookcss" type="checkbox"> <span data-t="epub.bookCss"></span></label>
+    <label class="check"><input id="e-clockcb" type="checkbox"> <span data-t="epub.clock"></span></label>
+    <label class="check"><input id="e-rubycb" type="checkbox"> <span data-t="epub.copyRuby"></span></label>
+  </div>
+</div>
+
 <div id="placeholder" hidden>
   <div class="bar" data-tauri-drag-region></div>
   <div class="page">
@@ -80,6 +181,8 @@
   <div class="ph-version" id="ph-version"></div>
 </div>
 <script src="common.js"></script>
+<script src="epub-core.js"></script>
+<script src="epub.js"></script>
 <script src="reader.js"></script>
 </body>
 </html>

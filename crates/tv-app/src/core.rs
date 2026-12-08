@@ -15,6 +15,7 @@ use tv_core::{Error, Result};
 
 use crate::books::{self, FolderDto, ListQuery, ListResult};
 use crate::covers::CoverService;
+use crate::epub::{self, EpubBoot, EpubService, EpubSettings, EpubSettingsPatch, EpubStart};
 use crate::reader::{self, EffectiveSettings, LayoutDto, ReaderService};
 use crate::scan::ScanService;
 use crate::state::{EnvOverrides, StateStore};
@@ -55,6 +56,8 @@ pub struct AppCore {
     pub env: EnvOverrides,
     /// 読書の窓の本とページの要求（S6）。
     pub reader: ReaderService,
+    /// EPUB の読書の窓の本と資源の要求（S7）。
+    pub epub: EpubService,
     device: Mutex<Option<String>>,
 }
 
@@ -78,6 +81,8 @@ pub struct ReaderBoot {
     pub dims: Vec<PageDims>,
     /// 開けなかった理由。
     pub error: Option<String>,
+    /// EPUB の本の情報（S7。EPUB のときだけ）。
+    pub epub: Option<EpubBoot>,
 }
 
 /// 画面が変えた表示設定（変えた項目だけ。`layout` の `"auto"` は自動に戻す）。
@@ -133,6 +138,7 @@ impl AppCore {
             state: StateStore::load(data_dir),
             env,
             reader: ReaderService::new(),
+            epub: EpubService::new(),
             device: Mutex::new(None),
         })
     }
@@ -169,7 +175,11 @@ impl AppCore {
             settings: None,
             dims: Vec::new(),
             error: None,
+            epub: None,
         };
+        if format == BookFormat::Epub {
+            return self.open_epub_reader(row, boot);
+        }
         if !is_image_book(format) {
             return Ok(boot);
         }
@@ -200,6 +210,120 @@ impl AppCore {
         boot.settings = Some(sess.effective());
         boot.dims = sess.dims();
         Ok(boot)
+    }
+
+    /// EPUB の窓の本を作る（S7）。開けなければ理由を入れて返す（窓は仮の画面で理由を出す）。
+    fn open_epub_reader(&self, row: i64, mut boot: ReaderBoot) -> Result<ReaderBoot> {
+        let id = tv_core::bookid::BookId::parse(&boot.info.id)?;
+        let (pos, settings) = self.with_lib(|l| Ok((l.position(&id)?, l.settings(&id)?)))?;
+        let book = match epub::open_epub(Path::new(&boot.info.path)) {
+            Ok(b) => b,
+            Err(e) => {
+                boot.error = Some(e.to_string());
+                return Ok(boot);
+            }
+        };
+        let sess = self
+            .epub
+            .open_session(row, id, book, settings.unwrap_or_default());
+        let n = sess.epub.spine().len();
+        let start = match (self.env.page, pos.map(|p| p.locator)) {
+            // 確認用: TERAVIEWER_PAGE は EPUB では章（spine の位置）
+            (Some(p), _) => Some(EpubStart {
+                cfi: tv_core::cfi::Cfi::for_chapter(p.min(n.saturating_sub(1)), None, &[4], None)
+                    .to_string(),
+                chapter: u32::try_from(p.min(n.saturating_sub(1))).unwrap_or(0),
+                chapter_progress: Some(0.0),
+            }),
+            (
+                None,
+                Some(Locator::Epub {
+                    cfi,
+                    chapter,
+                    chapter_progress,
+                }),
+            ) => Some(EpubStart {
+                cfi,
+                chapter: chapter.min(u32::try_from(n.saturating_sub(1)).unwrap_or(0)),
+                chapter_progress,
+            }),
+            _ => None,
+        };
+        boot.page_count = n;
+        boot.epub = Some(epub::boot(&sess, start));
+        Ok(boot)
+    }
+
+    fn epub_session(&self, sid: u64) -> Result<Arc<epub::EpubSession>> {
+        self.epub
+            .session(sid)
+            .ok_or_else(|| Error::NotFound(format!("EPUB の窓が無い: {sid}")))
+    }
+
+    /// EPUB の読書位置を書く（CFI・章・章の中の進み具合。本全体の進み具合は章の大きさの重みで求める）。
+    pub fn save_epub_position(
+        &self,
+        sid: u64,
+        cfi: &str,
+        chapter: usize,
+        chapter_progress: f64,
+    ) -> Result<f64> {
+        let s = self.epub_session(sid)?;
+        let n = s.epub.spine().len();
+        let chapter = chapter.min(n.saturating_sub(1));
+        let cp = if chapter_progress.is_finite() {
+            chapter_progress.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        // 外から来た CFI は形を確かめる（S4 の set_position も確かめる）
+        let parsed = tv_core::cfi::Cfi::parse(cfi)?;
+        if parsed.spine_index().is_some_and(|i| i != chapter) {
+            return Err(Error::Corrupt(format!(
+                "CFI の章（{:?}）と章の番号（{chapter}）が違う",
+                parsed.spine_index()
+            )));
+        }
+        let progress = tv_core::epub::spread::book_progress(&s.sizes, chapter, cp);
+        let device = self.device_id()?;
+        let loc = Locator::Epub {
+            cfi: parsed.to_string(),
+            chapter: u32::try_from(chapter).unwrap_or(u32::MAX),
+            chapter_progress: Some(cp),
+        };
+        self.with_lib(|l| {
+            l.set_position(&s.book_id, loc, progress, &device)
+                .map(|_| ())
+        })?;
+        Ok(progress)
+    }
+
+    /// EPUB の本ごとの表示設定を変えて書く（書字方向の上書き・開き・並べ方）。
+    pub fn save_epub_settings(&self, sid: u64, patch: &EpubSettingsPatch) -> Result<EpubSettings> {
+        let s = self.epub_session(sid)?;
+        let values = {
+            let mut g = s
+                .settings
+                .lock()
+                .map_err(|_| Error::Io(std::io::Error::other("設定の鍵が壊れた")))?;
+            let mut v = g.clone();
+            epub::apply_patch(&mut v, patch)?;
+            *g = v.clone();
+            v
+        };
+        let device = self.device_id()?;
+        let written: BookSettings =
+            self.with_lib(|l| l.set_settings(&s.book_id, &values, &device))?;
+        if let Ok(mut g) = s.settings.lock() {
+            *g = written;
+        }
+        Ok(s.effective())
+    }
+
+    /// EPUB の本文を探す（R-026。最初の検索で索引を作る）。
+    pub fn search_epub(&self, sid: u64, query: &str, max: usize) -> Result<epub::SearchResult> {
+        let s = self.epub_session(sid)?;
+        Ok(epub::search(&s, query, max))
     }
 
     /// 並べ方を計算する（窓の大きさは CSS の画素。`page_bytes` は画面の 1 ページの画像の見積もり）。

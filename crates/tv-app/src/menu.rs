@@ -76,6 +76,32 @@ pub mod ids {
     pub const R_FIRST: &str = "r-first";
     /// 最後のページ。
     pub const R_LAST: &str = "r-last";
+    /// EPUB: 縦書き・横書き・本の指定（`r-e-wm-<vertical|horizontal|auto>`。S7）。
+    pub const E_WM_PREFIX: &str = "r-e-wm-";
+    /// EPUB: 本文の配色（`r-e-theme-<auto|light|sepia|dark>`）。
+    pub const E_THEME_PREFIX: &str = "r-e-theme-";
+    /// EPUB: 文字を大きく（⌘+）。
+    pub const E_BIGGER: &str = "r-e-bigger";
+    /// EPUB: 文字を小さく（⌘-）。
+    pub const E_SMALLER: &str = "r-e-smaller";
+    /// EPUB: 文字の大きさを戻す（⌘0）。
+    pub const E_RESET: &str = "r-e-reset";
+    /// EPUB: 目次（⌥⌘3）。
+    pub const E_TOC: &str = "r-e-toc";
+    /// EPUB: 表示の設定（⌥⌘T）。
+    pub const E_PREFS: &str = "r-e-prefs";
+    /// EPUB: 時計。
+    pub const E_CLOCK: &str = "r-e-clock";
+    /// EPUB: 本の CSS を使う。
+    pub const E_BOOK_CSS: &str = "r-e-bookcss";
+    /// EPUB: 本の中を検索（⌘F）。
+    pub const E_FIND: &str = "r-e-find";
+    /// EPUB: 次の章。
+    pub const E_NEXT_CHAPTER: &str = "r-e-next-chapter";
+    /// EPUB: 前の章。
+    pub const E_PREV_CHAPTER: &str = "r-e-prev-chapter";
+    /// EPUB: 戻る（リンクで移動する前の位置。⌘[）。
+    pub const E_BACK: &str = "r-e-back";
 }
 
 /// 読書の窓のメニューのチェックに使う状態。
@@ -368,6 +394,285 @@ impl<R: Runtime> ReaderChecks<R> {
             let _ = item.set_checked(*t == theme);
         }
     }
+}
+
+/// EPUB の読書の窓のメニューのチェックに使う状態（S7）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct EpubMenuState {
+    /// 並べ方（`None` は自動）。
+    pub layout: Option<tv_core::record::PageLayout>,
+    /// 右開きか。
+    pub rtl: bool,
+    /// 書字方向の上書き（`None` は本の指定）。
+    pub writing: Option<tv_core::record::WritingModeOverride>,
+    /// 本文の表示の好み。
+    pub prefs: crate::state::ReaderPrefs,
+    /// 目次を出しているか。
+    pub toc: bool,
+}
+
+/// EPUB の読書の窓のメニューのチェックの付く項目。
+pub struct EpubChecks<R: Runtime> {
+    layouts: Vec<(Option<tv_core::record::PageLayout>, CheckMenuItem<R>)>,
+    rtl: CheckMenuItem<R>,
+    ltr: CheckMenuItem<R>,
+    writings: Vec<(
+        Option<tv_core::record::WritingModeOverride>,
+        CheckMenuItem<R>,
+    )>,
+    text_themes: Vec<(&'static str, CheckMenuItem<R>)>,
+    clock: CheckMenuItem<R>,
+    book_css: CheckMenuItem<R>,
+    toc: CheckMenuItem<R>,
+    themes: Vec<(ThemeMode, CheckMenuItem<R>)>,
+}
+
+impl<R: Runtime> EpubChecks<R> {
+    /// 状態に合わせてチェックを付け直す。
+    pub fn sync(&self, st: &EpubMenuState, theme: ThemeMode) {
+        for (l, item) in &self.layouts {
+            let _ = item.set_checked(*l == st.layout);
+        }
+        let _ = self.rtl.set_checked(st.rtl);
+        let _ = self.ltr.set_checked(!st.rtl);
+        for (w, item) in &self.writings {
+            let _ = item.set_checked(*w == st.writing);
+        }
+        for (t, item) in &self.text_themes {
+            let _ = item.set_checked(*t == st.prefs.theme);
+        }
+        let _ = self.clock.set_checked(st.prefs.clock);
+        let _ = self.book_css.set_checked(st.prefs.book_css);
+        let _ = self.toc.set_checked(st.toc);
+        for (t, item) in &self.themes {
+            let _ = item.set_checked(*t == theme);
+        }
+    }
+}
+
+/// EPUB の読書の窓のメニューを作る（S7。ブックの「表示」「移動」に合わせ、画像の本と同じ表示モードを足した）。
+pub fn build_epub<R: Runtime>(
+    app: &AppHandle<R>,
+    s: &Strings,
+    theme: ThemeMode,
+) -> tauri::Result<(MenuSet<R>, EpubChecks<R>)> {
+    use tv_core::record::{PageLayout, WritingModeOverride};
+    let item =
+        |id: &str, key: &str, acc: Option<&str>| -> tauri::Result<tauri::menu::MenuItem<R>> {
+            let mut b = MenuItemBuilder::with_id(id, s.t(key));
+            if let Some(a) = acc {
+                b = b.accelerator(a);
+            }
+            b.build(app)
+        };
+    let check = |id: &str, key: &str, acc: Option<&str>| -> tauri::Result<CheckMenuItem<R>> {
+        let mut b = CheckMenuItemBuilder::with_id(id, s.t(key));
+        if let Some(a) = acc {
+            b = b.accelerator(a);
+        }
+        b.build(app)
+    };
+    let app_menu = app_submenu(app, s)?;
+    let file = SubmenuBuilder::new(app, s.t("menu.file"))
+        .item(
+            &MenuItemBuilder::with_id(ids::ADD_FOLDER, s.t("menu.file.addFolder"))
+                .accelerator("CmdOrCtrl+O")
+                .build(app)?,
+        )
+        .separator()
+        .item(&PredefinedMenuItem::close_window(
+            app,
+            Some(&s.t("menu.file.close")),
+        )?)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, s.t("menu.edit"))
+        .item(&PredefinedMenuItem::undo(
+            app,
+            Some(&s.t("menu.edit.undo")),
+        )?)
+        .item(&PredefinedMenuItem::redo(
+            app,
+            Some(&s.t("menu.edit.redo")),
+        )?)
+        .separator()
+        .item(&PredefinedMenuItem::cut(app, Some(&s.t("menu.edit.cut")))?)
+        .item(&PredefinedMenuItem::copy(
+            app,
+            Some(&s.t("menu.edit.copy")),
+        )?)
+        .item(&PredefinedMenuItem::paste(
+            app,
+            Some(&s.t("menu.edit.paste")),
+        )?)
+        .item(&PredefinedMenuItem::select_all(
+            app,
+            Some(&s.t("menu.edit.selectAll")),
+        )?)
+        .separator()
+        .item(&item(ids::E_FIND, "menu.edit.find", Some("CmdOrCtrl+F"))?)
+        .build()?;
+
+    let mut layouts = Vec::new();
+    let mut view = SubmenuBuilder::new(app, s.t("menu.view"));
+    for (l, key, acc) in [
+        (Some(PageLayout::Continuous), "continuous", "CmdOrCtrl+1"),
+        (Some(PageLayout::Single), "single", "CmdOrCtrl+2"),
+        (Some(PageLayout::Spread), "spread", "CmdOrCtrl+3"),
+        (None, "auto", "CmdOrCtrl+4"),
+    ] {
+        let it = check(
+            &format!("{}{key}", ids::R_LAYOUT_PREFIX),
+            &format!("menu.reader.layout.{key}"),
+            Some(acc),
+        )?;
+        view = view.item(&it);
+        layouts.push((l, it));
+    }
+    let rtl = check(ids::R_RTL, "menu.reader.rtl", None)?;
+    let ltr = check(ids::R_LTR, "menu.reader.ltr", None)?;
+    let mut writings = Vec::new();
+    for (w, key) in [
+        (Some(WritingModeOverride::Vertical), "vertical"),
+        (Some(WritingModeOverride::Horizontal), "horizontal"),
+        (None, "auto"),
+    ] {
+        let it = check(
+            &format!("{}{key}", ids::E_WM_PREFIX),
+            &format!("menu.epub.wm.{key}"),
+            None,
+        )?;
+        writings.push((w, it));
+    }
+    let mut text_themes = Vec::new();
+    let mut tt_menu = SubmenuBuilder::new(app, s.t("menu.epub.textTheme"));
+    for t in ["auto", "light", "sepia", "dark"] {
+        let it = check(
+            &format!("{}{t}", ids::E_THEME_PREFIX),
+            &format!("epub.theme.{t}"),
+            None,
+        )?;
+        tt_menu = tt_menu.item(&it);
+        text_themes.push((t, it));
+    }
+    let tt_menu = tt_menu.build()?;
+    let mut themes = Vec::new();
+    let mut theme_menu = SubmenuBuilder::new(app, s.t("menu.view.appearance"));
+    for t in [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark] {
+        let it = CheckMenuItemBuilder::with_id(
+            format!("{}{}", ids::THEME_PREFIX, t.as_str()),
+            s.t(&format!("theme.{}", t.as_str())),
+        )
+        .checked(theme == t)
+        .build(app)?;
+        theme_menu = theme_menu.item(&it);
+        themes.push((t, it));
+    }
+    let theme_menu = theme_menu.build()?;
+    let toc = check(ids::E_TOC, "menu.epub.toc", Some("Alt+CmdOrCtrl+3"))?;
+    let clock = check(ids::E_CLOCK, "menu.epub.clock", None)?;
+    let book_css = check(ids::E_BOOK_CSS, "menu.epub.bookCss", None)?;
+    let mut view = view.separator().item(&rtl).item(&ltr).separator();
+    for (_, it) in &writings {
+        view = view.item(it);
+    }
+    let view = view
+        .separator()
+        .item(&item(
+            ids::E_BIGGER,
+            "menu.epub.bigger",
+            Some("CmdOrCtrl+="),
+        )?)
+        .item(&item(
+            ids::E_SMALLER,
+            "menu.epub.smaller",
+            Some("CmdOrCtrl+-"),
+        )?)
+        .item(&item(
+            ids::E_RESET,
+            "menu.epub.resetSize",
+            Some("CmdOrCtrl+0"),
+        )?)
+        .item(&item(
+            ids::E_PREFS,
+            "menu.epub.prefs",
+            Some("Alt+CmdOrCtrl+T"),
+        )?)
+        .item(&tt_menu)
+        .item(&book_css)
+        .separator()
+        .item(&toc)
+        .item(&clock)
+        .item(&theme_menu)
+        .separator()
+        .item(&PredefinedMenuItem::fullscreen(
+            app,
+            Some(&s.t("menu.view.fullscreen")),
+        )?)
+        .build()?;
+    let go = SubmenuBuilder::new(app, s.t("menu.go"))
+        .item(&item(
+            ids::R_NEXT,
+            "menu.go.next",
+            Some("Alt+CmdOrCtrl+Down"),
+        )?)
+        .item(&item(
+            ids::R_PREV,
+            "menu.go.prev",
+            Some("Alt+CmdOrCtrl+Up"),
+        )?)
+        .separator()
+        .item(&item(ids::E_NEXT_CHAPTER, "menu.epub.nextChapter", None)?)
+        .item(&item(ids::E_PREV_CHAPTER, "menu.epub.prevChapter", None)?)
+        .separator()
+        .item(&item(ids::E_BACK, "menu.epub.back", Some("CmdOrCtrl+["))?)
+        .separator()
+        .item(&item(
+            ids::R_FIRST,
+            "menu.epub.first",
+            Some("Alt+CmdOrCtrl+Home"),
+        )?)
+        .item(&item(
+            ids::R_LAST,
+            "menu.epub.last",
+            Some("Alt+CmdOrCtrl+End"),
+        )?)
+        .build()?;
+    let window = SubmenuBuilder::new(app, s.t("menu.window"))
+        .item(&PredefinedMenuItem::minimize(
+            app,
+            Some(&s.t("menu.window.minimize")),
+        )?)
+        .item(&PredefinedMenuItem::maximize(
+            app,
+            Some(&s.t("menu.window.zoom")),
+        )?)
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id(ids::LIBRARY, s.t("menu.window.library"))
+                .accelerator("Shift+CmdOrCtrl+L")
+                .build(app)?,
+        )
+        .separator()
+        .item(&PredefinedMenuItem::bring_all_to_front(app, None)?)
+        .build()?;
+    let help = help_submenu(app, s)?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&app_menu, &file, &edit, &view, &go, &window, &help])
+        .build()?;
+    Ok((
+        MenuSet { menu, window, help },
+        EpubChecks {
+            layouts,
+            rtl,
+            ltr,
+            writings,
+            text_themes,
+            clock,
+            book_css,
+            toc,
+            themes,
+        },
+    ))
 }
 
 /// メニューの組（切り替えるときに、ウインドウとヘルプのメニューを OS に知らせ直す）。

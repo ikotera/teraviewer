@@ -20,6 +20,7 @@ pub(crate) mod markup;
 pub mod nav;
 pub mod opf;
 pub mod path;
+pub mod spread;
 pub mod text;
 
 #[cfg(test)]
@@ -169,6 +170,26 @@ impl Source {
             Source::Folder { storage, root } => storage
                 .metadata(&path::join(root, path))
                 .is_ok_and(|m| m.kind == EntryKind::File),
+        }
+    }
+
+    /// 展開後の大きさ（申告。読まずに分かるもの。無ければ `None`）。
+    fn size(&self, path: &str) -> Option<u64> {
+        match self {
+            Source::Zip {
+                archive,
+                names,
+                lower,
+            } => {
+                let i = Self::zip_index(names, lower, path)?;
+                let mut a = archive.lock().unwrap_or_else(PoisonError::into_inner);
+                a.by_index_raw(i).ok().map(|f| f.size())
+            }
+            Source::Folder { storage, root } => storage
+                .metadata(&path::join(root, path))
+                .ok()
+                .filter(|m| m.kind == EntryKind::File)
+                .map(|m| m.size),
         }
     }
 
@@ -652,6 +673,26 @@ impl Epub {
             path: p,
             data,
         })
+    }
+
+    /// 資源の展開後の大きさ（読まずに分かる申告の値。無い・本の外なら `None`）。S7 の進み具合の重みに使う。
+    pub fn resource_size(&self, book_path: &str) -> Option<u64> {
+        let p = path::normalize_path(book_path).ok()?;
+        self.source.size(&p)
+    }
+
+    /// spine の各項目の大きさ（バイト。分からなければ 0）。
+    pub fn spine_sizes(&self) -> Vec<u64> {
+        self.package
+            .spine
+            .iter()
+            .map(|s| {
+                s.path
+                    .as_deref()
+                    .and_then(|p| self.resource_size(p))
+                    .unwrap_or(0)
+            })
+            .collect()
     }
 
     /// カスタム URL スキームの要求のパス（`/OEBPS/a%20b.xhtml?x` 等）から資源を読む。

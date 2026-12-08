@@ -10,6 +10,7 @@
 pub mod books;
 pub mod core;
 pub mod covers;
+pub mod epub;
 pub mod menu;
 pub mod reader;
 pub mod scan;
@@ -17,6 +18,8 @@ pub mod snapshot;
 pub mod state;
 pub mod strings;
 
+#[cfg(test)]
+mod epub_tests;
 #[cfg(test)]
 mod tests;
 
@@ -35,7 +38,9 @@ use tauri_plugin_dialog::DialogExt;
 use crate::books::{FolderDto, ListQuery, ListResult};
 use crate::core::{AppCore, ReaderBoot, SettingsPatch};
 use crate::covers::CoverResponse;
-use crate::menu::{MenuChecks, MenuSet, ReaderChecks, ReaderMenuState, ids};
+use crate::menu::{
+    EpubChecks, EpubMenuState, MenuChecks, MenuSet, ReaderChecks, ReaderMenuState, ids,
+};
 use crate::reader::{EffectiveSettings, LayoutDto, PageResponse};
 use crate::scan::ScanEvent;
 use crate::state::{EnvOverrides, Screen, SortKey, ThemeMode, UiState, ViewMode, WindowGeom};
@@ -69,12 +74,22 @@ pub struct Shared {
     thumbs: Mutex<std::collections::HashMap<String, bool>>,
 }
 
-/// ライブラリの窓と読書の窓のメニュー（前面の窓に合わせて切り替える）。
+/// メニューの種類（前面の窓に合わせて切り替える）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum MenuKind {
+    Library,
+    Reader,
+    Epub,
+}
+
+/// ライブラリの窓と読書の窓（画像・EPUB）のメニュー（前面の窓に合わせて切り替える）。
 struct Menus {
     library: MenuSet<Wry>,
     reader: MenuSet<Wry>,
     reader_checks: ReaderChecks<Wry>,
-    active_reader: bool,
+    epub: MenuSet<Wry>,
+    epub_checks: EpubChecks<Wry>,
+    active: MenuKind,
 }
 
 type St<'a> = tauri::State<'a, Arc<Shared>>;
@@ -269,6 +284,92 @@ async fn reader_thumbs(window: WebviewWindow, st: St<'_>, shown: bool) -> Result
     Ok(())
 }
 
+/// EPUB の読書位置を書く（S7）。本全体の進み具合を返す。
+#[tauri::command]
+async fn epub_save_position(
+    st: St<'_>,
+    sid: u64,
+    cfi: String,
+    chapter: usize,
+    chapter_progress: f64,
+) -> Result<f64, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || {
+        core.save_epub_position(sid, &cfi, chapter, chapter_progress)
+            .map_err(err)
+    })
+    .await
+}
+
+/// EPUB の本ごとの表示設定を変えて書く（S7）。
+#[tauri::command]
+async fn epub_save_settings(
+    window: WebviewWindow,
+    st: St<'_>,
+    sid: u64,
+    patch: epub::EpubSettingsPatch,
+) -> Result<epub::EpubSettings, String> {
+    let core = Arc::clone(&st.core);
+    let eff = blocking(move || core.save_epub_settings(sid, &patch).map_err(err)).await?;
+    sync_reader_menu(&st, window.label());
+    Ok(eff)
+}
+
+/// EPUB の本文を探す（S7。R-026）。
+#[tauri::command]
+async fn epub_search(
+    st: St<'_>,
+    sid: u64,
+    query: String,
+    max: usize,
+) -> Result<epub::SearchResult, String> {
+    let core = Arc::clone(&st.core);
+    let st2 = Arc::clone(&st);
+    let r = blocking(move || core.search_epub(sid, &query, max).map_err(err)).await?;
+    st2.measure(&format!(
+        "epub_search sid={sid} hits={} truncated={} index_ms={} search_ms={:.2}",
+        r.hits.len(),
+        r.truncated,
+        r.index_ms.map_or("-".into(), |v| format!("{v:.1}")),
+        r.search_ms
+    ));
+    Ok(r)
+}
+
+/// EPUB の本文の表示の好みを変える（全部の本に共通。S7）。変えた後の好みを全部の窓に知らせる。
+#[tauri::command]
+async fn reader_prefs(
+    app: AppHandle,
+    st: St<'_>,
+    prefs: state::ReaderPrefs,
+) -> Result<state::ReaderPrefs, String> {
+    let p = prefs.sanitized();
+    st.core.state.update(|s| s.reader = p.clone());
+    let _ = app.emit("reader-prefs", &p);
+    sync_menu(&st);
+    Ok(p)
+}
+
+/// 外部のリンクを既定のブラウザー等で開く（S7。R-021。`http:`・`https:`・`mailto:` だけ）。
+#[tauri::command]
+async fn open_external(url: String) -> Result<(), String> {
+    if !epub::is_safe_external(&url) {
+        return Err(format!("開けないリンク: {url}"));
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("/usr/bin/open")
+            .arg(url.trim())
+            .spawn()
+            .map(|_| ())
+            .map_err(err)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Err("この OS では外部のリンクを開けない（将来）".into())
+    }
+}
+
 /// 確認用: この窓の WebView を撮る（`TERAVIEWER_SNAPSHOT` のときだけ）。
 #[tauri::command]
 async fn debug_snapshot(window: WebviewWindow, st: St<'_>) -> Result<String, String> {
@@ -330,13 +431,30 @@ fn sync_reader_menu(st: &Shared, label: &str) {
     else {
         return;
     };
-    let sess = st.core.reader.session_by_row(row);
     let thumbs = st
         .thumbs
         .lock()
         .ok()
         .and_then(|m| m.get(label).copied())
         .unwrap_or(false);
+    if let Some(es) = st.core.epub.session_by_row(row) {
+        let e = es.effective();
+        let ms = EpubMenuState {
+            layout: e.layout,
+            rtl: e.direction == tv_core::record::ReadingDirection::Rtl,
+            writing: e.writing_override,
+            prefs: st.core.state.get().reader,
+            toc: thumbs,
+        };
+        let theme = st.core.state.get().theme;
+        if let Ok(g) = st.menus.lock()
+            && let Some(m) = g.as_ref()
+        {
+            m.epub_checks.sync(&ms, theme);
+        }
+        return;
+    }
+    let sess = st.core.reader.session_by_row(row);
     let ms = match &sess {
         Some(s) => {
             let e = s.effective();
@@ -372,13 +490,26 @@ fn on_focus(app: &AppHandle, st: &Shared, label: &str) {
         *f = Some(label.to_string());
     }
     let reader = label.starts_with("reader-");
+    let is_epub = label
+        .strip_prefix("reader-")
+        .and_then(|r| r.parse::<i64>().ok())
+        .is_some_and(|row| st.core.epub.session_by_row(row).is_some());
+    let kind = match (reader, is_epub) {
+        (true, true) => MenuKind::Epub,
+        (true, false) => MenuKind::Reader,
+        _ => MenuKind::Library,
+    };
     if let Ok(mut g) = st.menus.lock()
         && let Some(m) = g.as_mut()
-        && m.active_reader != reader
+        && m.active != kind
     {
-        let set = if reader { &m.reader } else { &m.library };
+        let set = match kind {
+            MenuKind::Library => &m.library,
+            MenuKind::Reader => &m.reader,
+            MenuKind::Epub => &m.epub,
+        };
         if set.activate(app).is_ok() {
-            m.active_reader = reader;
+            m.active = kind;
         }
     }
     if reader {
@@ -638,8 +769,10 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
     let core = Arc::clone(&st.core);
     let boot: ReaderBoot = blocking(move || core.open_reader(row).map_err(err)).await?;
     st.measure(&format!(
-        "reader_session row={row} pages={} sid={:?}",
-        boot.page_count, boot.sid
+        "reader_session row={row} pages={} sid={:?} epub={:?}",
+        boot.page_count,
+        boot.sid,
+        boot.epub.as_ref().map(|e| e.sid)
     ));
     let _ = app.emit("library-changed", ());
     let extra = serde_json::to_value(&boot).map_err(err)?;
@@ -667,12 +800,16 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
     let win = b.build().map_err(err)?;
     st.measure(&format!("reader_opened row={row}"));
     let sid = boot.sid;
+    let epub_sid = boot.epub.as_ref().map(|e| e.sid);
     let st2 = Arc::clone(&st);
     let w2 = win.clone();
     win.on_window_event(move |ev| match ev {
         tauri::WindowEvent::Destroyed => {
             if let Some(sid) = sid {
                 st2.core.reader.close_session(sid);
+            }
+            if let Some(sid) = epub_sid {
+                st2.core.epub.close_session(sid);
             }
             if let Ok(mut m) = st2.thumbs.lock() {
                 m.remove(w2.label());
@@ -707,6 +844,9 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
                     }
                 }
             });
+        start_autoflip(&st, &win);
+    }
+    if epub_sid.is_some() {
         start_autoflip(&st, &win);
     }
     if !env.background {
@@ -853,6 +993,7 @@ pub fn run() {
 
     let covers = core.covers.clone();
     let reader = core.reader.clone();
+    let epubs = core.epub.clone();
     let st_setup = Arc::clone(&shared);
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -927,6 +1068,37 @@ pub fn run() {
                 }),
             );
         })
+        // EPUB の資源（S7）: UI のスレッドでは列に積むだけ（epub.rs）
+        .register_asynchronous_uri_scheme_protocol("tvbook", move |_ctx, req, responder| {
+            epubs.request(
+                req.uri().path(),
+                Box::new(move |r: epub::BookResponse| {
+                    let status = StatusCode::from_u16(r.status())
+                        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+                    let (mime, body) = match r {
+                        epub::BookResponse::Ok { mime, body } => (mime, body),
+                        epub::BookResponse::Failed(m) => ("text/plain".to_string(), m.into_bytes()),
+                        _ => ("text/plain".to_string(), Vec::new()),
+                    };
+                    let resp = Response::builder()
+                        .status(status)
+                        .header("Content-Type", mime)
+                        // 本の文書を直に開かれても、本のスクリプトは動かさず外部の資源を読まない（PLAN §5）
+                        .header(
+                            "Content-Security-Policy",
+                            tv_core::epub::CONTENT_SECURITY_POLICY,
+                        )
+                        .header("X-Content-Type-Options", "nosniff")
+                        // 読書の窓（tauri://localhost）からの fetch と、本のフォント（CORS の要る読み込み）のため
+                        .header("Access-Control-Allow-Origin", "*")
+                        .header("Cache-Control", "private, max-age=600")
+                        .body(body);
+                    if let Ok(resp) = resp {
+                        responder.respond(resp);
+                    }
+                }),
+            );
+        })
         .invoke_handler(tauri::generate_handler![
             list_books,
             folders,
@@ -945,6 +1117,11 @@ pub fn run() {
             reader_save_position,
             reader_save_settings,
             reader_thumbs,
+            epub_save_position,
+            epub_save_settings,
+            epub_search,
+            reader_prefs,
+            open_external,
             debug_snapshot,
             report
         ])
@@ -964,6 +1141,7 @@ pub fn run() {
             let (library_menu, checks) = menu::build(&handle, &st.strings, &ui)?;
             library_menu.activate(&handle)?;
             let (reader_menu, reader_checks) = menu::build_reader(&handle, &st.strings, ui.theme)?;
+            let (epub_menu, epub_checks) = menu::build_epub(&handle, &st.strings, ui.theme)?;
             if let Ok(mut g) = st.menu.lock() {
                 *g = Some(checks);
             }
@@ -972,7 +1150,9 @@ pub fn run() {
                     library: library_menu,
                     reader: reader_menu,
                     reader_checks,
-                    active_reader: false,
+                    epub: epub_menu,
+                    epub_checks,
+                    active: MenuKind::Library,
                 });
             }
             handle.set_theme(tauri_theme(ui.theme));

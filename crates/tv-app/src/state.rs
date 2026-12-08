@@ -185,6 +185,66 @@ pub struct UiState {
     pub sidebar_hidden: bool,
     /// 表記の言語（無ければ既定。PLAN §9.2 Q10）。
     pub lang: Option<String>,
+    /// EPUB の本文の表示の好み（S7。全部の本に共通。ブックと同じく本ごとには持たない）。
+    pub reader: ReaderPrefs,
+}
+
+/// EPUB の本文の表示の好み（S7。R-010・R-018・R-022・R-023・R-025・R-027）。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ReaderPrefs {
+    /// 書体: `book`（本の指定）・`mincho`・`gothic`。
+    pub font: String,
+    /// 文字の大きさ（本の指定に対する百分率。50〜300）。
+    pub size: u32,
+    /// 行間（0 は本の指定。1.2〜2.5）。
+    pub line: f64,
+    /// 余白: `s`・`m`・`l`。
+    pub margin: String,
+    /// 本文の配色: `auto`（アプリの外観に合わせる）・`light`・`sepia`・`dark`。
+    pub theme: String,
+    /// 本の CSS を使う（R-022）。
+    pub book_css: bool,
+    /// 時計を出す（R-025）。
+    pub clock: bool,
+    /// コピーにルビを含める（R-027。既定は含めない）。
+    pub copy_ruby: bool,
+}
+
+impl Default for ReaderPrefs {
+    fn default() -> Self {
+        Self {
+            font: "book".into(),
+            size: 100,
+            line: 0.0,
+            margin: "m".into(),
+            theme: "auto".into(),
+            book_css: true,
+            clock: false,
+            copy_ruby: false,
+        }
+    }
+}
+
+impl ReaderPrefs {
+    /// 外から来た値を確かめ、範囲の外・知らない値は既定に戻す。
+    pub fn sanitized(mut self) -> Self {
+        let d = Self::default();
+        if !matches!(self.font.as_str(), "book" | "mincho" | "gothic") {
+            self.font = d.font;
+        }
+        self.size = self.size.clamp(50, 300);
+        if !(self.line == 0.0 || (1.2..=2.5).contains(&self.line)) {
+            self.line = d.line;
+        }
+        if !matches!(self.margin.as_str(), "s" | "m" | "l") {
+            self.margin = d.margin;
+        }
+        if !matches!(self.theme.as_str(), "auto" | "light" | "sepia" | "dark") {
+            self.theme = d.theme;
+        }
+        self
+    }
 }
 
 impl Default for UiState {
@@ -199,6 +259,7 @@ impl Default for UiState {
             section: "all".into(),
             sidebar_hidden: false,
             lang: None,
+            reader: ReaderPrefs::default(),
         }
     }
 }
@@ -230,6 +291,8 @@ impl UiState {
         field!(section);
         field!(sidebar_hidden);
         field!(lang);
+        field!(reader);
+        out.reader = out.reader.sanitized();
         if !is_valid_section(&out.section) {
             out.section = "all".into();
         }
@@ -429,6 +492,9 @@ pub struct EnvOverrides {
     pub snapshot_steps: u32,
     /// 読書の窓で最初に出すページ（`TERAVIEWER_PAGE=<0 始まり>`。読書位置より優先。確認・計測用）。
     pub page: Option<usize>,
+    /// EPUB の読書の窓の確認用の指定（`TERAVIEWER_EPUB=theme=dark,chapter=2,toc=1,search=語,…`。画面の JS が読む。
+    /// 確認・計測用。docs/steps/S7.md）。
+    pub epub: Option<String>,
 }
 
 impl EnvOverrides {
@@ -509,6 +575,7 @@ impl EnvOverrides {
             page: num("TERAVIEWER_PAGE")
                 .filter(|v| *v >= 0.0)
                 .map(|v| v as usize),
+            epub: s("TERAVIEWER_EPUB"),
         }
     }
 

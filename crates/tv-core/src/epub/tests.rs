@@ -246,6 +246,14 @@ fn resources_paths_and_mime() -> Result<()> {
         Err(Error::NotFound(_))
     ));
     assert!(matches!(e.resource(""), Err(Error::InvalidPath(_))));
+    // 大きさ（読まずに申告の値）: S7 の進み具合の重み
+    let ch1 = e.resource("OEBPS/text/ch1.xhtml")?.data.len() as u64;
+    assert_eq!(e.resource_size("OEBPS/text/ch1.xhtml"), Some(ch1));
+    assert_eq!(e.resource_size("OEBPS/none.png"), None);
+    assert_eq!(e.resource_size("../x"), None);
+    let sizes = e.spine_sizes();
+    assert_eq!(sizes.len(), e.spine().len());
+    assert_eq!(sizes[0], ch1);
     Ok(())
 }
 

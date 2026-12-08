@@ -1,0 +1,107 @@
+/* EPUB の読書の窓（S7。参照アプリ: ブック。上にツールバー、左に目次・検索の結果、下にページ番号と時計） */
+#ereader { display: flex; flex-direction: column; height: 100vh; }
+#ereader[hidden] { display: none; }
+
+#etoolbar {
+  height: 52px; flex: none; display: flex; align-items: center; gap: 8px;
+  padding: 0 12px 0 80px; /* 左は信号機のボタンの場所 */
+  border-bottom: 1px solid var(--sep); background: var(--bg); z-index: 5;
+}
+#etoolbar .tb-btn.aa { font-weight: 600; font-size: 13px; min-width: 34px; color: var(--text); }
+#e-title { font-size: 13px; font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#e-chapter { color: var(--text2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#e-search {
+  width: 180px; height: 24px; border-radius: 6px; border: 1px solid var(--sep); background: var(--field-bg);
+  color: var(--text); padding: 0 8px; font-size: 12px; outline: none;
+}
+#e-search:focus { border-color: var(--sel-bg); box-shadow: 0 0 0 3px rgba(0, 98, 214, 0.25); }
+
+#e-body { flex: 1; min-height: 0; display: flex; position: relative; }
+#e-stage { flex: 1; min-width: 0; position: relative; overflow: hidden; outline: none; background: #fff; }
+#e-views { position: absolute; inset: 0; }
+iframe.eview {
+  position: absolute; left: 0; top: 0; border: 0; margin: 0; padding: 0;
+  visibility: hidden; background: transparent; color-scheme: normal;
+}
+iframe.eview.on { visibility: visible; }
+#e-msg {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--text2); font-size: 13px; pointer-events: none;
+}
+body[data-etheme="dark"] #e-msg { color: #b0b0b4; }
+
+/* 目次・検索の結果（ブックのサイドバー） */
+#e-side {
+  width: 260px; flex: none; display: flex; flex-direction: column; min-height: 0;
+  background: var(--sidebar-bg); border-right: 1px solid var(--sep);
+}
+#e-side[hidden] { display: none; }
+#e-side-head { flex: none; padding: 10px 14px 8px; font-size: 11px; font-weight: 700; color: var(--text2); }
+#e-side-list { flex: 1; overflow-y: auto; outline: none; padding-bottom: 12px; }
+.toc-item { padding: 5px 12px 5px 14px; font-size: 13px; color: var(--text); cursor: default; border-radius: 6px; margin: 0 6px; line-height: 1.35; }
+.toc-item.heading { color: var(--text2); }
+.toc-item:hover { background: var(--hover); }
+.toc-item.cur { background: var(--sel-bg); color: var(--sel-text); font-weight: 600; }
+.hit { padding: 7px 12px; margin: 0 6px; border-radius: 6px; cursor: default; }
+.hit:hover { background: var(--hover); }
+.hit.cur { background: var(--sel-bg); color: var(--sel-text); }
+.hit.cur .hit-ch { color: var(--sel-text); }
+.hit-ch { font-size: 11px; color: var(--text2); margin-bottom: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hit-tx { font-size: 12px; color: var(--text); line-height: 1.45; word-break: break-all; }
+.hit.cur .hit-tx { color: var(--sel-text); }
+.hit-tx mark { background: #ffd54a; color: #000; border-radius: 2px; padding: 0 1px; }
+
+/* ページ番号・時計の帯 */
+#e-bar {
+  height: 30px; flex: none; display: flex; align-items: center; gap: 14px; padding: 0 14px;
+  border-top: 1px solid var(--sep); background: var(--bg); z-index: 5; font-size: 12px;
+}
+#e-pageno { color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#e-remain { color: var(--text2); white-space: nowrap; }
+#e-bar .spacer { flex: 1; }
+#e-clock { color: var(--text); font-variant-numeric: tabular-nums; }
+
+/* ポップオーバー（脚注・表示の設定） */
+.popover {
+  position: absolute; z-index: 20; background: var(--bg); color: var(--text);
+  border: 1px solid var(--sep); border-radius: 10px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22);
+}
+#e-note { max-height: 50%; overflow: auto; padding: 12px 14px 10px; font-size: 14px; line-height: 1.6; }
+#e-note[hidden], #e-prefs[hidden] { display: none; }
+#e-note-body { -webkit-user-select: text; user-select: text; }
+#e-note-body p { margin: 0 0 6px; }
+#e-note-body img { max-width: 100%; }
+.link-btn { border: 0; background: transparent; color: var(--sel-bg); font-size: 12px; padding: 4px 0 0; cursor: default; }
+body[data-etheme] .link-btn { color: var(--link, #0062d6); }
+
+#e-prefs { right: 12px; top: 56px; width: 300px; padding: 12px; font-size: 12px; }
+#e-prefs .row { display: flex; gap: 6px; margin-bottom: 10px; align-items: center; }
+#e-prefs .label { font-size: 11px; color: var(--text2); margin: 2px 0 4px; }
+#e-prefs button {
+  flex: 1; height: 28px; border-radius: 6px; border: 1px solid var(--sep); background: var(--field-bg); color: var(--text);
+  font-size: 12px; cursor: default;
+}
+#e-prefs button.on { border-color: var(--sel-bg); box-shadow: inset 0 0 0 1px var(--sel-bg); font-weight: 600; }
+#e-prefs .themes button { height: 40px; }
+#e-prefs .sw-light { background: #ffffff; color: #1d1d1f; }
+#e-prefs .sw-sepia { background: #f4ecd8; color: #4a3a28; }
+#e-prefs .sw-dark { background: #1e1e20; color: #dcdcde; }
+#e-prefs .size { justify-content: space-between; }
+#e-prefs .sz { flex: none; width: 64px; }
+#e-prefs .sz.small { font-size: 11px; }
+#e-prefs .sz.big { font-size: 17px; }
+#e-size { font-variant-numeric: tabular-nums; }
+#e-prefs .f-mincho { font-family: "Hiragino Mincho ProN", serif; }
+#e-prefs .f-gothic { font-family: "Hiragino Sans", sans-serif; }
+#e-prefs .check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+
+/* 全画面（R-013）: ツールバー・帯を隠し、マウスを上端に寄せたときだけ重ねて出す */
+body.fs #etoolbar, body.fs #e-bar {
+  position: fixed; left: 0; right: 0; opacity: 0; pointer-events: none; transition: opacity 0.15s ease;
+}
+body.fs #etoolbar { top: 0; padding-left: 12px; }
+body.fs #e-bar { bottom: 0; }
+body.fs.peek #etoolbar, body.fs.peek #e-bar { opacity: 0.97; pointer-events: auto; }
+@media (prefers-reduced-motion: reduce) {
+  body.fs #etoolbar, body.fs #e-bar { transition: none; }
+}

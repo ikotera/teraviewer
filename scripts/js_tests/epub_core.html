@@ -1,0 +1,154 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>epub-core の試験</title></head>
+<body>
+<!-- ui/epub-core.js の純粋な関数の試験（S7）。scripts/run_js_tests.py が画面に出さない WKWebView で開き、結果を受け取る -->
+<script src="../../ui/epub-core.js"></script>
+<script>
+'use strict';
+const post = (s) => { try { window.webkit.messageHandlers.tv.postMessage(String(s)); } catch (e) { console.log(s); } };
+let pass = 0, fail = 0;
+function ok(cond, name, extra) {
+  if (cond) pass++; else { fail++; post(`FAIL ${name}${extra !== undefined ? ' ' + JSON.stringify(extra) : ''}`); }
+}
+function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, { got: a, want: b }); }
+const XHTML = (body, head) => new DOMParser().parseFromString(
+  `<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml" xmlns:epub="http://www.idpf.org/2007/ops"><head><title>t</title>${head || ''}</head><body>${body}</body></html>`,
+  'application/xhtml+xml');
+
+async function run() {
+  // ---------------------------------------------------------------- 無害化: 要素の数を変えずに止める
+  {
+    const d = XHTML('<p onclick="x()">a<a href="javascript:alert(1)">l</a><a href="ch2.xhtml#n">ok</a></p><script src="evil.js">alert(1)<\/script><iframe src="http://e"/><form action="http://e"><input/></form>',
+      '<meta http-equiv="refresh" content="0;url=http://e"/><base href="http://evil/"/>');
+    const before = d.getElementsByTagName('*').length;
+    const n = EpubCore.sanitize(d);
+    ok(n >= 6, 'sanitize の変更の数', n);
+    eq(d.getElementsByTagName('*').length, before, 'sanitize で要素の数は変わらない（CFI の位置を保つ）');
+    const s = d.querySelector('script');
+    eq([s.getAttribute('type'), s.hasAttribute('src'), s.textContent], ['text/x-tv-disabled', false, ''], 'script は止める');
+    ok(!d.querySelector('[onclick]'), 'on* の属性を消す');
+    eq([...d.querySelectorAll('a')].map((a) => a.getAttribute('href')), [null, 'ch2.xhtml#n'], 'javascript: のリンクだけ消す');
+    ok(!d.querySelector('iframe').hasAttribute('src') && !d.querySelector('form').hasAttribute('action'), 'iframe・form');
+    ok(!d.querySelector('meta').hasAttribute('http-equiv') && !d.querySelector('base').hasAttribute('href'), 'meta refresh・base');
+  }
+
+  // ---------------------------------------------------------------- S2 の文字の数え方の再現（tv-core の text::tests と同じ素材）
+  const src = '<h1 id="t">羅生門</h1>\n<p>ある日の<ruby>暮方<rp>(</rp><rt>くれがた</rt><rp>)</rp></ruby>の事である。</p>\n<p id="p2">  Hello\n   World<br/>次の行</p><script>alert(1)<\/script>';
+  {
+    const d = XHTML(src);
+    let txt = '';
+    EpubCore.walkText(d.body, (n, node, u, ch) => { txt += ch; return false; }, null, 0);
+    eq(txt.replace(/\n+$/, ''), '羅生門\nある日の暮方の事である。\nHello World\n次の行', 'walkText は tv-core の extract と同じ文字');
+    eq(EpubCore.elementAtSteps(d, [4, 4]).localName + EpubCore.elementAtSteps(d, [4, 6]).id, 'pp2', '段の要素');
+    // 検索の当たり → DOM の範囲（S2 の位置は Unicode のスカラー値。DOM は UTF-16）
+    const hit = (offset, len, matched, steps, block) => ({ spine: 0, offset, len, matched, before: '', after: '', steps, block_offset: block });
+    let r = EpubCore.rangeForHit(d, hit(8, 2, '暮方', [4, 4], 4));
+    eq(r && r.toString(), '暮方', '当たり（ルビの親字）');
+    r = EpubCore.rangeForHit(d, hit(23, 5, 'World', [4, 6], 17));
+    eq(r && r.toString(), 'World', '当たり（空白をまとめた後の位置）');
+    r = EpubCore.rangeForHit(d, hit(23, 7, 'World\n次', [4, 6], 17));
+    ok(r && r.toString().startsWith('World') && r.toString().endsWith('次'), '改行をまたぐ当たり', r && r.toString());
+    // 道筋が無くても（手掛かり無し）本文の始めから数える
+    r = EpubCore.rangeForHit(d, hit(8, 2, '暮方', [], 0));
+    eq(r && r.toString(), '暮方', '手掛かり無しの当たり');
+    // ずれた位置: 当たりの文字で探し直す
+    r = EpubCore.rangeForHit(d, hit(9, 2, '暮方', [4, 4], 4));
+    eq(r && r.toString(), '暮方', 'ずれた当たりは文字で探し直す');
+    eq(EpubCore.rangeForHit(d, hit(9, 2, '無い', [4, 4], 4)), null, '見つからない当たりは null');
+  }
+  {
+    // サロゲートペア（絵文字）: スカラー値 1 つ = UTF-16 で 2
+    const d = XHTML('<p>A😀B下人</p>');
+    const r = EpubCore.rangeForHit(d, { offset: 3, len: 2, matched: '下人', steps: [4, 2], block_offset: 0 });
+    eq(r && [r.startOffset, r.endOffset, r.toString()], [4, 6, '下人'], 'UTF-16 の位置への変換');
+  }
+
+  // ---------------------------------------------------------------- EPUB CFI と DOM
+  {
+    const d = XHTML('<h1 id="t">題</h1><p id="p1">ある日の<ruby>暮方<rt>くれがた</rt></ruby>の事である。</p><p>二つ目の段落</p>');
+    // アプリが足す要素（data-tv-inert）は数えない
+    const st = d.createElementNS('http://www.w3.org/1999/xhtml', 'style');
+    st.setAttribute(EpubCore.INERT, '');
+    d.querySelector('head').prepend(st);
+    const span = d.createElementNS('http://www.w3.org/1999/xhtml', 'span');
+    span.setAttribute(EpubCore.INERT, '');
+    d.body.prepend(span);
+    const p1 = d.getElementById('p1');
+    eq(EpubCore.cfiFromPoint(p1.firstChild, 2, 1, 'c2'), 'epubcfi(/6/4[c2]!/4/4[p1]/1:2)', '位置の CFI（文字の中）');
+    const after = p1.childNodes[2]; // ruby の後の文字
+    eq(EpubCore.cfiFromPoint(after, 1, 1, 'c2'), 'epubcfi(/6/4[c2]!/4/4[p1]/3:1)', 'ruby の後の塊は /3');
+    const third = d.body.querySelectorAll('p')[1];
+    eq(EpubCore.cfiFromPoint(third.firstChild, 0, 0, null), 'epubcfi(/6/2!/4/6/1:0)', 'id の無い要素');
+    // 往復
+    for (const [node, off] of [[p1.firstChild, 2], [after, 1], [third.firstChild, 3], [d.querySelector('rt').firstChild, 1]]) {
+      const cfi = EpubCore.cfiFromPoint(node, off, 1, 'c2');
+      const r = EpubCore.rangeFromCfi(d, cfi);
+      ok(r && r.startContainer === node && r.startOffset === off, `CFI の往復 ${cfi}`);
+    }
+    const pc = EpubCore.parseCfi('epubcfi(/6/4[c2]!/4/4[p1]/1:2)');
+    eq([pc.spine, pc.steps.map((s) => s.index), pc.offset, pc.steps[1].id], [1, [4, 4, 1], 2, 'p1'], 'CFI を読む');
+    eq(EpubCore.parseCfi('epubcfi(/6/2!/4/2[a^]b]/1:0)').steps[1].id, 'a]b', '逃がし（^）');
+    eq(EpubCore.parseCfi('not a cfi'), null, '壊れた CFI');
+    eq(EpubCore.parseCfi('epubcfi(/2/4!/4)'), null, 'package の spine（/6）でない');
+    // 範囲の CFI（S9 のハイライト）
+    const rr = d.createRange();
+    rr.setStart(p1.firstChild, 1); rr.setEnd(after, 3);
+    const rc = EpubCore.cfiFromRange(rr, 1, 'c2');
+    eq(rc, 'epubcfi(/6/4[c2]!/4/4[p1],/1:1,/3:3)', '範囲の CFI');
+    const back = EpubCore.rangeFromCfi(d, rc);
+    ok(back && back.startContainer === p1.firstChild && back.startOffset === 1 && back.endContainer === after && back.endOffset === 3, '範囲の CFI の往復');
+    // 段落をまたぐ範囲
+    const r2 = d.createRange();
+    r2.setStart(d.getElementById('t').firstChild, 0); r2.setEnd(third.firstChild, 2);
+    const c2 = EpubCore.cfiFromRange(r2, 1, null);
+    eq(c2, 'epubcfi(/6/4!/4,/2[t]/1:0,/6/1:2)', '段落をまたぐ範囲の CFI');
+    const b2 = EpubCore.rangeFromCfi(d, c2);
+    ok(b2 && b2.toString() === r2.toString(), '段落をまたぐ範囲の往復', b2 && b2.toString());
+    // 番号がずれていても id で戻る（本の文書が少し変わったとき）
+    const r3 = EpubCore.rangeFromCfi(d, 'epubcfi(/6/4!/4/10[p1]/1:1)');
+    ok(r3 && r3.startContainer === p1.firstChild && r3.startOffset === 1, 'id での戻り');
+    // 要素の CFI（ページの始まりが絵のとき）
+    const r4 = EpubCore.rangeFromCfi(d, 'epubcfi(/6/4!/4/6)');
+    ok(r4 && r4.startContainer === d.body && d.body.childNodes[r4.startOffset] === third, '要素を指す CFI');
+  }
+
+  // ---------------------------------------------------------------- コピー（R-027）
+  {
+    const d = XHTML('<p>ある日の<ruby>暮方<rp>（</rp><rt>くれがた</rt><rp>）</rp></ruby>の事。</p><p>  次の\n  段落</p>');
+    const r = d.createRange();
+    r.selectNodeContents(d.body);
+    eq(EpubCore.textOfRange(r, false), 'ある日の暮方の事。\n次の 段落', 'コピー（ルビを除く）');
+    eq(EpubCore.textOfRange(r, true), 'ある日の暮方（くれがた）の事。\n次の 段落', 'コピー（ルビを含める）');
+  }
+
+  // ---------------------------------------------------------------- ページ割りの計算
+  eq([EpubCore.pageCount(0, 500), EpubCore.pageCount(499, 500), EpubCore.pageCount(500, 500), EpubCore.pageCount(1499, 500), EpubCore.pageCount(10, 0)], [1, 1, 1, 3, 1], 'pageCount');
+  eq([EpubCore.pageOfOffset(0, 500, 3), EpubCore.pageOfOffset(499, 500, 3), EpubCore.pageOfOffset(500, 500, 3), EpubCore.pageOfOffset(5000, 500, 3), EpubCore.pageOfOffset(-10, 500, 3)], [0, 1, 1, 2, 0], 'pageOfOffset');
+
+  // ---------------------------------------------------------------- マウスの位置の単語（S12 の下準備）。実際に描いて測る
+  {
+    const f = document.createElement('iframe');
+    f.style.cssText = 'width:600px;height:300px;border:0';
+    f.srcdoc = '<html lang="ja"><body style="margin:20px;font:20px/1.6 serif"><p id="a">今日は良い天気です。<ruby>羅生門<rt>らしょうもん</rt></ruby>の下。</p></body></html>';
+    const loaded = new Promise((r) => { f.onload = r; setTimeout(r, 3000); });
+    document.body.appendChild(f);
+    await loaded;
+    const d = f.contentDocument;
+    const t = d.getElementById('a').firstChild;
+    const rr = d.createRange(); rr.setStart(t, 5); rr.setEnd(t, 6); // 「天」
+    const b = rr.getBoundingClientRect();
+    const w = EpubCore.textAtPoint(d, b.left + b.width / 2, b.top + b.height / 2);
+    ok(w && /天/.test(w.word) && w.context.includes('良い天気'), 'マウスの位置の単語', w);
+    const rt = d.querySelector('rt').firstChild;
+    const r2 = d.createRange(); r2.setStart(rt, 1); r2.setEnd(rt, 2);
+    const b2 = r2.getBoundingClientRect();
+    const w2 = EpubCore.textAtPoint(d, b2.left + b2.width / 2, b2.top + b2.height / 2);
+    ok(w2 && w2.word === '羅生門' && w2.ruby === 'らしょうもん', 'ルビの上は親字', w2);
+    eq(EpubCore.textAtPoint(d, 590, 290), null, '文字の無い所は null');
+  }
+
+  post(`done pass=${pass} fail=${fail}`);
+}
+run().catch((e) => { post(`FAIL exception ${e} ${e.stack}`); post(`done pass=${pass} fail=${fail + 1}`); });
+</script>
+</body></html>
