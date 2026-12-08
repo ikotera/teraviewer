@@ -1,0 +1,691 @@
+//! 画面の状態の記憶（窓の位置と大きさ・表示モード・並べ方・外観・選んでいたサイドバーの項目）と、
+//! 確認・計測用の環境変数。
+//!
+//! - 状態は `<データの場所>/app-state.json`（1 行の JSON）。壊れていれば既定に戻す（読めない値の項目だけ既定）。
+//! - 書き込みは裏のスレッドで、変化が 0.3 秒止まってからまとめて行う（窓を動かしている間に何度も書かない）。
+//! - 環境変数の指定（`TERAVIEWER_VIEW` 等）は初期状態の上書きで、状態のファイルには書かない。
+
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+
+/// 状態のファイルの名前（データの場所の中）。
+pub const STATE_FILE: &str = "app-state.json";
+/// 窓の大きさの下限（論理画素）。
+pub const MIN_W: f64 = 640.0;
+/// 窓の大きさの下限（論理画素）。
+pub const MIN_H: f64 = 420.0;
+/// 既定の窓の大きさ（論理画素）。
+pub const DEFAULT_W: f64 = 1100.0;
+/// 既定の窓の大きさ（論理画素）。
+pub const DEFAULT_H: f64 = 720.0;
+
+/// 表示モード。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ViewMode {
+    /// 表紙のグリッド（R-008）。
+    #[default]
+    Grid,
+    /// リスト（R-009）。
+    List,
+}
+
+/// 外観（R-010）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeMode {
+    /// OS に合わせる（上書きしない。画面は CSS の prefers-color-scheme に任せる）。
+    #[default]
+    System,
+    /// ライト。
+    Light,
+    /// ダーク。
+    Dark,
+}
+
+impl ThemeMode {
+    /// 名前から。
+    pub fn parse(s: &str) -> Option<Self> {
+        Some(match s.trim().to_ascii_lowercase().as_str() {
+            "system" | "auto" => ThemeMode::System,
+            "light" => ThemeMode::Light,
+            "dark" => ThemeMode::Dark,
+            _ => return None,
+        })
+    }
+
+    /// 名前。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ThemeMode::System => "system",
+            ThemeMode::Light => "light",
+            ThemeMode::Dark => "dark",
+        }
+    }
+}
+
+/// 並べ方のキー（リストの列と同じ）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum SortKey {
+    /// 題名（自然順）。
+    #[default]
+    Title,
+    /// 著者。
+    Author,
+    /// 種類。
+    Kind,
+    /// 大きさ（小さい順）。
+    Size,
+    /// 追加日（新しい順）。
+    Added,
+    /// 最後に開いた日（新しい順）。
+    Opened,
+}
+
+impl SortKey {
+    /// すべて（メニューの並び）。
+    pub const ALL: [SortKey; 6] = [
+        SortKey::Title,
+        SortKey::Author,
+        SortKey::Kind,
+        SortKey::Size,
+        SortKey::Added,
+        SortKey::Opened,
+    ];
+
+    /// 名前。
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SortKey::Title => "title",
+            SortKey::Author => "author",
+            SortKey::Kind => "kind",
+            SortKey::Size => "size",
+            SortKey::Added => "added",
+            SortKey::Opened => "opened",
+        }
+    }
+
+    /// 名前から。
+    pub fn parse(s: &str) -> Option<Self> {
+        SortKey::ALL.into_iter().find(|k| k.as_str() == s)
+    }
+}
+
+/// 窓の位置と大きさ（論理画素。位置は外枠の左上、大きさは中身）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct WindowGeom {
+    /// 左。
+    pub x: f64,
+    /// 上。
+    pub y: f64,
+    /// 幅。
+    pub w: f64,
+    /// 高さ。
+    pub h: f64,
+}
+
+/// 画面（モニター）の範囲（論理画素）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Screen {
+    /// 左。
+    pub x: f64,
+    /// 上。
+    pub y: f64,
+    /// 幅。
+    pub w: f64,
+    /// 高さ。
+    pub h: f64,
+}
+
+/// 覚えていた窓を今の画面に合わせる。大きさは下限と画面の大きさの間に収め、
+/// タイトルバーが 80×40 以上どの画面にも見えないなら位置を捨てる（`None` の位置＝中央に出す）。
+pub fn fit_geometry(g: WindowGeom, screens: &[Screen]) -> (Option<(f64, f64)>, (f64, f64)) {
+    let finite = [g.x, g.y, g.w, g.h].iter().all(|v| v.is_finite());
+    if !finite {
+        return (None, (DEFAULT_W, DEFAULT_H));
+    }
+    let max_w = screens.iter().map(|s| s.w).fold(0.0, f64::max);
+    let max_h = screens.iter().map(|s| s.h).fold(0.0, f64::max);
+    let clamp = |v: f64, lo: f64, hi: f64| if hi > lo { v.clamp(lo, hi) } else { v.max(lo) };
+    let w = clamp(g.w, MIN_W, if max_w > 0.0 { max_w } else { 100_000.0 });
+    let h = clamp(g.h, MIN_H, if max_h > 0.0 { max_h } else { 100_000.0 });
+    let visible = screens.iter().any(|s| {
+        let ix = (g.x + w).min(s.x + s.w) - g.x.max(s.x);
+        // タイトルバー（上端の 28 画素）が見えるか
+        let iy = (g.y + 28.0).min(s.y + s.h) - g.y.max(s.y);
+        ix >= 80.0 && iy >= 20.0
+    });
+    (visible.then_some((g.x, g.y)), (w, h))
+}
+
+/// 覚える状態。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UiState {
+    /// ファイルの形式の版。
+    pub format: u32,
+    /// ライブラリの窓。
+    pub window: Option<WindowGeom>,
+    /// 表示モード。
+    pub view: ViewMode,
+    /// 外観。
+    pub theme: ThemeMode,
+    /// 並べ方。
+    pub sort: SortKey,
+    /// 逆順。
+    pub reverse: bool,
+    /// 選んでいたサイドバーの項目（`all`・`recent`・`folder:<番号>`）。
+    pub section: String,
+    /// サイドバーを隠している。
+    pub sidebar_hidden: bool,
+    /// 表記の言語（無ければ既定。PLAN §9.2 Q10）。
+    pub lang: Option<String>,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            format: 1,
+            window: None,
+            view: ViewMode::Grid,
+            theme: ThemeMode::System,
+            sort: SortKey::Title,
+            reverse: false,
+            section: "all".into(),
+            sidebar_hidden: false,
+            lang: None,
+        }
+    }
+}
+
+impl UiState {
+    /// JSON から読む。全体が読めなければ既定、項目ごとに読めない値はその項目だけ既定にする。
+    pub fn from_json(s: &str) -> Self {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
+            return Self::default();
+        };
+        let Some(obj) = v.as_object() else {
+            return Self::default();
+        };
+        let mut out = Self::default();
+        let get = |k: &str| obj.get(k).cloned();
+        macro_rules! field {
+            ($name:ident) => {
+                if let Some(x) = get(stringify!($name)).and_then(|x| serde_json::from_value(x).ok())
+                {
+                    out.$name = x;
+                }
+            };
+        }
+        field!(window);
+        field!(view);
+        field!(theme);
+        field!(sort);
+        field!(reverse);
+        field!(section);
+        field!(sidebar_hidden);
+        field!(lang);
+        if !is_valid_section(&out.section) {
+            out.section = "all".into();
+        }
+        out
+    }
+}
+
+/// サイドバーの項目の名前が正しいか。
+pub fn is_valid_section(s: &str) -> bool {
+    s == "all"
+        || s == "recent"
+        || s.strip_prefix("folder:")
+            .is_some_and(|n| n.parse::<i64>().is_ok_and(|n| n > 0))
+}
+
+/// 状態を持ち、変化を裏のスレッドで書く。
+#[derive(Debug, Clone)]
+pub struct StateStore {
+    inner: Arc<StoreInner>,
+}
+
+#[derive(Debug)]
+struct StoreInner {
+    path: PathBuf,
+    state: Mutex<UiState>,
+    tx: Mutex<Option<Sender<()>>>,
+}
+
+impl StateStore {
+    /// `data_dir` の状態を読む（無ければ既定）。書き込みのスレッドは最初の変化のときに立てる。
+    pub fn load(data_dir: &Path) -> Self {
+        let path = data_dir.join(STATE_FILE);
+        let state = std::fs::read_to_string(&path)
+            .map(|s| UiState::from_json(&s))
+            .unwrap_or_default();
+        Self {
+            inner: Arc::new(StoreInner {
+                path,
+                state: Mutex::new(state),
+                tx: Mutex::new(None),
+            }),
+        }
+    }
+
+    /// 今の状態。
+    pub fn get(&self) -> UiState {
+        self.inner
+            .state
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default()
+    }
+
+    /// 状態を変える（変わったときだけ書き込みを予約する）。
+    pub fn update(&self, f: impl FnOnce(&mut UiState)) {
+        let changed = match self.inner.state.lock() {
+            Ok(mut g) => {
+                let before = g.clone();
+                f(&mut g);
+                *g != before
+            }
+            Err(_) => false,
+        };
+        if changed {
+            self.schedule();
+        }
+    }
+
+    fn schedule(&self) {
+        let Ok(mut tx) = self.inner.tx.lock() else {
+            return;
+        };
+        if tx.as_ref().is_none_or(|t| t.send(()).is_err()) {
+            let (t, rx) = mpsc::channel::<()>();
+            let inner = Arc::clone(&self.inner);
+            let spawned = std::thread::Builder::new()
+                .name("state-writer".into())
+                .spawn(move || {
+                    // 変化が 0.3 秒止まるまで待ってから書く
+                    while rx.recv().is_ok() {
+                        loop {
+                            match rx.recv_timeout(Duration::from_millis(300)) {
+                                Ok(()) => continue,
+                                Err(RecvTimeoutError::Timeout) => break,
+                                Err(RecvTimeoutError::Disconnected) => break,
+                            }
+                        }
+                        let _ = write_state(&inner);
+                    }
+                });
+            if spawned.is_ok() {
+                let _ = t.send(());
+                *tx = Some(t);
+            }
+        }
+    }
+
+    /// すぐに書く（終了の前）。
+    pub fn flush(&self) -> std::io::Result<()> {
+        write_state(&self.inner)
+    }
+
+    /// ファイルの場所。
+    pub fn path(&self) -> &Path {
+        &self.inner.path
+    }
+}
+
+fn write_state(inner: &StoreInner) -> std::io::Result<()> {
+    let s = inner
+        .state
+        .lock()
+        .map(|g| g.clone())
+        .map_err(|_| std::io::Error::other("状態の鍵が壊れた"))?;
+    let json = serde_json::to_string(&s).map_err(std::io::Error::other)?;
+    if let Some(dir) = inner.path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    tv_core::fsutil::write_atomic(&inner.path, json.as_bytes())
+        .map_err(|e| std::io::Error::other(e.to_string()))
+}
+
+/// 確認・計測用の環境変数（初期状態の上書き。状態のファイルには書かない）。
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct EnvOverrides {
+    /// データの場所（`TERAVIEWER_DATA_DIR`）。
+    #[serde(skip)]
+    pub data_dir: Option<PathBuf>,
+    /// 表示モード（`TERAVIEWER_VIEW=grid|list`）。
+    pub view: Option<ViewMode>,
+    /// 外観（`TERAVIEWER_THEME=system|light|dark`）。
+    pub theme: Option<ThemeMode>,
+    /// サイドバーの項目（`TERAVIEWER_SECTION=all|recent|folder:<番号>`）。
+    pub section: Option<String>,
+    /// 選ぶ本の位置（`TERAVIEWER_SELECT=<0 始まり>`）。
+    pub select: Option<usize>,
+    /// 検索欄の語（`TERAVIEWER_SEARCH`）。
+    pub search: Option<String>,
+    /// 並べ方（`TERAVIEWER_SORT=title|author|kind|size|added|opened`、`TERAVIEWER_REVERSE=1`）。
+    pub sort: Option<SortKey>,
+    /// 逆順。
+    pub reverse: Option<bool>,
+    /// 計測（`TERAVIEWER_MEASURE`。UNIX 時間のミリ秒なら起動の時刻、`1` 等ならプロセスの開始から）。
+    pub measure: bool,
+    /// 起動の時刻（UNIX 時間のミリ秒）。
+    pub measure_start_ms: Option<f64>,
+    /// 自動スクロールのフレーム数（`TERAVIEWER_AUTOSCROLL`。0 なら無し）。
+    pub autoscroll: u32,
+    /// 自動スクロールを始めるまでの時間（`TERAVIEWER_AUTOSCROLL_DELAY_MS`、既定 1000）。
+    pub autoscroll_delay_ms: u32,
+    /// 1 フレームのスクロールの量（`TERAVIEWER_AUTOSCROLL_PX`、既定 12）。
+    pub autoscroll_px: u32,
+    /// 文字と背景のコントラスト比を計算して出す（`TERAVIEWER_CONTRAST=1`）。
+    pub contrast: bool,
+    /// 前面に出さない・フォーカスを奪わない（`TERAVIEWER_BACKGROUND=1`。確認・計測用）。
+    pub background: bool,
+    /// 窓の大きさ（`TERAVIEWER_WIN_W`・`TERAVIEWER_WIN_H`）。
+    pub win_w: Option<f64>,
+    /// 窓の大きさ。
+    pub win_h: Option<f64>,
+    /// 窓の位置（`TERAVIEWER_WIN_X`・`TERAVIEWER_WIN_Y`）。
+    pub win_x: Option<f64>,
+    /// 窓の位置。
+    pub win_y: Option<f64>,
+    /// 起動の後に開く本の位置（`TERAVIEWER_OPEN=<0 始まり>`。読書の窓の確認）。
+    pub open: Option<usize>,
+    /// 起動の後に設定の窓を開く（`TERAVIEWER_SETTINGS=1`）。
+    pub settings: bool,
+    /// 起動の走査をしない（`TERAVIEWER_NO_SCAN=1`）。
+    pub no_scan: bool,
+    /// 表記の言語（`TERAVIEWER_LANG`）。
+    pub lang: Option<String>,
+}
+
+impl EnvOverrides {
+    /// 環境変数から。
+    pub fn from_env() -> Self {
+        Self::from_fn(|k| std::env::var(k).ok())
+    }
+
+    /// 名前から値を引く関数から（テスト用に分けた）。
+    pub fn from_fn(get: impl Fn(&str) -> Option<String>) -> Self {
+        let s = |k: &str| {
+            get(k)
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        let num = |k: &str| {
+            s(k).and_then(|v| v.parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+        };
+        let flag = |k: &str| s(k).is_some_and(|v| v != "0" && v != "false");
+        let measure_raw = s("TERAVIEWER_MEASURE");
+        let measure_start_ms = measure_raw
+            .as_deref()
+            .and_then(|v| v.parse::<f64>().ok())
+            .filter(|v| *v > 1.0e12);
+        Self {
+            data_dir: s("TERAVIEWER_DATA_DIR").map(PathBuf::from),
+            view: s("TERAVIEWER_VIEW").and_then(|v| match v.as_str() {
+                "grid" => Some(ViewMode::Grid),
+                "list" => Some(ViewMode::List),
+                _ => None,
+            }),
+            theme: s("TERAVIEWER_THEME").and_then(|v| ThemeMode::parse(&v)),
+            section: s("TERAVIEWER_SECTION").filter(|v| is_valid_section(v)),
+            select: num("TERAVIEWER_SELECT")
+                .filter(|v| *v >= 0.0)
+                .map(|v| v as usize),
+            search: s("TERAVIEWER_SEARCH"),
+            sort: s("TERAVIEWER_SORT").and_then(|v| SortKey::parse(&v)),
+            reverse: s("TERAVIEWER_REVERSE").map(|v| v != "0" && v != "false"),
+            measure: measure_raw.is_some_and(|v| v != "0"),
+            measure_start_ms,
+            autoscroll: num("TERAVIEWER_AUTOSCROLL").map_or(0, |v| v.clamp(0.0, 100_000.0) as u32),
+            autoscroll_delay_ms: num("TERAVIEWER_AUTOSCROLL_DELAY_MS")
+                .map_or(1000, |v| v.clamp(0.0, 600_000.0) as u32),
+            autoscroll_px: num("TERAVIEWER_AUTOSCROLL_PX")
+                .map_or(12, |v| v.clamp(1.0, 2000.0) as u32),
+            contrast: flag("TERAVIEWER_CONTRAST"),
+            background: flag("TERAVIEWER_BACKGROUND"),
+            win_w: num("TERAVIEWER_WIN_W"),
+            win_h: num("TERAVIEWER_WIN_H"),
+            win_x: num("TERAVIEWER_WIN_X"),
+            win_y: num("TERAVIEWER_WIN_Y"),
+            open: num("TERAVIEWER_OPEN")
+                .filter(|v| *v >= 0.0)
+                .map(|v| v as usize),
+            settings: flag("TERAVIEWER_SETTINGS"),
+            no_scan: flag("TERAVIEWER_NO_SCAN"),
+            lang: s("TERAVIEWER_LANG"),
+        }
+    }
+
+    /// 状態に上書きを当てたもの（画面の初期状態）。
+    pub fn apply(&self, st: &UiState) -> UiState {
+        let mut out = st.clone();
+        if let Some(v) = self.view {
+            out.view = v;
+        }
+        if let Some(t) = self.theme {
+            out.theme = t;
+        }
+        if let Some(s) = &self.section {
+            out.section = s.clone();
+        }
+        if let Some(k) = self.sort {
+            out.sort = k;
+        }
+        if let Some(r) = self.reverse {
+            out.reverse = r;
+        }
+        if self.lang.is_some() {
+            out.lang = self.lang.clone();
+        }
+        out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::*;
+
+    fn tmp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "tv-app-{name}-{}-{}",
+            std::process::id(),
+            tv_core::fsutil::random_hex(4)
+        ));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    #[test]
+    fn state_roundtrip_and_broken_values() {
+        let st = UiState {
+            window: Some(WindowGeom {
+                x: 10.0,
+                y: 20.0,
+                w: 900.0,
+                h: 600.0,
+            }),
+            view: ViewMode::List,
+            theme: ThemeMode::Dark,
+            sort: SortKey::Size,
+            reverse: true,
+            section: "folder:3".into(),
+            ..UiState::default()
+        };
+        let json = serde_json::to_string(&st).unwrap();
+        assert_eq!(UiState::from_json(&json), st);
+        // 壊れたファイル → 既定
+        assert_eq!(UiState::from_json("{not json"), UiState::default());
+        assert_eq!(UiState::from_json("[1,2]"), UiState::default());
+        // 項目ごとに読めない値は既定、読める値は残す
+        let partial = UiState::from_json(
+            r#"{"view":"list","theme":"purple","sort":42,"section":"folder:-1","window":{"x":"a"}}"#,
+        );
+        assert_eq!(partial.view, ViewMode::List);
+        assert_eq!(partial.theme, ThemeMode::System);
+        assert_eq!(partial.sort, SortKey::Title);
+        assert_eq!(partial.section, "all");
+        assert_eq!(partial.window, None);
+    }
+
+    #[test]
+    fn sections_are_validated() {
+        assert!(
+            is_valid_section("all") && is_valid_section("recent") && is_valid_section("folder:12")
+        );
+        for bad in ["", "folder:", "folder:0", "folder:x", "folder:../1", "ALL"] {
+            assert!(!is_valid_section(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn geometry_is_fitted_to_screens() {
+        let screens = [Screen {
+            x: 0.0,
+            y: 0.0,
+            w: 1440.0,
+            h: 900.0,
+        }];
+        // 画面の中ならそのまま
+        let g = WindowGeom {
+            x: 100.0,
+            y: 80.0,
+            w: 900.0,
+            h: 600.0,
+        };
+        assert_eq!(
+            fit_geometry(g, &screens),
+            (Some((100.0, 80.0)), (900.0, 600.0))
+        );
+        // 外した外部の画面の上にあった → 位置を捨てる
+        let off = WindowGeom {
+            x: 3000.0,
+            y: 100.0,
+            w: 900.0,
+            h: 600.0,
+        };
+        assert_eq!(fit_geometry(off, &screens).0, None);
+        // タイトルバーが上に隠れている → 捨てる
+        let above = WindowGeom {
+            x: 100.0,
+            y: -500.0,
+            w: 900.0,
+            h: 400.0,
+        };
+        assert_eq!(fit_geometry(above, &screens).0, None);
+        // 大きすぎる・小さすぎる → 画面と下限に収める
+        let big = WindowGeom {
+            x: 0.0,
+            y: 0.0,
+            w: 5000.0,
+            h: 100.0,
+        };
+        assert_eq!(fit_geometry(big, &screens).1, (1440.0, MIN_H));
+        // NaN → 既定
+        let nan = WindowGeom {
+            x: f64::NAN,
+            y: 0.0,
+            w: 1.0,
+            h: 1.0,
+        };
+        assert_eq!(fit_geometry(nan, &screens), (None, (DEFAULT_W, DEFAULT_H)));
+        // 2 枚目の画面（左にある）の上
+        let two = [
+            screens[0],
+            Screen {
+                x: -1920.0,
+                y: 0.0,
+                w: 1920.0,
+                h: 1080.0,
+            },
+        ];
+        let left = WindowGeom {
+            x: -1500.0,
+            y: 50.0,
+            w: 800.0,
+            h: 600.0,
+        };
+        assert_eq!(fit_geometry(left, &two).0, Some((-1500.0, 50.0)));
+    }
+
+    #[test]
+    fn store_writes_after_changes_and_reloads() {
+        let d = tmp("store");
+        let s = StateStore::load(&d);
+        assert_eq!(s.get(), UiState::default());
+        s.update(|st| st.view = ViewMode::List);
+        s.update(|st| st.theme = ThemeMode::Light);
+        // 0.3 秒の待ちの後に書く
+        let t = std::time::Instant::now();
+        while !s.path().exists() && t.elapsed() < Duration::from_secs(5) {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+        let again = StateStore::load(&d);
+        assert_eq!(again.get().view, ViewMode::List);
+        assert_eq!(again.get().theme, ThemeMode::Light);
+        // flush はすぐ書く
+        s.update(|st| st.reverse = true);
+        s.flush().unwrap();
+        assert!(StateStore::load(&d).get().reverse);
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn env_overrides_are_parsed_and_applied() {
+        let env = [
+            ("TERAVIEWER_VIEW", "list"),
+            ("TERAVIEWER_THEME", "dark"),
+            ("TERAVIEWER_SECTION", "recent"),
+            ("TERAVIEWER_SELECT", "3"),
+            ("TERAVIEWER_MEASURE", "1796759768999.5"),
+            ("TERAVIEWER_AUTOSCROLL", "600"),
+            ("TERAVIEWER_SORT", "size"),
+            ("TERAVIEWER_BACKGROUND", "1"),
+            ("TERAVIEWER_CONTRAST", "0"),
+        ];
+        let o = EnvOverrides::from_fn(|k| {
+            env.iter()
+                .find(|(a, _)| *a == k)
+                .map(|(_, v)| v.to_string())
+        });
+        assert_eq!(o.view, Some(ViewMode::List));
+        assert_eq!(o.theme, Some(ThemeMode::Dark));
+        assert_eq!(o.section.as_deref(), Some("recent"));
+        assert_eq!(o.select, Some(3));
+        assert!(o.measure);
+        assert_eq!(o.measure_start_ms, Some(1796759768999.5));
+        assert_eq!(o.autoscroll, 600);
+        assert!(o.background && !o.contrast);
+        let st = o.apply(&UiState::default());
+        assert_eq!(
+            (st.view, st.theme, st.sort),
+            (ViewMode::List, ThemeMode::Dark, SortKey::Size)
+        );
+        // 計測は 1 でもよい（起動の時刻は無し）。知らない値は無視
+        let o = EnvOverrides::from_fn(|k| match k {
+            "TERAVIEWER_MEASURE" => Some("1".into()),
+            "TERAVIEWER_VIEW" => Some("cards".into()),
+            "TERAVIEWER_SECTION" => Some("folder:x".into()),
+            _ => None,
+        });
+        assert!(o.measure && o.measure_start_ms.is_none());
+        assert_eq!((o.view, o.section), (None, None));
+        assert_eq!(
+            EnvOverrides::from_fn(|_| None),
+            EnvOverrides {
+                autoscroll_delay_ms: 1000,
+                autoscroll_px: 12,
+                ..Default::default()
+            }
+        );
+    }
+}

@@ -952,6 +952,40 @@ impl Library {
         Ok(None)
     }
 
+    /// ライブラリの本の数（見つからない本を含む。S5: 空のライブラリの表示）。
+    pub fn book_count(&self) -> Result<usize> {
+        let n: i64 = self
+            .conn
+            .query_row("SELECT COUNT(*) FROM books", [], |r| r.get(0))?;
+        Ok(usize::try_from(n).unwrap_or(0))
+    }
+
+    /// 行の番号（[`BookEntry::row`]）から本を探す（S5: 画面が本を開くとき）。
+    pub fn entry_by_row(&self, row: i64) -> Result<Option<BookEntry>> {
+        self.entry_where("b.id = ?1", &row)
+    }
+
+    /// 書籍 ID から本を探す（同じ ID の行が複数あれば、見つかる本を先に、次に行の番号の小さい方。
+    /// S5: 表紙の URL スキームが表紙を作るとき）。
+    pub fn entry_by_book_id(&self, id: &BookId) -> Result<Option<BookEntry>> {
+        self.entry_where("b.book_id = ?1", &id.as_str())
+    }
+
+    fn entry_where(&self, cond: &str, arg: &dyn rusqlite::ToSql) -> Result<Option<BookEntry>> {
+        let sql = format!(
+            "SELECT b.id, b.book_id, b.folder_id, f.path, b.rel_path, b.kind, b.title, b.authors,
+                    b.pages, b.size, b.mtime, b.added_at, b.last_opened, b.missing, b.error,
+                    p.progress
+             FROM books b JOIN folders f ON f.id = b.folder_id
+             LEFT JOIN positions p ON p.book_id = b.book_id
+             WHERE {cond} ORDER BY b.missing, b.id LIMIT 1"
+        );
+        Ok(self
+            .conn
+            .query_row(&sql, [arg], entry_from_row)
+            .optional()?)
+    }
+
     /// 本を開いた時刻を記録する（同じ書籍 ID の行すべて）。
     pub fn mark_opened(&self, id: &BookId, when: i64) -> Result<()> {
         self.conn.execute(

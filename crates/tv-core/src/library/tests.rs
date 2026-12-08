@@ -686,3 +686,44 @@ fn covers_from_scanned_books() -> Result<()> {
     }
     Ok(())
 }
+
+#[test]
+fn entries_by_row_and_book_id_and_cover_peek() -> Result<()> {
+    let dir = TempDir::new("lib-entry")?;
+    let books = dir.path().join("books");
+    make_books(&books);
+    let lib = Library::open(&dir.path().join("data"))?;
+    lib.add_folder(&books)?;
+    scan(&lib);
+    let all = lib.books(&BookQuery::default())?;
+    assert_eq!(lib.book_count()?, all.len());
+    let b = all.iter().find(|b| b.rel_path == "漫画/a.cbz").unwrap();
+    assert_eq!(lib.entry_by_row(b.row)?.as_ref(), Some(b));
+    assert_eq!(lib.entry_by_book_id(&b.book_id)?.as_ref(), Some(b));
+    assert_eq!(lib.entry_by_row(-1)?, None);
+    let unknown = BookId::parse("q1-00000000000000000000000000000000")?;
+    assert_eq!(lib.entry_by_book_id(&unknown)?, None);
+
+    // peek は状態を見るだけで、最後に使った時刻（更新時刻）を変えない
+    let cache = CoverCache::new(lib.covers_dir(), crate::cover::DEFAULT_MAX_BYTES)?;
+    assert_eq!(cache.peek(&b.book_id), None);
+    let (s, rel) = LocalStorage::for_path(&b.path)?;
+    let s: Arc<dyn Storage> = Arc::new(s);
+    let st = cache.get_or_create(&b.book_id, || {
+        inspect::cover_image(s, &rel, b.format, crate::cover::COVER_SIZE, None)
+    })?;
+    let CoverState::Cached(p) = st else {
+        panic!("表紙が作れない")
+    };
+    let old = std::time::SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(1_000_000);
+    std::fs::File::options()
+        .append(true)
+        .open(&p)?
+        .set_modified(old)?;
+    assert_eq!(cache.peek(&b.book_id), Some(CoverState::Cached(p.clone())));
+    assert_eq!(std::fs::metadata(&p)?.modified()?, old);
+    let broken = all.iter().find(|b| b.rel_path == "broken.cbz").unwrap();
+    cache.get_or_create(&broken.book_id, || Ok(None))?;
+    assert_eq!(cache.peek(&broken.book_id), Some(CoverState::NoCover));
+    Ok(())
+}
