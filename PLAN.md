@@ -1,8 +1,8 @@
 # teraviewer 計画書（PLAN）
 
 - 作成日: 2026-12-09
-- 状態: S2 完了（コア: EPUB の解析。OPF・目次・書字方向・難読化フォント・資源・本文の抽出と検索。§8.8）。次は S3（コア: PDF）
-- 現在の版: v0.4.0（§10）
+- 状態: S3 完了（コア: PDF。PDFium での描画・しおり・リンク・ページラベル・文字と文字ごとの矩形・検索・注釈・余白の検出。§8.9）。次は S4（コア: ライブラリと読書の記録）
+- 現在の版: v0.5.0（§10）
 - 参照アプリ: ブック（Apple Books、macOS 27）＝ライブラリと EPUB の読書画面、プレビュー（Preview、macOS 27）＝PDF・画像の表示（§3）。利用者が「見立てどおり」と回答（§9.1 Q5）
 - 参考実装: 未定（§8.6 の候補を S0〜S2 で確かめる）
 
@@ -143,6 +143,10 @@ S0（2026-12-09）で候補ごとに最小の画面を作って計測し、**Tau
 | HEIC の復号（tv-core は判定と寸法まで） | S6 の前に tv-mac（ImageIO の縮小しながらの復号）を作って確かめる。他 OS は libheif を検討 |
 | どこでもポップアップ辞書が teraviewer の窓の上の文字を OCR で読めるか（連携なしの現状） | S0 か S7 で試す |
 | iCloud Drive の「最適化」でディスクに無いファイルを開いたときの挙動（ダウンロードの待ち） | S10 で確かめる |
+| 実物の PDF（スキャンした本・数千ページ・フォントを埋め込んだ日本語・縦書き・フォーム・壊れた xref）での PDFium の描画・文字の抽出・時間 | S3 は作った素材だけ（§8.9）。利用者の PDF には触れていない。S8 で手元の PDF を開いて確かめる |
+| 縦書きの日本語の PDF で、文字の抽出の順と行をまたぐ検索（S3 は横書きでだけ確かめた） | S8 で確かめる |
+| 始まった PDFium の描画を途中で止める方法（S3 は締め切りで待つのをやめるだけ。§8.9） | 重いページで時間の上限を超えることがあれば、S8 で `FPDF_RenderPageBitmap_Start` の途中で止める描画（pdfium-render は高水準の API を持たない）を検討する |
+| PDFium のライブラリの .app への同梱と署名（`Contents/Frameworks`）、iOS の静的リンク | S5（macOS）・iOS 版の段階で確かめる |
 
 ---
 
@@ -201,15 +205,15 @@ S0（2026-12-09）で候補ごとに最小の画面を作って計測し、**Tau
 | R-032 | 画像: 画像の色調補正が可能 | 中 | 計画済 | S9 | |
 | R-033 | 画像: 画像のフィルタリングが可能 | 中 | 計画済 | S9 | 内容（シャープ・ノイズ除去等）は S9 の前に確認 |
 | R-034 | 画像: 画像の先読みが可能 | 必須 | 計画済 | S1（先読みのキャッシュ）、S6 | 量の上限は §11.1。S1 でバイト数の上限つき LRU と裏のスレッドの先読み（前 1・先 3 枚、飛んだら古い依頼を取り消す）を作った（§8.7・§11.2） |
-| R-035 | PDF: PDF 1.7に対応 | 必須 | 計画済 | S3（描画）、S8（表示） | |
-| R-036 | PDF: PDFの目次を表示可能 | 高 | 計画済 | S3（しおりの取得）、S8 | |
-| R-037 | PDF: PDFの注釈を表示可能 | 中 | 計画済 | S8 | PDF の中の注釈を表示する（編集はしない。§4.1） |
-| R-038 | PDF: PDFのリンクをクリック可能 | 高 | 計画済 | S3、S8 | |
-| R-039 | PDF: PDFのページ番号を表示可能 | 中 | 計画済 | S3（ページラベル）、S8 | |
-| R-040 | PDF: PDFの文章を検索可能 | 高 | 計画済 | S3（文字の抽出）、S8 | |
-| R-041 | PDF: PDFの文章をコピー可能 | 高 | 計画済 | S8 | |
+| R-035 | PDF: PDF 1.7に対応 | 必須 | 計画済 | S3（描画）、S8（表示） | S3 で PDFium（`pdfium-render`、ライブラリは実行時に読む）の層 `tv-pdf` を作った。保管場所から範囲の読み出しで開く、パスワード付きは `Error::Password`、指定の幅・高さで描く（72 dpi に落とさない）、注釈を描くかを選べる、時間・画素数の上限、`tv info`・`tv page`（§8.9）。画面は S8 |
+| R-036 | PDF: PDFの目次を表示可能 | 高 | 計画済 | S3（しおりの取得）、S8 | S3 でしおりの木（名前・行き先のページと位置・子）を取り出した。EPUB の目次と同じ形の別の型（`OutlineEntry`）。`tv toc`（§8.9） |
+| R-037 | PDF: PDFの注釈を表示可能 | 中 | 計画済 | S8 | PDF の中の注釈を表示する（編集はしない。§4.1）。S3 で下準備（注釈の一覧: 種類・矩形・内容・作者・四辺形・色、描画で注釈を出すかの指定、`tv annots`。§8.9） |
+| R-038 | PDF: PDFのリンクをクリック可能 | 高 | 計画済 | S3、S8 | S3 でページの中のリンク（矩形と、本の中の行き先・外部の URL・対応しない動作）を取り出した。`tv links`（§8.9）。押す画面は S8 |
+| R-039 | PDF: PDFのページ番号を表示可能 | 中 | 計画済 | S3（ページラベル）、S8 | S3 でページラベル（`/PageLabels`。ローマ数字・接頭辞を含む）を取り出した（§8.9） |
+| R-040 | PDF: PDFの文章を検索可能 | 高 | 計画済 | S3（文字の抽出）、S8 | S3 で文字の抽出と、EPUB と同じ NFKC の同一視の検索（行の折り返しをまたいで当たる）、当たった所の矩形、`tv text`・`tv search`（§8.9）。画面は S8 |
+| R-041 | PDF: PDFの文章をコピー可能 | 高 | 計画済 | S8 | S3 で文字ごとの矩形（選択に使う）を作った（§8.9） |
 | R-042 | PDF: PDFの文章をハイライト可能 | 中 | 計画済 | S4（保存）、S9（画面） | ファイルには書かない（§4.1） |
-| R-043 | PDF: 自動でPDFの余白を削除して画面いっぱいに表示可能 | 高 | 計画済 | S3、S8 | R-031 と共通の検出（`tv_core::crop`。S1 で作った） |
+| R-043 | PDF: 自動でPDFの余白を削除して画面いっぱいに表示可能 | 高 | 計画済 | S3、S8 | R-031 と共通の検出（`tv_core::crop`。S1 で作った）。S3 で小さく描いて検出し、切り抜いた後が指定の大きさになるように範囲だけを描く仕組みと `tv page --crop` を作った（§8.9） |
 
 ---
 
@@ -221,15 +225,17 @@ S0（2026-12-09）で候補ごとに最小の画面を作って計測し、**Tau
 
 ```text
 teraviewer/                Cargo ワークスペース
-├── crates/tv-core/        GUI・OS 非依存のコア（入れ物・EPUB・PDF・画像・ライブラリ・読書位置・同期の併合）
+├── crates/tv-core/        GUI・OS 非依存のコア（入れ物・EPUB・画像・検索の正規化・ライブラリ・読書位置・同期の併合）
+├── crates/tv-pdf/         PDF（PDFium を実行時に読み込み、専用のスレッドで呼ぶ。S3 で作った。§8.9）
 ├── crates/tv-mac/         macOS 固有の処理（HEIC の復号、ブックマーク付きのファイルアクセス、辞書の連携）。S1 以降で必要になったら作る
-├── crates/tv-cli/         コアを操作する CLI（`tv info|page|flip` は S1、`toc|text|search|cover` と EPUB の `info` は S2 で作った）
+├── crates/tv-cli/         コアを操作する CLI（`tv info|page|flip` は S1、`toc|text|search|cover` と EPUB の `info` は S2、PDF の対応と `links|annots` は S3 で作った）
 ├── crates/tv-app/         Tauri 2 のアプリ（S5 で作る。default-members には入れない）
-└── ui/                    WebView の画面（素の HTML/JS/CSS。読書画面のページ割りの JS もここ）
+├── ui/                    WebView の画面（素の HTML/JS/CSS。読書画面のページ割りの JS もここ）
+└── vendor/pdfium/         PDFium のビルド済みライブラリ（`scripts/fetch_pdfium.sh` が置く。.gitignore で除く）
 ```
 
-- 依存の向き: フロントエンド → tv-mac → tv-core、tv-cli → tv-core。
-- 既定のビルド対象（`default-members`）は GUI を含まないクレート（tv-core・tv-cli）にする。
+- 依存の向き: フロントエンド → tv-mac・tv-pdf → tv-core、tv-cli → tv-pdf → tv-core。
+- 既定のビルド対象（`default-members`）は GUI を含まないクレート（tv-core・tv-pdf・tv-cli）にする。tv-pdf のテストには PDFium のライブラリが要る（§8.9）。
 
 ### 8.2 ステップ一覧
 
@@ -238,7 +244,7 @@ teraviewer/                Cargo ワークスペース
 | S0 | 【完了 v0.2.0】土台の計測と技術の確定。候補（Tauri 2／SwiftUI＋Rust）ごとに最小の画面（空の窓・縦書きとルビの EPUB の1章・4K の画像・PDF の1ページ）を作り、メモリ・初回描画・無操作時の CPU・バイナリの大きさ・ページめくりの時間を計測。参照アプリ（ブック・プレビュー）の同じ条件の値も比較の基準として測る | R-002、R-003 | §11 に記録。§1.3 を確定 | 0.2.0 |
 | S1 | 【完了 v0.3.0】コア: 保管場所の抽象（一覧・読み出し・範囲の読み出し。§9.1 Q4）、本の入れ物（単体ファイル・フォルダ・zip・rar）、項目の自然順の並べ替え、画像の形式の判定と寸法、余白の検出、先読みのキャッシュ（上限つき）。CLI の `tv info`・`tv page` | R-011、R-029、R-031、R-034 | 単体テスト（壊れた zip・zip 爆弾・`../` を含む名前を含む）が通る | 0.3.0 |
 | S2 | 【完了 v0.4.0】コア: EPUB の解析（OCF・OPF・spine・nav・NCX・page-list・`page-progression-direction`・書字方向・難読化フォント）、本文の文字の抽出（検索用）、資源を返す仕組み。CLI の `tv toc`・`tv text` | R-014、R-015、R-018、R-026 | EPUB 2・3 の見本で単体テストが通る | 0.4.0 |
-| S3 | コア: PDF（S0 で選んだ仕組み）。ページの描画、しおり（目次）、リンク、ページラベル、文字の抽出、余白の検出 | R-035、R-036、R-038、R-039、R-040、R-043 | 単体テストと CLI での描画の確認 | 0.5.0 |
+| S3 | 【完了 v0.5.0】コア: PDF（S0 で選んだ仕組み）。ページの描画、しおり（目次）、リンク、ページラベル、文字の抽出、余白の検出 | R-035、R-036、R-038、R-039、R-040、R-043 | 単体テストと CLI での描画の確認 | 0.5.0 |
 | S4 | コア: ライブラリと読書の記録。書籍の ID（§4.2）、表紙の取り出しとキャッシュ、読書位置（EPUB は CFI、PDF・画像はページ）、ハイライトの保存、同期用の記録の形式と併合 | R-006、R-008、R-028、R-042 | 併合（同時の更新・削除）の単体テストが通る | 0.6.0 |
 | S5 | GUI の骨格: ライブラリの窓（表紙のグリッド／リスト、フォルダの追加）、ライト／ダーク、版の表示、読書の窓を開く。`.app` にして `/Applications` に入れる | R-008、R-009、R-010 | 画面の確認。ここから毎回入れ替える | 0.7.0 |
 | S6 | 画像（漫画）の表示: 単ページ・見開き・連続スクロール、左開き／右開き、拡大縮小、余白の自動削除、先読み、全画面 | R-004、R-013、R-029〜R-031、R-034 | 400 回連続のページめくりの取りこぼし 0、§11.1 の上限 | 0.8.0 |
@@ -280,7 +286,7 @@ teraviewer/                Cargo ワークスペース
 | EPUB の解析 | **採用（S2）** 自作＋`quick-xml` 0.42.0（MIT、`default-features = false`。依存は memchr だけで、memchr は S1 で既に入っていた）。理由: ストリーム型で DTD の実体・外部実体を展開せず（XXE・billion laughs の対策が要らない）、木を作る・作らないを自分で選べる（本文の抽出は木を作らずに流す）。`roxmltree` は DTD を既定で拒み（`<!DOCTYPE html>` の付いた XHTML が読めない）、許すと DTD の実体を展開するので採らなかった。`epub` クレート等は、nav・page-list・rendition・難読化フォント・寛容な HTML の読み取りを揃えたものが無く、使わなかった。壊れた HTML は自前の寛容な字句解析（`epub::markup`）で読む（HTML5 の解析器 `html5ever` は依存が大きく見送った） |
 | SHA-1 | **採用（S2）** `sha1` 0.11.0（RustCrypto、MIT/Apache-2.0、`default-features = false`）。IDPF 方式の難読化フォントの鍵を作るためだけ。新たに入ったのは digest・block-buffer・crypto-common・hybrid-array・typenum・cpufeatures 等（いずれも RustCrypto の小さなクレート） |
 | EPUB のページ割り | foliate-js（MIT、縦書き・CFI・検索を持つ）を候補として S0 で試す。自作なら CSS の段組み |
-| PDF | `pdfium-render`（MIT/Apache-2.0）＋ PDFium のビルド済みライブラリ（BSD）、または PDFKit。MuPDF は AGPL のため使わない |
+| PDF | **採用（S3）** `pdfium-render` 0.9.7（MIT/Apache-2.0。`=0.9.7` に固定、`default-features = false` に `pdfium_latest`・`thread_safe`）＋ PDFium のビルド済みライブラリ（bblanchon/pdfium-binaries の chromium/8179、BSD-3-Clause/Apache-2.0。`pdfium_latest` の関数の定義と同じ版）。ライブラリは実行時に読み込む（`libloading`）。`image` の機能は使わない（描画の結果は RGBA のバイト列で受ける）。`thread_safe` は関数ごとにロックを取るが、外すと 0.9.7 は `FPDF_InitLibrary` を呼ばずに落ちる（§12）。MuPDF は AGPL のため使わない。PDFKit は Apple の OS だけなので採らない（§1.3） |
 | 画像 | **採用（S1）** `image` 0.25.10（MIT/Apache-2.0）。`default-features = false` に `png`・`gif`・`bmp`・`tiff`・`webp`（いずれも純 Rust）。rayon と、使わない形式（AVIF・EXR・QOI 等）を外した。JPEG は `jpeg-decoder` 0.3.2（MIT/Apache-2.0、`default-features = false` で rayon なし）: DCT の縮小（1/2・1/4・1/8）で復号できるため（`image` 0.25 の JPEG は zune-jpeg で、縮小しながらの復号を持たない）。jpeg-decoder は保守のみの状態（新機能は入らない）だが、JPEG の仕様は変わらないので受け入れる。HEIC・AVIF は判定と寸法（ISOBMFF の `ispe`・`irot` を自前で読む）だけで、復号は tv-mac の ImageIO に回す |
 | Unicode の正規化 | **採用（S1）** `unicode-normalization` 0.1.26（MIT/Apache-2.0）。名前を NFC にしてから比べる |
 | 自然順の並べ替え | 自作（`tv_core::natord`。数字を数として比べ、全角の数字も数とみなし、NFC に正規化してから比べる） |
@@ -289,6 +295,8 @@ teraviewer/                Cargo ワークスペース
 依存を足した影響（S1）: tv-core の通常の依存は 56 クレート（tv-core を含む）。`tv`（tv-cli のリリースビルド）は 427,376 バイト（v0.2.0）→ 2,404,640 バイト（v0.3.0、2.3 MiB）。§11.1 のバイナリの上限（30 MB）の中。
 
 依存を足した影響（S2）: `quick-xml`・`sha1` で tv-core の通常の依存は 56 → 64 クレート（`cargo tree -e normal` の重複を除いた数。tv-core を含む）。`tv` は 2,404,640 バイト（v0.3.0）→ 2,715,840 バイト（v0.4.0、2.6 MiB。EPUB の解析・CLI の追加を含めて +311 KB）。
+
+依存を足した影響（S3）: tv-core は 64 クレートのまま（PDFium は tv-pdf に閉じた）。tv-pdf の通常の依存は 77 クレート（tv-core の 64 に pdfium-render・libloading・bytes・itertools・either・utf16string・byteorder・vecmath・piston-float・maybe-owned・once_cell・log と tv-pdf 自身の 13 を足した数）。`tv` は 2,715,840 バイト（v0.4.0）→ 4,222,704 バイト（v0.5.0、4.0 MiB。+1.44 MiB。PDF の層と CLI を含む）。PDFium のライブラリ（`libpdfium.dylib` 7,579,216 バイト、7.2 MiB）は別のファイルで、§11.1 のバイナリの上限の外（Q9 で同梱を決めた分）。pdfium-render と tv-pdf の作り直しは、デバッグで 4.9 秒、リリース（thin LTO、`tv` まで）で 23.9 秒（`-j 4`）。
 
 ### 8.7 S1 の詳細
 
@@ -390,6 +398,79 @@ tv cover <epub> -o <出力>         表紙の画像をそのまま書き出す
 - Adobe 方式の鍵は一意の識別子、無ければ UUID の形をした識別子から作る。実物の Adobe 方式の本では確かめていない（§6）。
 - CSP は S7 で iframe とカスタム URL スキームの構成を決めたら見直す（本の資源を `'self'` で許す前提。推測）。
 
+### 8.9 S3 の詳細
+
+作ったもの（`crates/tv-pdf/`。`unsafe` なし（pdfium-render の安全な API だけ）、失敗は `tv_core::Error`。`Error::Password`・`Error::Timeout`・`Error::Library` を足した）:
+
+PDFium を呼ぶ層を tv-core に入れず、別のクレート tv-pdf にした理由: (1) tv-core は OS に依存させない方針で、外部のライブラリを実行時に読み込む仕組み（置き場所・リンクの仕方が OS ごとに違う。macOS は .app の `Frameworks`、iOS は静的リンク）を入れない、(2) PDFium の関数の束縛はプロセスに 1 つでスレッド安全でないため、専用のスレッドと文書の表を持つ層を独立させる、(3) tv-core のテスト（89 件、0.7 秒）を外部のライブラリなしで回せるように保つ。tv-pdf は GUI を含まず tv-cli が使うので `default-members` に入れた。
+
+| モジュール | API | 内容 |
+|---|---|---|
+| `engine` | `engine()`・`PdfEngine::library`・`find_library`・`library_candidates`・`LIBRARY_ENV` | PDFium を 1 本の専用スレッド「pdfium」に閉じ込める。最初に呼んだときにライブラリを探して読み込む（`Pdfium::bind_to_library`）。開いた文書はスレッドの中の表に置き、外には番号だけを渡す。依頼には締め切りを付け、呼んだ側は締め切りで待つのをやめて `Error::Timeout`、スレッドは締め切りを過ぎた依頼を始めずに捨てる。pdfium-render の中の panic は `catch_unwind` でその依頼だけの失敗にする |
+| `doc` | `PdfDoc::open(storage, path, OpenOptions)`・`open_local`・`from_bytes`、`info`・`page_count`・`page_size`・`render(i, RenderOptions)`・`outline`・`links(i)`・`annotations(i)`・`page_label(i)`・`page_labels`・`page_text(i)`・`page_plain_text(i)`・`text_index`・`search(index, 語, 最大, 前後)`・`content_rect(i, CropOptions)`、`PdfTextIndex`、`is_pdf`・`is_pdf_local` | 開いた PDF。`Send + Sync` で、どのスレッドからでも呼べる（中で PDFium のスレッドに依頼して待つ）。保管場所（S1 の `Storage`）からは範囲の読み出し（`Read + Seek`）で開き、PDFium は要る所だけを読む。捨てると PDFium の中の文書も閉じる |
+| `ops`（crate の中だけ） | ― | PDFium を呼ぶ処理（PDFium のスレッドの中で動く） |
+| `types` | `RectF`・`PageSize`・`DocInfo`・`Dest`・`OutlineEntry`・`Link`・`LinkTarget`・`Annotation`・`CharBox`・`PageText`（`rects_for`・`char_at`）・`RenderOptions`・`RenderedPage`・`ContentCrop`・`PdfSearchHit` | PDFium の型を外に出さない |
+
+tv-core に足したもの: `textsearch`（検索用の正規化 `normalize_for_search`、`NormalizedText`、`CharOffsets`、`is_cjk`）。S2 の EPUB の検索の正規化と照合をここへ移し、EPUB と PDF で共通にした（EPUB の振る舞いは変えていない）。
+
+座標: すべて「表示の向きのページ」の点（1/72 インチ）で、左上が原点（x は右、y は下）。ページの `/Rotate` と MediaBox・CropBox の原点のずれは当てた後の値。ページごとの変換は、PDFium の `FPDF_PageToDevice`（pdfium-render の `points_to_pixels`）で 64 倍の大きさの仮の描画先に 3 点を写し、1/64 点の精度で係数を求める。画面では「点 × 描画の倍率（`RenderedPage::scale`）」で画素に直す。
+
+機能:
+
+- 開く: `OpenOptions { password, max_pages（既定 10 万）, timeout（既定 30 秒） }`。パスワードが無い・違うときは `Error::Password`（「パスワードが要る」「パスワードが違う」）。対応しないセキュリティ ハンドラーは `Error::Drm`、PDF でないものは `Error::Corrupt`。開くときに読むのはページ数・各ページの大きさ（ページを読み込まない `FPDF_GetPageSizeByIndexF`）・題名・著者・版・しおりの有無だけ。
+- 描画: `RenderOptions { width, height, annotations, crop, max_pixels, timeout }`。幅だけ・高さだけ・枠（両方）を指定でき、拡大もする（`set_maximum_*` は縮小しかしないので使わず、`set_fixed_size` で大きさを明示する。§12）。両方無ければ 72 dpi。結果は RGBA（`tv_core::img::DecodedImage`）と倍率。注釈（とフォームの値）を描くかを選べる（既定は描く。プレビューと同じ）。画素数の上限は既定 6400 万画素（RGBA で 256 MiB）、時間の上限は既定 10 秒。
+- 余白（R-043）: 長い辺 1024 画素で描いて `tv_core::crop::detect_content`（S1）で検出し、検出の誤差で文字を削らないよう 1 画素ずつ外へ広げて、点の矩形にする。`crop` を指定した描画は、切り抜いた後が指定の大きさになる倍率を求め、その倍率のページのうち中身の範囲だけを小さな描画先に描く（pdfium-render の `set_origin` と `render_into_bitmap_with_config`）。ページ全体を大きく描いてから切ると、メモリのピークが 112〜255 MB になった（範囲だけなら 84〜87 MB。§11.2）。
+- しおり（R-036）: `OutlineEntry { label, dest, uri, children }`。EPUB の `TocEntry` と同じ形（名前・行き先・子・`count`）だが、行き先が「章のパスと断片」ではなく「ページと位置」なので型は分けた。行き先は `Dest { page, x, y, zoom }`（`/XYZ` と `/FitH` の位置を表示の座標にする。その他の `/Fit` 等は位置なし）。輪になった・深すぎるしおりに備え、項目 10 万・深さ 64 で打ち切る。
+- リンク（R-038）: `Link { rect, target }`。`target` は本の中（`Dest`）・外部の URL（`Uri`）・対応しない動作（`Other`。別のファイル・プログラムの起動等。実行しない）。URL を開くかは画面が決める（http・https・mailto だけの想定）。
+- ページラベル（R-039）: `/PageLabels`（ローマ数字・アルファベット・接頭辞）を PDFium の `FPDF_GetPageLabel` で引く。pdfium-render はページを読み込んだときにしか引けないので、`page_label(i)` はそのページだけを読み込んで覚え、`page_labels()`（全ページ）は全ページを読み込む（§11.2）。
+- 文字（R-040・R-041・S12 の下準備）: `PageText { text, chars }`。`chars` は文字ごとの矩形（PDFium の `FPDFText_GetLooseCharBox`。行の高さを含む広めの矩形で、選択・ハイライトに向く）と、PDFium が補った文字（語の間の空白・行末の改行）の印。PDFium の `\r\n` は `\n` 1 文字にする（文字と矩形の数は常に同じ）。`rects_for(始め, 終わり)` は行ごとにまとめた矩形（ハイライト・検索結果用）、`char_at(x, y)` は点の下の文字（辞書の連携用）。
+- 検索（R-040）: `text_index()` はページごとに PDFium に依頼する（途中に描画の依頼が割り込める）。正規化は呼んだスレッドで行う。EPUB と同じ NFKC・小文字の同一視（`tv_core::textsearch`）に加え、空白と改行の並びを 1 つにまとめ、改行の前後どちらかが漢字・かな等なら詰める（PDF の行の折り返しをまたいで「猫で／ある」が「猫である」に当たる）。`search` は当たりのあるページだけ文字の矩形を読んで、当たった所の矩形を付ける。索引はメモリにだけ置く。
+- 注釈（R-037 の下準備）: `Annotation { kind, rect, contents, author, modified, quads, color, hidden }`。`kind` は PDF の `/Subtype`（`Text`・`Highlight`・`Square`・`Link` 等）。本のファイルの注釈は読むだけ（§4.1）。
+
+libpdfium の入手と場所:
+
+- 取得: `scripts/fetch_pdfium.sh`（既定の置き場所 `vendor/pdfium/`。.gitignore で除いた）。bblanchon/pdfium-binaries の `chromium/8179` の `pdfium-mac-arm64.tgz`（Intel の Mac は `pdfium-mac-x64.tgz`）を落とし、SHA-256（arm64 は `44b7c6f5…dfb46`、スクリプトに全桁）を確かめてから空の一時フォルダで展開して置き換える。既にあれば何もしない。版を上げるときは、スクリプトの版・SHA-256 と、pdfium-render の `pdfium_latest` が指す版を同時に合わせる。
+- 探す順（`library_candidates`）: (1) 環境変数 `TERAVIEWER_PDFIUM`（ファイル、またはそれを含むフォルダ。指定したらそこだけを見る）、(2) 実行ファイルの `../Frameworks/libpdfium.dylib`（.app の中。S5 で同梱）、(3) 実行ファイルと同じフォルダ、(4) リポジトリの `vendor/pdfium/lib/`（コンパイル時の場所。開発用）。見つからなければ `Error::Library` に探した場所を全部書く。
+- テスト: tv-pdf の PDFium を使うテスト（16 件）は、ライブラリが無いと失敗する（何が足りないかと、`scripts/fetch_pdfium.sh` を書いて止まる）。黙って通ると PDF を確かめていないのに気づけないため。ライブラリの無い環境で意図して飛ばすときだけ `TERAVIEWER_SKIP_PDFIUM=1` を付ける（飛ばしたことを標準エラーに書く）。新しい環境では最初に `scripts/fetch_pdfium.sh` を実行する（AGENTS.md の「コマンド」に書けないため、ここに書く）。
+
+```bash
+scripts/fetch_pdfium.sh                     # 初回だけ（vendor/pdfium/ に置く）
+cargo test -j 4                             # tv-pdf のテストもここで走る
+TERAVIEWER_SKIP_PDFIUM=1 cargo test -j 4    # ライブラリの無い環境で PDF のテストを飛ばす
+```
+
+安全策（§5）の実装:
+
+- 本のファイルは読み取り専用で開く（`File::open`・`Storage::open`）。PDFium の保存・編集の機能は使わない。
+- PDFium の呼び出しは専用のスレッド 1 本で直列にする（UI のスレッドで描画しない）。依頼に締め切りを付け、時間の上限を超えたら `Error::Timeout` で呼んだ側に返す。画素数の上限で 1 回の描画の長さとメモリを抑える。ページ数の上限は 10 万、1 ページのリンク・注釈は 1 万で打ち切る。
+- 壊れた PDF: 文字列（PDF でない）・空・途中で切った（4 か所）・中身を壊した PDF で、開く・描画・文字・リンク・注釈・しおり・ラベルが panic しないことを確かめた（PDFium が直せるものは開ける）。
+
+テスト: 109 件（tv-core 89 件＝S2 までの 86 件＋検索の正規化 3 件、tv-pdf 20 件）。素材はテストの中で作る（`crates/tv-pdf/src/testpdf.rs`。PDF の目次を自分で書き、しおり・リンク・ページラベル・日本語（Type0、`UniJIS-UCS2-H`、`ToUnicode`）・注釈（Text・Highlight・Square）・回転したページ・MediaBox の原点のずれ・パスワード（標準のセキュリティ ハンドラーの R2、RC4 40 ビット。MD5 と RC4 はテスト用に自作し、既知の値で確かめた）を持つ）。リポジトリに PDF のファイルは置いていない。利用者の PDF には触れていない。
+
+CLI（`tv`。PDF かは先頭 1 KiB の `%PDF-` で判定する）:
+
+```text
+tv info <pdf>                                版・題名・著者・ページ数・しおりの項目数・各ページの大きさとラベル
+tv page <pdf> <番号> -o <出力.png> [--width N] [--height N] [--crop] [--no-annots]   既定は幅 1920
+tv toc <pdf>                                 しおり（行き先のページ・ラベル・上からの位置）
+tv text <pdf> [--page N]                     文字
+tv search <pdf> <語> [--max N]               検索（前後 12 字と、当たった所の矩形）
+tv links <pdf> [--page N]                    リンク（矩形と行き先）
+tv annots <pdf> [--page N]                   注釈（種類・矩形・作者・内容・四辺形・色）
+```
+
+どれにも `--password <パスワード>` を付けられる。`TERAVIEWER_MEASURE=1` で開く・描画・しおり・ラベル・抽出・索引・検索の時間を標準エラーに出す。計測用の大きな PDF は `cargo run --release -p tv-pdf --example make_bench_pdf -- <出力.pdf> [ページ数=500] [ja|ascii]` で作る（リポジトリには置かない）。
+
+制限・推測:
+
+- 始まった PDFium の描画は途中で止められない（pdfium-render は途中で止める描画 `FPDF_RenderPageBitmap_Start` の高水準の API を持たない）。時間の上限を超えると呼んだ側には `Error::Timeout` を返すが、PDFium のスレッドはその描画が終わるまで次の依頼を始めない（画素数の上限で長さを抑える。§6）。
+- PDFium の関数の束縛はプロセスに 1 つなので、エンジンも 1 つ（最初に見つけたライブラリを使い続ける）。`thread_safe` の関数ごとのロックは、専用のスレッド 1 本では競合しないので遅くならない見込み（推測。未計測）。
+- 埋め込みなしの日本語のフォントの PDF は、PDFium がページを読み込むたびに代わりのフォントを探すため、ページの読み込みが英語だけの PDF の約 25 倍遅い（1 ページ約 3 ms 対 0.12 ms。§11.2）。全ページのラベル・しおりの行き先の位置（行き先のページを読み込む）・文字の索引が、500 ページで 0.3〜2.7 秒になる。実物の日本語の PDF は多くがフォントを埋め込んでいるので、この遅さが出るかは S8 で確かめる（§6）。
+- しおり・リンクの行き先の位置は、`/XYZ` で x か y の片方だけがあるとき、もう片方を 0 として変換する（回転したページでは片方の値がずれうる。推測）。
+- 余白の検出は S1 と同じ方法（§8.7）。本文から大きくはみ出した細い罫線は「ノイズ」として削る（計測の素材のヘッダーの罫線で確認）。中身が一様な黒の塊だけのページは「黒い帯」とみなして検出しない。
+- 文字の矩形は PDFium の「広めの矩形」で、行間が狭い本では上下の行と重なりうる。縦書きの PDF の文字の順・行をまたぐ検索は確かめていない（§6）。
+- 注釈は一覧だけで、ポップアップの開閉・返信の木・音声等は扱わない（S8 で要るものを足す）。フォーム（AcroForm）の値は描画に含めるが、入力はしない。
+
 ---
 
 ## 9. 未決事項
@@ -408,7 +489,7 @@ tv cover <epub> -o <出力>         表紙の画像をそのまま書き出す
 | Q6 | ライブラリ・読書位置の保存 | SQLite（`rusqlite`）。同期用の記録（Q3）は JSON の別ファイル（同上） |
 | Q7 | 対象外（§2）の範囲 | DRM 付きの書籍・本の編集は対象外（同上） |
 | Q8 | フロントエンド | Tauri 2 ＋ Rust コア（S0 の計測で AI が決定。§1.3。異論があれば戻す） |
-| Q9 | PDF の描画 | PDFium（`pdfium-render`）。PDFium のライブラリ（約 7 MiB）はアプリに同梱する |
+| Q9 | PDF の描画 | PDFium（`pdfium-render`）。PDFium のライブラリ（約 7 MiB）はアプリに同梱する。S3 で採用（§8.6・§8.9） |
 
 ### 9.2 未決
 
@@ -440,6 +521,7 @@ tv cover <epub> -o <出力>         表紙の画像をそのまま書き出す
 | 0.2.0 | 2026-12-09 | S0: Tauri 2 と SwiftUI＋Rust の試作と計測。フロントエンドを Tauri 2、PDF を PDFium に決定 |
 | 0.3.0 | 2026-12-09 | S1: 保管場所の抽象、本の入れ物（単体の画像・フォルダ・zip・rar）、画像の判定・寸法・縮小しながらの復号・余白の検出・先読みのキャッシュ、CLI の `tv info`・`tv page`・`tv flip`（R-011・R-029・R-031・R-034） |
 | 0.4.0 | 2026-12-09 | S2: EPUB の解析（OCF・OPF・spine・rendition・nav・NCX・page-list・書字方向の推定・難読化フォントの復号・DRM の判定・資源を返す仕組みと CSP・本文の抽出と NFKC の検索）、CLI の `tv info`（EPUB）・`tv toc`・`tv text`・`tv search`・`tv cover`（R-014・R-015・R-018・R-026） |
+| 0.5.0 | 2026-12-09 | S3: PDF（新しいクレート tv-pdf。PDFium を実行時に読み込み専用のスレッドで呼ぶ。描画・しおり・リンク・ページラベル・文字と文字ごとの矩形・NFKC の検索・注釈の一覧・余白の検出、パスワード・時間・画素数の上限）、`scripts/fetch_pdfium.sh`、tv-core の `textsearch`（EPUB と共通の検索）、CLI の PDF 対応（`info`・`page`・`toc`・`text`・`search`）と `tv links`・`tv annots`（R-035・R-036・R-038・R-039・R-040・R-043） |
 
 ---
 
@@ -500,6 +582,22 @@ S2（2026-12-09）の条件: 同じ Mac、`tv` のリリースビルド、負荷
 | 2026-12-09 | 小さな本 | 羅生門（1 章・5,818 字） | 開く 0.3 ms、索引 0.5 ms、検索 0.02 ms |
 | 2026-12-09 | バイナリ | `tv`（リリース） | 2,715,840 バイト（2.6 MiB）。v0.3.0 は 2,404,640 バイト（§8.6） |
 
+S3（2026-12-09）の条件: 同じ Mac、`tv` のリリースビルド、負荷平均 2〜3。素材は `make_bench_pdf` で作った 2 つの PDF（どちらも A4・500 ページ・1 ページ 41 行、しおり 100 項目、ページラベル、リンク、注釈）: **日本語あり**（英語と日本語の行が半々。日本語は埋め込みなしのフォント（`UniJIS-UCS2-H`）、本文 1,039,507 字、2,983,275 バイト）と **英語だけ**（1,254,507 字、2,125,339 バイト）。作った直後のファイルなので OS のファイルキャッシュに載った状態。時間は 6 回の中央値（`TERAVIEWER_MEASURE=1` の内訳）。メモリは `/usr/bin/time -l` の peak memory footprint。計測の後に素材は消した。値は「日本語あり / 英語だけ」。
+
+| 日付 | 項目 | 条件 | 結果 |
+|---|---|---|---|
+| 2026-12-09 | PDF を開く | ページ数・500 ページの大きさ・題名等（ページは読み込まない） | 7.1 ms / 6.8 ms（初回の 1 回だけ 30.5 ms） |
+| 2026-12-09 | 1 ページの描画 | `tv page big.pdf 250 --width 1920`（1920×2717、注釈あり） | 描画 33.9 ms / 26.7 ms（1 ページ目も同じ）。開く・PNG の書き出しを含めて 58 ms / 47 ms。メモリのピーク 73 MB / 52 MB |
+| 2026-12-09 | 余白を切り抜いた描画 | `--width 1920 --crop`（検出用に 1024 画素で描く＋中身の範囲だけを描く） | 52 ms / 49 ms。メモリのピーク 84 MB / 87 MB（ページ全体を大きく描いてから切っていた最初の版は 112 MB / 255 MB） |
+| 2026-12-09 | しおり | `tv toc`（100 項目。行き先のページを読み込んで位置を変換） | 268 ms / 25.8 ms |
+| 2026-12-09 | ページラベル | 全 500 ページ（全ページを読み込む） / 1 ページ | 1,235 ms / 33.6 ms。1 ページは約 3 ms / 0.1 ms（`page_label(i)`） |
+| 2026-12-09 | 文字の抽出 | `tv text`（全ページ） | 3,899 ms / 306 ms（1 ページ 7.8 ms / 0.6 ms）。メモリのピーク 29.6 MB / 8.8 MB |
+| 2026-12-09 | 検索の索引を作る | `tv search` の中（全ページの文字＋NFKC の正規化と位置の対応表） | 2,694 ms / 292 ms |
+| 2026-12-09 | 検索 | 100 件で打ち切り（当たったページの文字の矩形を読む） / 全件（2,500 件 / 10,000 件、500 ページの矩形） / 当たり無し | 51 ms / 2.9 ms、1,272 ms / 280 ms、0.43 ms / 0.35 ms。メモリのピーク 51 MB / 29 MB（索引を含む） |
+| 2026-12-09 | PDFium のページの読み込み（参考） | pdfium-render で 500 ページを読み込むだけ（使い捨ての計測用のプログラムで 1 回） | 1,538 ms / 61 ms。日本語ありの遅さはここ（埋め込みなしのフォントの代わりを探す。推測）。描画・文字の抽出の時間の大半もこれ |
+| 2026-12-09 | バイナリ | `tv`（リリース） | 4,222,704 バイト（4.0 MiB。v0.4.0 から +1.44 MiB）。PDFium のライブラリは別に 7,579,216 バイト（§8.6） |
+| 2026-12-09 | テスト | `cargo test -j 4`（作り直し済み） | tv-core 89 件 0.7 秒、tv-pdf 20 件 0.4 秒 |
+
 ---
 
 ## 12. 気づきの台帳（distill 待ち）
@@ -521,6 +619,12 @@ S2（2026-12-09）の条件: 同じ Mac、`tv` のリリースビルド、負荷
 | 2026-12-09 | NFKC を 1 文字ずつかけると、半角カナの濁点（ﾞ U+FF9E）が結合文字 U+3099 になるだけで前の文字と合成されず「ｶﾞ」が「ガ」に当たらない。基底の文字と後ろの結合文字・半角の濁点をまとめて正規化し、元の位置への対応表を持つ | S2、R-026 | 候補 |
 | 2026-12-09 | Rust の生文字列 `r#"…"#` は中に `"#`（`href="#id"`・`refines="#t"`）があるとそこで閉じる。XML・HTML の素材は `r##"…"##` で書く | S2 | 候補 |
 | 2026-12-09 | `cargo build -p A --example X` は X だけを作り、A のバイナリは作り直さない。計測の前に `cargo build --release -p <bin のクレート>` を別に実行しないと古いバイナリで測ってしまう | S2 | 候補 |
+| 2026-12-09 | `pdfium-render` 0.9.7 は `thread_safe` の機能を外すと `Pdfium::new` が `FPDF_InitLibrary` を呼ばず、最初のページの読み込みで SIGSEGV になる。専用のスレッドで直列に呼ぶ場合も `thread_safe` は付けたままにする | S3、R-035 | 候補 |
+| 2026-12-09 | PDF の座標（左下が原点、`/Rotate`・MediaBox の原点のずれ）を表示の座標に直すには、PDFium の `FPDF_PageToDevice` で大きめの仮の描画先に 3 点を写してアフィン変換の係数を求めると、回転とずれを自前で扱わずに済む | S3、R-038 | 候補 |
+| 2026-12-09 | 埋め込みなしの日本語のフォントの PDF は、PDFium のページの読み込みが英語だけの PDF の約 25 倍遅い（1 ページ 3 ms 対 0.12 ms）。ページを読み込む処理（ページラベル・しおりの行き先の位置・文字の索引）を全ページに掛けると秒単位になる | S3、R-039・R-040 | 候補 |
+| 2026-12-09 | `pdfium-render` はページラベルをページを読み込んだときにしか引けない（文書のハンドルが非公開）。全ページのラベルを開くときに作らず、表示するページの分だけ引いて覚える | S3、R-039 | 候補 |
+| 2026-12-09 | 余白を切り抜いて大きく出すとき、ページ全体を大きく描いてから切るとメモリのピークが倍以上になる（255 MB）。`set_origin` で原点をずらし、中身の範囲の大きさの描画先にだけ描く（87 MB） | S3、R-043 | 候補 |
+| 2026-12-09 | bash で `"$var（"` のように変数の直後に全角の文字を書くと、全角の文字のバイトが変数名の一部とみなされ `unbound variable` になる。`${var}（` と波括弧で囲む | S3 | 候補 |
 
 ---
 

@@ -12,6 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 tv-core = { path = "../tv-core" }
+tv-pdf = { path = "../tv-pdf" }
 
 [lints]
 workspace = true

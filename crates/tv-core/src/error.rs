@@ -37,6 +37,12 @@ pub enum Error {
     Cancelled,
     /// DRM 付きの本（PLAN §2 で対象外）。
     Drm(String),
+    /// パスワードで保護されている（パスワードが無い・違う）。
+    Password(String),
+    /// 時間の上限を超えた（PDF の描画等）。
+    Timeout(String),
+    /// 外部のライブラリ（PDFium）が無い・読み込めない。
+    Library(String),
 }
 
 impl fmt::Display for Error {
@@ -59,6 +65,9 @@ impl fmt::Display for Error {
             }
             Error::Cancelled => write!(f, "取り消された"),
             Error::Drm(m) => write!(f, "DRM 付きの本は対象外: {m}"),
+            Error::Password(m) => write!(f, "パスワードで保護されている: {m}"),
+            Error::Timeout(m) => write!(f, "時間の上限を超えた: {m}"),
+            Error::Library(m) => write!(f, "ライブラリを使えない: {m}"),
         }
     }
 }
