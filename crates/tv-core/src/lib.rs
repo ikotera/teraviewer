@@ -8,18 +8,34 @@
 //! - [`cache`] — 先読みのキャッシュ（上限つきの LRU と裏のスレッド）
 //! - [`epub`] — EPUB の解析（OPF・目次・書字方向・難読化フォント・資源・本文の抽出と検索）
 //! - [`textsearch`] — 検索用の正規化（NFKC）と照合（EPUB・PDF で共通）
+//! - [`bookid`] — 書籍 ID（大きさ＋先頭と末尾の一部のハッシュ。衝突は全体のハッシュで判定し直す）
+//! - [`inspect`] — 本の種類の判定、題名・著者・ページ数、表紙の画像（PDF は [`inspect::PdfHandler`] で受ける）
+//! - [`cover`] — 表紙のサムネイル（JPEG）とディスクのキャッシュ（合計の上限つき）
+//! - [`cfi`] — EPUB CFI の解析・比較
+//! - [`record`] — 読書位置・本ごとの表示設定・ハイライトの型
+//! - [`library`] — ライブラリ（SQLite）: フォルダ・走査・一覧・読書の記録
+//! - [`sync`] — 同期ファイル（`.teraviewer/sync/<端末 ID>.json`）の形式・読み書き・併合
+//! - [`device`] — 端末 ID
 //!
 //! PDF は PDFium を実行時に読み込むため別のクレート（`tv-pdf`）にした（PLAN §8.9）。
-//! ライブラリ・読書位置・同期の併合は S4 以降で足す（PLAN §8.2）。
 
 pub mod book;
+pub mod bookid;
 pub mod cache;
+pub mod cfi;
+pub mod cover;
 pub mod crop;
+pub mod device;
 pub mod epub;
 pub mod error;
+pub mod fsutil;
 pub mod img;
+pub mod inspect;
+pub mod library;
 pub mod natord;
+pub mod record;
 pub mod storage;
+pub mod sync;
 pub mod textsearch;
 
 #[cfg(test)]

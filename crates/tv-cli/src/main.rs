@@ -11,6 +11,10 @@
 //! tv cover <epub> -o <出力>                        表紙の画像をそのまま書き出す
 //! tv links <pdf> [--page N]                        PDF のリンク（矩形と行き先）
 //! tv annots <pdf> [--page N]                       PDF の注釈（種類・矩形・内容）
+//! tv lib add|folders|scan|ls …                     ライブラリ（S4。library_cmd.rs）
+//! tv pos get|set <本> …                            読書位置・表示設定
+//! tv hl add|ls|rm <本> …                           ハイライト
+//! tv sync <フォルダ> [--dry-run]                    同期ファイルの書き出しと併合を 1 回
 //! ```
 //!
 //! PDF には `--password <パスワード>` を付けられる。`tv page` の PDF は `--no-annots` で注釈を描かない。
@@ -28,6 +32,8 @@ use tv_core::epub::{self, Epub, TocEntry};
 use tv_core::img::{self, DecodeOptions};
 use tv_pdf::{LinkTarget, OpenOptions, OutlineEntry, PdfDoc, RectF, RenderOptions};
 
+mod library_cmd;
+
 const USAGE: &str = "使い方:
   tv --version
   tv info <パス>
@@ -39,6 +45,16 @@ const USAGE: &str = "使い方:
   tv cover <epub> -o <出力>
   tv links <pdf> [--page N]
   tv annots <pdf> [--page N]
+  tv lib add <フォルダ>... | tv lib folders | tv lib scan [--covers]
+  tv lib ls [--sort title|author|added|opened|path] [--reverse] [--folder N] [--find 語] [--hide-missing] [--limit N] [--ids]
+  tv pos get <本>
+  tv pos set <本> (--page N [--y 割合] [--x 割合] | --cfi CFI [--chapter N] [--chapter-progress 割合]) [--progress %]
+             [--layout single|spread|continuous|auto] [--direction rtl|ltr|auto] [--writing vertical|horizontal|auto] [--crop on|off|auto]
+  tv hl add <本> (--cfi 範囲 | --page N --start A --end B [--rect x,y,w,h]) [--color 色] [--note メモ] [--text 抜き書き]
+  tv hl ls <本> [--all] | tv hl rm <本> <ID>
+  tv sync <フォルダ> [--dry-run]
+lib・pos・hl・sync には --data-dir <フォルダ> を付けられる（無ければ $TERAVIEWER_DATA_DIR、既定は
+~/Library/Application Support/teraviewer）。<本> はパスか書籍 ID。
 番号は 1 始まり。<パス> は画像・フォルダ・zip（cbz）・rar（cbr）・EPUB（zip か展開済みのフォルダ）・PDF。
 PDF には --password <パスワード> を付けられる。tv page の PDF は既定で幅 1920、--no-annots で注釈を描かない。";
 
@@ -58,6 +74,10 @@ fn main() -> ExitCode {
         Some("cover") => cmd_cover(&args[1..]),
         Some("links") => cmd_links(&args[1..]),
         Some("annots") => cmd_annots(&args[1..]),
+        Some("lib") => library_cmd::cmd_lib(&args[1..]),
+        Some("pos") => library_cmd::cmd_pos(&args[1..]),
+        Some("hl") => library_cmd::cmd_hl(&args[1..]),
+        Some("sync") => library_cmd::cmd_sync(&args[1..]),
         Some("--help" | "-h") => {
             println!("{USAGE}");
             Ok(())

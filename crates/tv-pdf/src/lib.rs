@@ -24,6 +24,7 @@
 
 mod doc;
 mod engine;
+mod handler;
 mod ops;
 pub mod types;
 
@@ -34,6 +35,7 @@ mod tests;
 
 pub use doc::{OpenOptions, PdfDoc, PdfTextIndex, is_pdf, is_pdf_local};
 pub use engine::{LIBRARY_ENV, PdfEngine, engine, find_library, library_candidates};
+pub use handler::PdfiumHandler;
 pub use types::{
     Annotation, CharBox, ContentCrop, Dest, DocInfo, Link, LinkTarget, OutlineEntry, PageSize,
     PageText, PdfSearchHit, RectF, RenderOptions, RenderedPage,
