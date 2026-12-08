@@ -1,0 +1,18 @@
+@charset "UTF-8";
+/* 見本の本の CSS（縦書き・ルビ）。ページ割りは読書画面側（reader.css）が足す */
+html.vrtl {
+  writing-mode: vertical-rl;
+  -webkit-writing-mode: vertical-rl;
+}
+body {
+  font-family: "Hiragino Mincho ProN", "YuMincho", serif;
+  font-size: 20px;
+  line-height: 1.8;
+  text-align: justify;
+  font-feature-settings: "pkna" 0;
+}
+h1 { font-size: 1.6em; margin: 0 0 0 1em; }
+p { margin: 0; text-indent: 0; }
+p.author { margin-top: 6em; margin-left: 2em; }
+ruby rt { font-size: 0.5em; }
+.colophon { font-size: 0.75em; margin-right: 3em; }

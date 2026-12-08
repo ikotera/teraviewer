@@ -1,0 +1,13 @@
+# ビルドの成果物
+src-tauri/target/
+src-tauri/gen/
+node_modules/
+# 大きな素材（scripts/make_samples.sh で作り直せる）
+samples/images/
+samples/sample.pdf
+vendor/
+# pdf.js（npm の pdfjs-dist から scripts/make_samples.sh で写す）
+src/vendor/
+# 計測の標準エラーの生ログ（回ごとの値は measure/raw/*.json に残す。集計は measure/summary.md と docs/s0/tauri.md）
+measure/raw/*.log
+.DS_Store

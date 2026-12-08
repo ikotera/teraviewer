@@ -1,0 +1,19 @@
+# S0 の試作用の小さな Rust 静的ライブラリ（素の C ABI）。
+# ルートのワークスペースには入れない（空の [workspace] で独立させる）。
+[package]
+name = "tvbridge"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+
+[workspace]

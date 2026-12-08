@@ -1,0 +1,1367 @@
+[
+ {
+  "screen": "empty",
+  "load_before": "35.83 17.08 18.21",
+  "mem_idle": {
+   "app:24634": {
+    "cur": 29.1,
+    "peak": 31.0
+   },
+   "GPU:24639": {
+    "cur": 10.7,
+    "peak": 16.7
+   },
+   "WebContent:24641": {
+    "cur": 27.0,
+    "peak": 28.8
+   },
+   "Networking:24642": {
+    "cur": 5.6,
+    "peak": 7.1
+   },
+   "total_cur": 72.4,
+   "total_peak": 83.6
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "42.93 19.58 19.09",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=128.5 screen=empty",
+   "TV_MEASURE setup_ms=275.8",
+   "TV_MEASURE window_built_ms=420.9",
+   "TV_MEASURE page_load_started_ms=554.2",
+   "TV_MEASURE page_load_finished_ms=560.3",
+   "TV_MEASURE dom_ready_ms=558.8 nav_start_ms=549.8 script_start_rel_ms=9.0 rust_recv_ms=561.1",
+   "TV_MEASURE content_ready_ms=558.8 rust_recv_ms=561.2",
+   "TV_MEASURE first_paint_ms=637.8 screen=empty rust_recv_ms=639.8"
+  ],
+  "rust_main_ms": 128.5,
+  "setup_ms": 275.8,
+  "window_built_ms": 420.9,
+  "page_load_started_ms": 554.2,
+  "dom_ready_ms": 558.8,
+  "content_ready_ms": 558.8,
+  "first_paint_ms": 637.8,
+  "run": 0
+ },
+ {
+  "screen": "epub",
+  "load_before": "43.82 20.16 19.29",
+  "mem_idle": {
+   "app:24862": {
+    "cur": 29.3,
+    "peak": 31.2
+   },
+   "GPU:24883": {
+    "cur": 15.8,
+    "peak": 23.2
+   },
+   "WebContent:24884": {
+    "cur": 86.1,
+    "peak": 101.1
+   },
+   "Networking:24885": {
+    "cur": 6.9,
+    "peak": 7.6
+   },
+   "total_cur": 138.1,
+   "total_peak": 163.1
+  },
+  "idle_wall_s": 10.28,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.01,
+  "load_after": "50.07 22.71 20.22",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=145.3 screen=epub",
+   "TV_MEASURE setup_ms=331.0",
+   "TV_MEASURE window_built_ms=538.8",
+   "TV_MEASURE page_load_started_ms=653.2",
+   "TV_MEASURE page_load_finished_ms=659.4",
+   "TV_MEASURE dom_ready_ms=659.3 nav_start_ms=651.3 script_start_rel_ms=8.0 rust_recv_ms=660.0",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=75.0 rust_recv_ms=812.3",
+   "TV_MEASURE content_ready_ms=811.3 rust_recv_ms=812.7",
+   "TV_MEASURE first_paint_ms=821.3 screen=epub rust_recv_ms=918.5"
+  ],
+  "rust_main_ms": 145.3,
+  "setup_ms": 331.0,
+  "window_built_ms": 538.8,
+  "page_load_started_ms": 653.2,
+  "dom_ready_ms": 659.3,
+  "content_ready_ms": 811.3,
+  "first_paint_ms": 821.3,
+  "run": 0
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "51.34 23.43 20.48",
+  "mem_idle": {
+   "app:24981": {
+    "cur": 35.7,
+    "peak": 42.1
+   },
+   "GPU:24984": {
+    "cur": 12.0,
+    "peak": 17.6
+   },
+   "WebContent:24985": {
+    "cur": 47.0,
+    "peak": 315.8
+   },
+   "Networking:24986": {
+    "cur": 6.4,
+    "peak": 7.7
+   },
+   "total_cur": 101.1,
+   "total_peak": 383.2
+  },
+  "idle_wall_s": 10.14,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "54.90 25.54 21.29",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=168.7 screen=jpeg",
+   "TV_MEASURE setup_ms=540.5",
+   "TV_MEASURE window_built_ms=858.7",
+   "TV_MEASURE page_load_started_ms=1272.4",
+   "TV_MEASURE page_load_finished_ms=1316.4",
+   "TV_MEASURE dom_ready_ms=1317.9 nav_start_ms=1166.9 script_start_rel_ms=151.0 rust_recv_ms=1319.9",
+   "TV_MEASURE image_first_decode_ms=196.0 rust_recv_ms=1518.9",
+   "TV_MEASURE content_ready_ms=1518.9 rust_recv_ms=1521.1",
+   "TV_MEASURE first_paint_ms=1563.9 screen=jpeg rust_recv_ms=1565.7"
+  ],
+  "rust_main_ms": 168.7,
+  "setup_ms": 540.5,
+  "window_built_ms": 858.7,
+  "page_load_started_ms": 1272.4,
+  "dom_ready_ms": 1317.9,
+  "content_ready_ms": 1518.9,
+  "first_paint_ms": 1563.9,
+  "run": 0
+ },
+ {
+  "screen": "heic",
+  "load_before": "55.15 26.08 21.50",
+  "mem_idle": {
+   "app:25058": {
+    "cur": 32.7,
+    "peak": 38.5
+   },
+   "GPU:25061": {
+    "cur": 10.8,
+    "peak": 17.2
+   },
+   "WebContent:25062": {
+    "cur": 43.5,
+    "peak": 349.1
+   },
+   "Networking:25063": {
+    "cur": 5.6,
+    "peak": 7.0
+   },
+   "total_cur": 92.6,
+   "total_peak": 411.8
+  },
+  "idle_wall_s": 10.51,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.01,
+  "load_after": "53.79 27.32 22.03",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=227.0 screen=heic",
+   "TV_MEASURE setup_ms=918.2",
+   "TV_MEASURE window_built_ms=1443.1",
+   "TV_MEASURE page_load_started_ms=1641.9",
+   "TV_MEASURE page_load_finished_ms=1653.8",
+   "TV_MEASURE dom_ready_ms=1653.1 nav_start_ms=1639.1 script_start_rel_ms=14.0 rust_recv_ms=1654.8",
+   "TV_MEASURE image_first_decode_ms=252.0 rust_recv_ms=1908.2",
+   "TV_MEASURE content_ready_ms=1908.1 rust_recv_ms=1909.4",
+   "TV_MEASURE first_paint_ms=2013.1 screen=heic rust_recv_ms=2014.3"
+  ],
+  "rust_main_ms": 227.0,
+  "setup_ms": 918.2,
+  "window_built_ms": 1443.1,
+  "page_load_started_ms": 1641.9,
+  "dom_ready_ms": 1653.1,
+  "content_ready_ms": 1908.1,
+  "first_paint_ms": 2013.1,
+  "run": 0
+ },
+ {
+  "screen": "pdf",
+  "load_before": "51.17 27.21 22.02",
+  "mem_idle": {
+   "app:25135": {
+    "cur": 50.4,
+    "peak": 58.5
+   },
+   "GPU:25138": {
+    "cur": 12.4,
+    "peak": 24.3
+   },
+   "WebContent:25139": {
+    "cur": 64.2,
+    "peak": 97.1
+   },
+   "Networking:25140": {
+    "cur": 6.5,
+    "peak": 7.5
+   },
+   "total_cur": 133.5,
+   "total_peak": 187.4
+  },
+  "idle_wall_s": 10.2,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "41.93 26.36 21.81",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=139.8 screen=pdf",
+   "TV_MEASURE setup_ms=310.1",
+   "TV_MEASURE window_built_ms=455.6",
+   "TV_MEASURE page_load_started_ms=566.5",
+   "TV_MEASURE page_load_finished_ms=573.3",
+   "TV_MEASURE dom_ready_ms=573.0 nav_start_ms=564.0 script_start_rel_ms=9.0 rust_recv_ms=574.4",
+   "TV_MEASURE pdf_render page=0 rust_ms=18.7 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=149.0 pdfium_load_doc_ms=14.3 pdf_first_page_total_ms=114.0 canvas=1040x1472 pages=11 rust_recv_ms=846.5",
+   "TV_MEASURE content_ready_ms=849.0 rust_recv_ms=850.7",
+   "TV_MEASURE first_paint_ms=851.0 screen=pdf rust_recv_ms=852.1",
+   "TV_MEASURE pdf_render page=10 rust_ms=8.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=14.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=17.2 max=1040x1472"
+  ],
+  "rust_main_ms": 139.8,
+  "setup_ms": 310.1,
+  "window_built_ms": 455.6,
+  "page_load_started_ms": 566.5,
+  "dom_ready_ms": 573.0,
+  "content_ready_ms": 849.0,
+  "first_paint_ms": 851.0,
+  "run": 0
+ },
+ {
+  "screen": "empty",
+  "load_before": "39.21 26.06 21.73",
+  "mem_idle": {
+   "app:25171": {
+    "cur": 28.7,
+    "peak": 30.8
+   },
+   "GPU:25174": {
+    "cur": 10.5,
+    "peak": 16.9
+   },
+   "WebContent:25175": {
+    "cur": 27.1,
+    "peak": 29.0
+   },
+   "Networking:25176": {
+    "cur": 5.7,
+    "peak": 7.4
+   },
+   "total_cur": 72.0,
+   "total_peak": 84.1
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "load_after": "32.76 25.27 21.52",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=102.6 screen=empty",
+   "TV_MEASURE setup_ms=295.5",
+   "TV_MEASURE window_built_ms=455.1",
+   "TV_MEASURE page_load_started_ms=585.7",
+   "TV_MEASURE page_load_finished_ms=591.5",
+   "TV_MEASURE dom_ready_ms=591.4 nav_start_ms=584.4 script_start_rel_ms=7.0 rust_recv_ms=592.5",
+   "TV_MEASURE content_ready_ms=591.4 rust_recv_ms=592.7",
+   "TV_MEASURE first_paint_ms=661.4 screen=empty rust_recv_ms=662.7"
+  ],
+  "rust_main_ms": 102.6,
+  "setup_ms": 295.5,
+  "window_built_ms": 455.1,
+  "page_load_started_ms": 585.7,
+  "dom_ready_ms": 591.4,
+  "content_ready_ms": 591.4,
+  "first_paint_ms": 661.4,
+  "run": 1
+ },
+ {
+  "screen": "epub",
+  "load_before": "30.38 24.90 21.42",
+  "mem_idle": {
+   "app:25289": {
+    "cur": 29.0,
+    "peak": 30.9
+   },
+   "GPU:25292": {
+    "cur": 12.9,
+    "peak": 23.9
+   },
+   "WebContent:25293": {
+    "cur": 84.9,
+    "peak": 101.2
+   },
+   "Networking:25294": {
+    "cur": 6.1,
+    "peak": 7.9
+   },
+   "total_cur": 132.9,
+   "total_peak": 163.9
+  },
+  "idle_wall_s": 10.16,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "26.75 24.35 21.28",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=97.8 screen=epub",
+   "TV_MEASURE setup_ms=267.3",
+   "TV_MEASURE window_built_ms=388.4",
+   "TV_MEASURE page_load_started_ms=487.2",
+   "TV_MEASURE page_load_finished_ms=493.0",
+   "TV_MEASURE dom_ready_ms=492.0 nav_start_ms=485.0 script_start_rel_ms=7.0 rust_recv_ms=493.7",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=61.0 rust_recv_ms=615.6",
+   "TV_MEASURE content_ready_ms=614.0 rust_recv_ms=615.8",
+   "TV_MEASURE first_paint_ms=623.0 screen=epub rust_recv_ms=624.9"
+  ],
+  "rust_main_ms": 97.8,
+  "setup_ms": 267.3,
+  "window_built_ms": 388.4,
+  "page_load_started_ms": 487.2,
+  "dom_ready_ms": 492.0,
+  "content_ready_ms": 614.0,
+  "first_paint_ms": 623.0,
+  "run": 1
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "26.75 24.35 21.28",
+  "mem_idle": {
+   "app:25477": {
+    "cur": 36.5,
+    "peak": 45.7
+   },
+   "GPU:25480": {
+    "cur": 12.3,
+    "peak": 18.5
+   },
+   "WebContent:25481": {
+    "cur": 47.2,
+    "peak": 326.3
+   },
+   "Networking:25482": {
+    "cur": 6.4,
+    "peak": 7.4
+   },
+   "total_cur": 102.4,
+   "total_peak": 397.9
+  },
+  "idle_wall_s": 10.27,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "27.30 24.58 21.42",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=120.0 screen=jpeg",
+   "TV_MEASURE setup_ms=279.5",
+   "TV_MEASURE window_built_ms=402.2",
+   "TV_MEASURE page_load_started_ms=561.7",
+   "TV_MEASURE page_load_finished_ms=568.0",
+   "TV_MEASURE dom_ready_ms=568.1 nav_start_ms=558.1 script_start_rel_ms=10.0 rust_recv_ms=568.7",
+   "TV_MEASURE image_first_decode_ms=78.0 rust_recv_ms=651.3",
+   "TV_MEASURE content_ready_ms=651.1 rust_recv_ms=651.6",
+   "TV_MEASURE first_paint_ms=681.1 screen=jpeg rust_recv_ms=682.9"
+  ],
+  "rust_main_ms": 120.0,
+  "setup_ms": 279.5,
+  "window_built_ms": 402.2,
+  "page_load_started_ms": 561.7,
+  "dom_ready_ms": 568.1,
+  "content_ready_ms": 651.1,
+  "first_paint_ms": 681.1,
+  "run": 1
+ },
+ {
+  "screen": "heic",
+  "load_before": "35.04 26.23 22.02",
+  "mem_idle": {
+   "app:25650": {
+    "cur": 32.6,
+    "peak": 38.8
+   },
+   "GPU:25653": {
+    "cur": 12.2,
+    "peak": 17.9
+   },
+   "WebContent:25654": {
+    "cur": 45.0,
+    "peak": 379.6
+   },
+   "Networking:25655": {
+    "cur": 6.6,
+    "peak": 7.9
+   },
+   "total_cur": 96.4,
+   "total_peak": 444.2
+  },
+  "idle_wall_s": 10.26,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.0,
+  "load_after": "37.20 27.20 22.44",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=123.0 screen=heic",
+   "TV_MEASURE setup_ms=284.1",
+   "TV_MEASURE window_built_ms=412.7",
+   "TV_MEASURE page_load_started_ms=591.0",
+   "TV_MEASURE page_load_finished_ms=596.9",
+   "TV_MEASURE dom_ready_ms=596.3 nav_start_ms=588.3 script_start_rel_ms=8.0 rust_recv_ms=597.7",
+   "TV_MEASURE image_first_decode_ms=125.0 rust_recv_ms=723.3",
+   "TV_MEASURE content_ready_ms=722.3 rust_recv_ms=723.7",
+   "TV_MEASURE first_paint_ms=826.3 screen=heic rust_recv_ms=834.0"
+  ],
+  "rust_main_ms": 123.0,
+  "setup_ms": 284.1,
+  "window_built_ms": 412.7,
+  "page_load_started_ms": 591.0,
+  "dom_ready_ms": 596.3,
+  "content_ready_ms": 722.3,
+  "first_paint_ms": 826.3,
+  "run": 1
+ },
+ {
+  "screen": "pdf",
+  "load_before": "37.11 27.35 22.52",
+  "mem_idle": {
+   "app:25866": {
+    "cur": 57.4,
+    "peak": 71.1
+   },
+   "GPU:25870": {
+    "cur": 11.1,
+    "peak": 24.4
+   },
+   "WebContent:25871": {
+    "cur": 63.2,
+    "peak": 96.9
+   },
+   "Networking:25872": {
+    "cur": 5.9,
+    "peak": 7.6
+   },
+   "total_cur": 137.6,
+   "total_peak": 200.0
+  },
+  "idle_wall_s": 10.16,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "38.13 28.11 22.88",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=197.6 screen=pdf",
+   "TV_MEASURE setup_ms=351.8",
+   "TV_MEASURE window_built_ms=474.5",
+   "TV_MEASURE page_load_started_ms=580.6",
+   "TV_MEASURE page_load_finished_ms=587.7",
+   "TV_MEASURE dom_ready_ms=587.6 nav_start_ms=578.6 script_start_rel_ms=9.0 rust_recv_ms=588.4",
+   "TV_MEASURE pdf_render page=0 rust_ms=16.2 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=118.0 pdfium_load_doc_ms=7.5 pdf_first_page_total_ms=28.0 canvas=1040x1472 pages=11 rust_recv_ms=735.6",
+   "TV_MEASURE content_ready_ms=735.6 rust_recv_ms=737.5",
+   "TV_MEASURE pdf_render page=10 rust_ms=13.8 max=1040x1472",
+   "TV_MEASURE first_paint_ms=753.6 screen=pdf rust_recv_ms=755.8",
+   "TV_MEASURE pdf_render page=1 rust_ms=17.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=13.6 max=1040x1472"
+  ],
+  "rust_main_ms": 197.6,
+  "setup_ms": 351.8,
+  "window_built_ms": 474.5,
+  "page_load_started_ms": 580.6,
+  "dom_ready_ms": 587.6,
+  "content_ready_ms": 735.6,
+  "first_paint_ms": 753.6,
+  "run": 1
+ },
+ {
+  "screen": "empty",
+  "load_before": "36.76 28.00 22.87",
+  "mem_idle": {
+   "app:26041": {
+    "cur": 29.0,
+    "peak": 30.9
+   },
+   "GPU:26045": {
+    "cur": 12.1,
+    "peak": 20.8
+   },
+   "WebContent:26046": {
+    "cur": 27.8,
+    "peak": 43.9
+   },
+   "Networking:26047": {
+    "cur": 6.5,
+    "peak": 7.9
+   },
+   "total_cur": 75.4,
+   "total_peak": 103.5
+  },
+  "idle_wall_s": 10.17,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "31.44 27.27 22.70",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=149.0 screen=empty",
+   "TV_MEASURE setup_ms=348.4",
+   "TV_MEASURE window_built_ms=508.2",
+   "TV_MEASURE page_load_started_ms=692.5",
+   "TV_MEASURE page_load_finished_ms=699.0",
+   "TV_MEASURE dom_ready_ms=698.9 nav_start_ms=690.9 script_start_rel_ms=8.0 rust_recv_ms=699.8",
+   "TV_MEASURE content_ready_ms=698.9 rust_recv_ms=699.9",
+   "TV_MEASURE first_paint_ms=729.9 screen=empty rust_recv_ms=731.1"
+  ],
+  "rust_main_ms": 149.0,
+  "setup_ms": 348.4,
+  "window_built_ms": 508.2,
+  "page_load_started_ms": 692.5,
+  "dom_ready_ms": 698.9,
+  "content_ready_ms": 698.9,
+  "first_paint_ms": 729.9,
+  "run": 2
+ },
+ {
+  "screen": "epub",
+  "load_before": "29.32 26.90 22.60",
+  "mem_idle": {
+   "app:26126": {
+    "cur": 28.8,
+    "peak": 30.8
+   },
+   "GPU:26129": {
+    "cur": 13.0,
+    "peak": 24.0
+   },
+   "WebContent:26130": {
+    "cur": 84.9,
+    "peak": 115.5
+   },
+   "Networking:26131": {
+    "cur": 6.1,
+    "peak": 7.8
+   },
+   "total_cur": 132.8,
+   "total_peak": 178.1
+  },
+  "idle_wall_s": 10.12,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "load_after": "24.32 25.91 22.32",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=99.9 screen=epub",
+   "TV_MEASURE setup_ms=256.9",
+   "TV_MEASURE window_built_ms=384.0",
+   "TV_MEASURE page_load_started_ms=546.3",
+   "TV_MEASURE page_load_finished_ms=553.5",
+   "TV_MEASURE dom_ready_ms=552.7 nav_start_ms=543.7 script_start_rel_ms=9.0 rust_recv_ms=554.4",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=2.0 rust_recv_ms=628.4",
+   "TV_MEASURE content_ready_ms=626.7 rust_recv_ms=628.6",
+   "TV_MEASURE first_paint_ms=636.7 screen=epub rust_recv_ms=638.3"
+  ],
+  "rust_main_ms": 99.9,
+  "setup_ms": 256.9,
+  "window_built_ms": 384.0,
+  "page_load_started_ms": 546.3,
+  "dom_ready_ms": 552.7,
+  "content_ready_ms": 626.7,
+  "first_paint_ms": 636.7,
+  "run": 2
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "22.94 25.60 22.23",
+  "mem_idle": {
+   "app:26328": {
+    "cur": 36.1,
+    "peak": 45.2
+   },
+   "GPU:26334": {
+    "cur": 10.8,
+    "peak": 17.1
+   },
+   "WebContent:26335": {
+    "cur": 45.7,
+    "peak": 357.0
+   },
+   "Networking:26336": {
+    "cur": 5.7,
+    "peak": 7.3
+   },
+   "total_cur": 98.3,
+   "total_peak": 426.6
+  },
+  "idle_wall_s": 10.08,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.01,
+  "load_after": "20.69 24.96 22.06",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=102.6 screen=jpeg",
+   "TV_MEASURE setup_ms=296.4",
+   "TV_MEASURE window_built_ms=443.4",
+   "TV_MEASURE page_load_started_ms=572.9",
+   "TV_MEASURE page_load_finished_ms=579.9",
+   "TV_MEASURE dom_ready_ms=579.3 nav_start_ms=570.3 script_start_rel_ms=9.0 rust_recv_ms=581.1",
+   "TV_MEASURE image_first_decode_ms=136.0 rust_recv_ms=717.2",
+   "TV_MEASURE content_ready_ms=715.3 rust_recv_ms=718.1",
+   "TV_MEASURE first_paint_ms=748.3 screen=jpeg rust_recv_ms=806.6"
+  ],
+  "rust_main_ms": 102.6,
+  "setup_ms": 296.4,
+  "window_built_ms": 443.4,
+  "page_load_started_ms": 572.9,
+  "dom_ready_ms": 579.3,
+  "content_ready_ms": 715.3,
+  "first_paint_ms": 748.3,
+  "run": 2
+ },
+ {
+  "screen": "heic",
+  "load_before": "21.03 24.96 22.08",
+  "mem_idle": {
+   "app:26567": {
+    "cur": 32.5,
+    "peak": 38.7
+   },
+   "GPU:26570": {
+    "cur": 12.2,
+    "peak": 17.0
+   },
+   "WebContent:26571": {
+    "cur": 45.3,
+    "peak": 362.5
+   },
+   "Networking:26572": {
+    "cur": 6.5,
+    "peak": 7.2
+   },
+   "total_cur": 96.5,
+   "total_peak": 425.4
+  },
+  "idle_wall_s": 10.16,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.01,
+  "load_after": "19.10 24.34 21.90",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=168.8 screen=heic",
+   "TV_MEASURE setup_ms=329.5",
+   "TV_MEASURE window_built_ms=456.6",
+   "TV_MEASURE page_load_started_ms=587.6",
+   "TV_MEASURE page_load_finished_ms=594.1",
+   "TV_MEASURE dom_ready_ms=653.7 nav_start_ms=584.7 script_start_rel_ms=69.0 rust_recv_ms=655.1",
+   "TV_MEASURE image_first_decode_ms=121.0 rust_recv_ms=811.6",
+   "TV_MEASURE content_ready_ms=776.7 rust_recv_ms=812.0",
+   "TV_MEASURE first_paint_ms=885.7 screen=heic rust_recv_ms=886.9"
+  ],
+  "rust_main_ms": 168.8,
+  "setup_ms": 329.5,
+  "window_built_ms": 456.6,
+  "page_load_started_ms": 587.6,
+  "dom_ready_ms": 653.7,
+  "content_ready_ms": 776.7,
+  "first_paint_ms": 885.7,
+  "run": 2
+ },
+ {
+  "screen": "pdf",
+  "load_before": "18.61 24.16 21.85",
+  "mem_idle": {
+   "app:26748": {
+    "cur": 50.3,
+    "peak": 58.1
+   },
+   "GPU:26754": {
+    "cur": 11.0,
+    "peak": 24.4
+   },
+   "WebContent:26755": {
+    "cur": 63.3,
+    "peak": 97.0
+   },
+   "Networking:26757": {
+    "cur": 5.7,
+    "peak": 7.4
+   },
+   "total_cur": 130.3,
+   "total_peak": 186.9
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "load_after": "15.96 23.30 21.59",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=173.5 screen=pdf",
+   "TV_MEASURE setup_ms=343.9",
+   "TV_MEASURE window_built_ms=474.6",
+   "TV_MEASURE page_load_started_ms=635.2",
+   "TV_MEASURE page_load_finished_ms=641.8",
+   "TV_MEASURE dom_ready_ms=640.9 nav_start_ms=632.9 script_start_rel_ms=8.0 rust_recv_ms=642.5",
+   "TV_MEASURE pdf_render page=0 rust_ms=16.4 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=62.0 pdfium_load_doc_ms=7.2 pdf_first_page_total_ms=23.0 canvas=1040x1472 pages=11 rust_recv_ms=728.3",
+   "TV_MEASURE content_ready_ms=726.9 rust_recv_ms=728.7",
+   "TV_MEASURE first_paint_ms=729.9 screen=pdf rust_recv_ms=731.8",
+   "TV_MEASURE pdf_render page=10 rust_ms=11.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=24.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=15.8 max=1040x1472"
+  ],
+  "rust_main_ms": 173.5,
+  "setup_ms": 343.9,
+  "window_built_ms": 474.6,
+  "page_load_started_ms": 635.2,
+  "dom_ready_ms": 640.9,
+  "content_ready_ms": 726.9,
+  "first_paint_ms": 729.9,
+  "run": 2
+ },
+ {
+  "screen": "empty",
+  "load_before": "15.24 23.03 21.50",
+  "mem_idle": {
+   "app:26933": {
+    "cur": 28.8,
+    "peak": 30.8
+   },
+   "GPU:26936": {
+    "cur": 10.5,
+    "peak": 16.6
+   },
+   "WebContent:26937": {
+    "cur": 27.0,
+    "peak": 28.7
+   },
+   "Networking:26938": {
+    "cur": 5.6,
+    "peak": 7.1
+   },
+   "total_cur": 71.9,
+   "total_peak": 83.2
+  },
+  "idle_wall_s": 10.14,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.01,
+  "load_after": "13.89 22.35 21.29",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=108.5 screen=empty",
+   "TV_MEASURE setup_ms=283.7",
+   "TV_MEASURE window_built_ms=403.8",
+   "TV_MEASURE page_load_started_ms=522.1",
+   "TV_MEASURE page_load_finished_ms=529.0",
+   "TV_MEASURE dom_ready_ms=527.8 nav_start_ms=519.8 script_start_rel_ms=8.0 rust_recv_ms=529.7",
+   "TV_MEASURE content_ready_ms=527.8 rust_recv_ms=529.9",
+   "TV_MEASURE first_paint_ms=587.8 screen=empty rust_recv_ms=589.2"
+  ],
+  "rust_main_ms": 108.5,
+  "setup_ms": 283.7,
+  "window_built_ms": 403.8,
+  "page_load_started_ms": 522.1,
+  "dom_ready_ms": 527.8,
+  "content_ready_ms": 527.8,
+  "first_paint_ms": 587.8,
+  "run": 3
+ },
+ {
+  "screen": "epub",
+  "load_before": "13.34 22.10 21.20",
+  "mem_idle": {
+   "app:27066": {
+    "cur": 29.2,
+    "peak": 31.5
+   },
+   "GPU:27071": {
+    "cur": 12.8,
+    "peak": 22.8
+   },
+   "WebContent:27072": {
+    "cur": 85.0,
+    "peak": 101.2
+   },
+   "Networking:27073": {
+    "cur": 6.0,
+    "peak": 7.9
+   },
+   "total_cur": 133.0,
+   "total_peak": 163.4
+  },
+  "idle_wall_s": 10.18,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "12.49 21.49 21.00",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=123.4 screen=epub",
+   "TV_MEASURE setup_ms=306.5",
+   "TV_MEASURE window_built_ms=439.7",
+   "TV_MEASURE page_load_started_ms=598.6",
+   "TV_MEASURE page_load_finished_ms=604.4",
+   "TV_MEASURE dom_ready_ms=603.9 nav_start_ms=596.9 script_start_rel_ms=7.0 rust_recv_ms=605.0",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=1.0 rust_recv_ms=620.2",
+   "TV_MEASURE content_ready_ms=619.9 rust_recv_ms=620.4",
+   "TV_MEASURE first_paint_ms=637.9 screen=epub rust_recv_ms=639.7"
+  ],
+  "rust_main_ms": 123.4,
+  "setup_ms": 306.5,
+  "window_built_ms": 439.7,
+  "page_load_started_ms": 598.6,
+  "dom_ready_ms": 603.9,
+  "content_ready_ms": 619.9,
+  "first_paint_ms": 637.9,
+  "run": 3
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "12.13 21.26 20.92",
+  "mem_idle": {
+   "app:27183": {
+    "cur": 36.0,
+    "peak": 42.4
+   },
+   "GPU:27188": {
+    "cur": 10.6,
+    "peak": 16.9
+   },
+   "WebContent:27189": {
+    "cur": 46.0,
+    "peak": 321.5
+   },
+   "Networking:27190": {
+    "cur": 5.7,
+    "peak": 7.4
+   },
+   "total_cur": 98.3,
+   "total_peak": 388.2
+  },
+  "idle_wall_s": 10.18,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "load_after": "11.50 20.83 20.77",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=115.8 screen=jpeg",
+   "TV_MEASURE setup_ms=308.7",
+   "TV_MEASURE window_built_ms=425.9",
+   "TV_MEASURE page_load_started_ms=538.9",
+   "TV_MEASURE page_load_finished_ms=544.6",
+   "TV_MEASURE dom_ready_ms=544.4 nav_start_ms=537.4 script_start_rel_ms=7.0 rust_recv_ms=545.3",
+   "TV_MEASURE image_first_decode_ms=113.0 rust_recv_ms=659.0",
+   "TV_MEASURE content_ready_ms=658.4 rust_recv_ms=659.4",
+   "TV_MEASURE first_paint_ms=691.4 screen=jpeg rust_recv_ms=692.7"
+  ],
+  "rust_main_ms": 115.8,
+  "setup_ms": 308.7,
+  "window_built_ms": 425.9,
+  "page_load_started_ms": 538.9,
+  "dom_ready_ms": 544.4,
+  "content_ready_ms": 658.4,
+  "first_paint_ms": 691.4,
+  "run": 3
+ },
+ {
+  "screen": "heic",
+  "load_before": "11.46 20.66 20.71",
+  "mem_idle": {
+   "app:27308": {
+    "cur": 32.5,
+    "peak": 39.0
+   },
+   "GPU:27314": {
+    "cur": 10.9,
+    "peak": 17.2
+   },
+   "WebContent:27315": {
+    "cur": 43.4,
+    "peak": 361.2
+   },
+   "Networking:27316": {
+    "cur": 5.7,
+    "peak": 7.2
+   },
+   "total_cur": 92.5,
+   "total_peak": 424.6
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "11.63 20.27 20.57",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=181.3 screen=heic",
+   "TV_MEASURE setup_ms=348.9",
+   "TV_MEASURE window_built_ms=472.7",
+   "TV_MEASURE page_load_started_ms=585.3",
+   "TV_MEASURE page_load_finished_ms=592.0",
+   "TV_MEASURE dom_ready_ms=654.2 nav_start_ms=581.2 script_start_rel_ms=73.0 rust_recv_ms=656.4",
+   "TV_MEASURE image_first_decode_ms=114.0 rust_recv_ms=838.5",
+   "TV_MEASURE content_ready_ms=769.2 rust_recv_ms=838.8",
+   "TV_MEASURE first_paint_ms=872.2 screen=heic rust_recv_ms=874.3"
+  ],
+  "rust_main_ms": 181.3,
+  "setup_ms": 348.9,
+  "window_built_ms": 472.7,
+  "page_load_started_ms": 585.3,
+  "dom_ready_ms": 654.2,
+  "content_ready_ms": 769.2,
+  "first_paint_ms": 872.2,
+  "run": 3
+ },
+ {
+  "screen": "pdf",
+  "load_before": "11.34 20.06 20.50",
+  "mem_idle": {
+   "app:27466": {
+    "cur": 61.9,
+    "peak": 81.3
+   },
+   "GPU:27474": {
+    "cur": 11.3,
+    "peak": 26.8
+   },
+   "WebContent:27475": {
+    "cur": 69.0,
+    "peak": 108.7
+   },
+   "Networking:27478": {
+    "cur": 5.7,
+    "peak": 7.2
+   },
+   "total_cur": 147.9,
+   "total_peak": 224.0
+  },
+  "idle_wall_s": 10.17,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "12.52 19.92 20.44",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=249.2 screen=pdf",
+   "TV_MEASURE setup_ms=430.5",
+   "TV_MEASURE window_built_ms=556.8",
+   "TV_MEASURE page_load_started_ms=672.8",
+   "TV_MEASURE page_load_finished_ms=678.5",
+   "TV_MEASURE dom_ready_ms=740.1 nav_start_ms=670.1 script_start_rel_ms=70.0 rust_recv_ms=742.0",
+   "TV_MEASURE pdf_render page=0 rust_ms=16.8 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=58.0 pdfium_load_doc_ms=5.6 pdf_first_page_total_ms=31.0 canvas=1040x1472 pages=11 rust_recv_ms=833.2",
+   "TV_MEASURE content_ready_ms=832.1 rust_recv_ms=833.6",
+   "TV_MEASURE pdf_render page=1 rust_ms=15.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=6.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=13.5 max=1040x1472",
+   "TV_MEASURE first_paint_ms=913.1 screen=pdf rust_recv_ms=935.4"
+  ],
+  "rust_main_ms": 249.2,
+  "setup_ms": 430.5,
+  "window_built_ms": 556.8,
+  "page_load_started_ms": 672.8,
+  "dom_ready_ms": 740.1,
+  "content_ready_ms": 832.1,
+  "first_paint_ms": 913.1,
+  "run": 3
+ },
+ {
+  "screen": "empty",
+  "load_before": "18.65 21.07 20.84",
+  "mem_idle": {
+   "app:27611": {
+    "cur": 29.0,
+    "peak": 31.4
+   },
+   "GPU:27614": {
+    "cur": 10.3,
+    "peak": 16.3
+   },
+   "WebContent:27615": {
+    "cur": 27.0,
+    "peak": 28.6
+   },
+   "Networking:27616": {
+    "cur": 5.6,
+    "peak": 7.1
+   },
+   "total_cur": 71.9,
+   "total_peak": 83.4
+  },
+  "idle_wall_s": 10.15,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "20.30 21.30 20.93",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=117.5 screen=empty",
+   "TV_MEASURE setup_ms=276.9",
+   "TV_MEASURE window_built_ms=398.7",
+   "TV_MEASURE page_load_started_ms=505.8",
+   "TV_MEASURE page_load_finished_ms=512.9",
+   "TV_MEASURE dom_ready_ms=511.3 nav_start_ms=503.3 script_start_rel_ms=8.0 rust_recv_ms=514.0",
+   "TV_MEASURE content_ready_ms=512.3 rust_recv_ms=514.8",
+   "TV_MEASURE first_paint_ms=575.3 screen=empty rust_recv_ms=577.0"
+  ],
+  "rust_main_ms": 117.5,
+  "setup_ms": 276.9,
+  "window_built_ms": 398.7,
+  "page_load_started_ms": 505.8,
+  "dom_ready_ms": 511.3,
+  "content_ready_ms": 512.3,
+  "first_paint_ms": 575.3,
+  "run": 4
+ },
+ {
+  "screen": "epub",
+  "load_before": "19.23 21.06 20.85",
+  "mem_idle": {
+   "app:27770": {
+    "cur": 29.0,
+    "peak": 31.3
+   },
+   "GPU:27774": {
+    "cur": 15.8,
+    "peak": 23.7
+   },
+   "WebContent:27775": {
+    "cur": 86.2,
+    "peak": 101.7
+   },
+   "Networking:27776": {
+    "cur": 6.9,
+    "peak": 7.8
+   },
+   "total_cur": 137.9,
+   "total_peak": 164.5
+  },
+  "idle_wall_s": 10.07,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.01,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.04,
+  "load_after": "17.04 20.50 20.65",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=134.0 screen=epub",
+   "TV_MEASURE setup_ms=525.7",
+   "TV_MEASURE window_built_ms=717.0",
+   "TV_MEASURE page_load_started_ms=981.7",
+   "TV_MEASURE page_load_finished_ms=993.2",
+   "TV_MEASURE dom_ready_ms=992.7 nav_start_ms=975.7 script_start_rel_ms=17.0 rust_recv_ms=994.3",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=119.0 rust_recv_ms=1201.3",
+   "TV_MEASURE content_ready_ms=1200.7 rust_recv_ms=1202.5",
+   "TV_MEASURE first_paint_ms=1211.7 screen=epub rust_recv_ms=1212.9"
+  ],
+  "rust_main_ms": 134.0,
+  "setup_ms": 525.7,
+  "window_built_ms": 717.0,
+  "page_load_started_ms": 981.7,
+  "dom_ready_ms": 992.7,
+  "content_ready_ms": 1200.7,
+  "first_paint_ms": 1211.7,
+  "run": 4
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "17.52 20.54 20.66",
+  "mem_idle": {
+   "app:27896": {
+    "cur": 36.5,
+    "peak": 45.7
+   },
+   "GPU:27902": {
+    "cur": 12.2,
+    "peak": 18.6
+   },
+   "WebContent:27903": {
+    "cur": 47.2,
+    "peak": 350.2
+   },
+   "Networking:27904": {
+    "cur": 6.5,
+    "peak": 8.3
+   },
+   "total_cur": 102.4,
+   "total_peak": 422.8
+  },
+  "idle_wall_s": 10.17,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "load_after": "16.00 20.05 20.49",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=235.1 screen=jpeg",
+   "TV_MEASURE setup_ms=400.4",
+   "TV_MEASURE window_built_ms=569.3",
+   "TV_MEASURE page_load_started_ms=707.8",
+   "TV_MEASURE page_load_finished_ms=714.3",
+   "TV_MEASURE dom_ready_ms=713.7 nav_start_ms=703.7 script_start_rel_ms=10.0 rust_recv_ms=714.8",
+   "TV_MEASURE image_first_decode_ms=181.0 rust_recv_ms=931.6",
+   "TV_MEASURE content_ready_ms=898.7 rust_recv_ms=931.9",
+   "TV_MEASURE first_paint_ms=974.7 screen=jpeg rust_recv_ms=976.0"
+  ],
+  "rust_main_ms": 235.1,
+  "setup_ms": 400.4,
+  "window_built_ms": 569.3,
+  "page_load_started_ms": 707.8,
+  "dom_ready_ms": 713.7,
+  "content_ready_ms": 898.7,
+  "first_paint_ms": 974.7,
+  "run": 4
+ },
+ {
+  "screen": "heic",
+  "load_before": "15.28 19.84 20.41",
+  "mem_idle": {
+   "app:28020": {
+    "cur": 32.4,
+    "peak": 38.6
+   },
+   "GPU:28024": {
+    "cur": 12.2,
+    "peak": 18.1
+   },
+   "WebContent:28025": {
+    "cur": 44.9,
+    "peak": 351.8
+   },
+   "Networking:28026": {
+    "cur": 6.5,
+    "peak": 8.1
+   },
+   "total_cur": 96.0,
+   "total_peak": 416.6
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "13.69 19.27 20.20",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=136.8 screen=heic",
+   "TV_MEASURE setup_ms=357.5",
+   "TV_MEASURE window_built_ms=483.9",
+   "TV_MEASURE page_load_started_ms=619.6",
+   "TV_MEASURE page_load_finished_ms=626.5",
+   "TV_MEASURE dom_ready_ms=625.8 nav_start_ms=617.8 script_start_rel_ms=8.0 rust_recv_ms=627.2",
+   "TV_MEASURE image_first_decode_ms=290.0 rust_recv_ms=918.1",
+   "TV_MEASURE content_ready_ms=917.8 rust_recv_ms=918.5",
+   "TV_MEASURE first_paint_ms=1018.8 screen=heic rust_recv_ms=1019.6"
+  ],
+  "rust_main_ms": 136.8,
+  "setup_ms": 357.5,
+  "window_built_ms": 483.9,
+  "page_load_started_ms": 619.6,
+  "dom_ready_ms": 625.8,
+  "content_ready_ms": 917.8,
+  "first_paint_ms": 1018.8,
+  "run": 4
+ },
+ {
+  "screen": "pdf",
+  "load_before": "13.15 19.07 20.12",
+  "mem_idle": {
+   "app:28152": {
+    "cur": 49.9,
+    "peak": 57.7
+   },
+   "GPU:28156": {
+    "cur": 10.8,
+    "peak": 24.2
+   },
+   "WebContent:28157": {
+    "cur": 57.4,
+    "peak": 103.3
+   },
+   "Networking:28158": {
+    "cur": 5.7,
+    "peak": 7.3
+   },
+   "total_cur": 123.8,
+   "total_peak": 192.5
+  },
+  "idle_wall_s": 10.05,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "11.65 18.44 19.88",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=119.6 screen=pdf",
+   "TV_MEASURE setup_ms=305.5",
+   "TV_MEASURE window_built_ms=453.5",
+   "TV_MEASURE page_load_started_ms=624.4",
+   "TV_MEASURE page_load_finished_ms=630.8",
+   "TV_MEASURE dom_ready_ms=630.0 nav_start_ms=622.0 script_start_rel_ms=8.0 rust_recv_ms=631.5",
+   "TV_MEASURE pdf_render page=0 rust_ms=14.8 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=61.0 pdfium_load_doc_ms=7.3 pdf_first_page_total_ms=26.0 canvas=1040x1472 pages=11 rust_recv_ms=729.4",
+   "TV_MEASURE content_ready_ms=731.0 rust_recv_ms=732.8",
+   "TV_MEASURE first_paint_ms=732.0 screen=pdf rust_recv_ms=733.5",
+   "TV_MEASURE pdf_render page=10 rust_ms=7.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=14.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=13.9 max=1040x1472"
+  ],
+  "rust_main_ms": 119.6,
+  "setup_ms": 305.5,
+  "window_built_ms": 453.5,
+  "page_load_started_ms": 624.4,
+  "dom_ready_ms": 630.0,
+  "content_ready_ms": 731.0,
+  "first_paint_ms": 732.0,
+  "run": 4
+ }
+]

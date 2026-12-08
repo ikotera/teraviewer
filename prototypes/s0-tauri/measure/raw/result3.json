@@ -1,0 +1,772 @@
+[
+ {
+  "screen": "jpeg-worker",
+  "load_before": "5.80 12.99 20.49",
+  "mem_idle": {
+   "app:22423": {
+    "cur": 36.6,
+    "peak": 44.1
+   },
+   "GPU:22431": {
+    "cur": 12.4,
+    "peak": 113.5
+   },
+   "WebContent:22432": {
+    "cur": 94.3,
+    "peak": 207.9
+   },
+   "Networking:22433": {
+    "cur": 5.9,
+    "peak": 18.0
+   },
+   "total_cur": 149.2,
+   "total_peak": 383.5
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:22423": {
+    "cur": 38.3,
+    "peak": 44.1
+   },
+   "GPU:22431": {
+    "cur": 28.1,
+    "peak": 113.5
+   },
+   "WebContent:22432": {
+    "cur": 147.9,
+    "peak": 215.1
+   },
+   "Networking:22433": {
+    "cur": 12.1,
+    "peak": 18.0
+   },
+   "total_cur": 226.4,
+   "total_peak": 390.7
+  },
+  "load_after": "5.35 12.05 19.80",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=112.3 screen=jpeg-worker",
+   "TV_MEASURE setup_ms=257.7",
+   "TV_MEASURE window_built_ms=394.9",
+   "TV_MEASURE page_load_started_ms=508.5",
+   "TV_MEASURE page_load_finished_ms=514.1",
+   "TV_MEASURE dom_ready_ms=580.3 nav_start_ms=504.3 script_start_rel_ms=76.0 rust_recv_ms=582.1",
+   "TV_MEASURE image_bitmap_first_ms=156.0 canvas=2400x1536 rust_recv_ms=774.9",
+   "TV_MEASURE content_ready_ms=738.3 rust_recv_ms=775.2",
+   "TV_MEASURE first_paint_ms=739.3 screen=jpeg-worker rust_recv_ms=775.6",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17748.4",
+   "TV_MEASURE autoflip_done screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.37,\"med\":0,\"p95\":1,\"max\":2} paint={\"n\":60,\"mean\":1.18,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":14.93,\"med\":15,\"p95\":17,\"max\":24} interval={\"n\":60,\"mean\":14.93,\"med\":15,\"p95\":17,\"max\":24} paint_over16=0 interval_over25=0 rust_recv_ms=36760.2"
+  ],
+  "rust_main_ms": 112.3,
+  "setup_ms": 257.7,
+  "window_built_ms": 394.9,
+  "page_load_started_ms": 508.5,
+  "dom_ready_ms": 580.3,
+  "content_ready_ms": 738.3,
+  "first_paint_ms": 739.3,
+  "autoflip": "screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.37,\"med\":0,\"p95\":1,\"max\":2} paint={\"n\":60,\"mean\":1.18,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":14.93,\"med\":15,\"p95\":17,\"max\":24} interval={\"n\":60,\"mean\":14.93,\"med\":15,\"p95\":17,\"max\":24} paint_over16=0 interval_over25=0 rust_recv_ms=36760.2",
+  "run": 0
+ },
+ {
+  "screen": "heic-worker",
+  "load_before": "5.32 11.93 19.71",
+  "mem_idle": {
+   "app:22523": {
+    "cur": 32.6,
+    "peak": 37.4
+   },
+   "GPU:22526": {
+    "cur": 12.4,
+    "peak": 113.4
+   },
+   "WebContent:22527": {
+    "cur": 96.1,
+    "peak": 205.5
+   },
+   "Networking:22528": {
+    "cur": 5.9,
+    "peak": 14.5
+   },
+   "total_cur": 147.0,
+   "total_peak": 370.8
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:22523": {
+    "cur": 28.8,
+    "peak": 37.4
+   },
+   "GPU:22526": {
+    "cur": 27.1,
+    "peak": 113.5
+   },
+   "WebContent:22527": {
+    "cur": 146.9,
+    "peak": 214.2
+   },
+   "Networking:22528": {
+    "cur": 9.3,
+    "peak": 14.5
+   },
+   "total_cur": 212.1,
+   "total_peak": 379.6
+  },
+  "load_after": "4.87 11.10 19.09",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=133.3 screen=heic-worker",
+   "TV_MEASURE setup_ms=297.7",
+   "TV_MEASURE window_built_ms=464.4",
+   "TV_MEASURE page_load_started_ms=561.1",
+   "TV_MEASURE page_load_finished_ms=566.6",
+   "TV_MEASURE dom_ready_ms=624.0 nav_start_ms=559.0 script_start_rel_ms=65.0 rust_recv_ms=626.1",
+   "TV_MEASURE image_bitmap_first_ms=195.0 canvas=2400x1536 rust_recv_ms=826.5",
+   "TV_MEASURE content_ready_ms=821.0 rust_recv_ms=826.7",
+   "TV_MEASURE first_paint_ms=822.0 screen=heic-worker rust_recv_ms=827.0",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17826.4",
+   "TV_MEASURE autoflip_done screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.23,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.85,\"med\":1,\"p95\":1,\"max\":1} next={\"n\":60,\"mean\":14.92,\"med\":15,\"p95\":17,\"max\":19} interval={\"n\":60,\"mean\":14.85,\"med\":15,\"p95\":16,\"max\":19} paint_over16=0 interval_over25=0 rust_recv_ms=36833.9"
+  ],
+  "rust_main_ms": 133.3,
+  "setup_ms": 297.7,
+  "window_built_ms": 464.4,
+  "page_load_started_ms": 561.1,
+  "dom_ready_ms": 624.0,
+  "content_ready_ms": 821.0,
+  "first_paint_ms": 822.0,
+  "autoflip": "screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.23,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.85,\"med\":1,\"p95\":1,\"max\":1} next={\"n\":60,\"mean\":14.92,\"med\":15,\"p95\":17,\"max\":19} interval={\"n\":60,\"mean\":14.85,\"med\":15,\"p95\":16,\"max\":19} paint_over16=0 interval_over25=0 rust_recv_ms=36833.9",
+  "run": 0
+ },
+ {
+  "screen": "jpeg-worker",
+  "load_before": "4.96 11.01 19.02",
+  "mem_idle": {
+   "app:22604": {
+    "cur": 36.6,
+    "peak": 44.2
+   },
+   "GPU:22607": {
+    "cur": 12.4,
+    "peak": 113.7
+   },
+   "WebContent:22608": {
+    "cur": 94.5,
+    "peak": 212.6
+   },
+   "Networking:22609": {
+    "cur": 6.1,
+    "peak": 20.3
+   },
+   "total_cur": 149.6,
+   "total_peak": 390.8
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:22604": {
+    "cur": 38.0,
+    "peak": 44.2
+   },
+   "GPU:22607": {
+    "cur": 26.6,
+    "peak": 113.7
+   },
+   "WebContent:22608": {
+    "cur": 140.1,
+    "peak": 212.6
+   },
+   "Networking:22609": {
+    "cur": 5.9,
+    "peak": 20.3
+   },
+   "total_cur": 210.6,
+   "total_peak": 390.8
+  },
+  "load_after": "4.30 10.16 18.38",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=144.1 screen=jpeg-worker",
+   "TV_MEASURE setup_ms=325.3",
+   "TV_MEASURE window_built_ms=443.2",
+   "TV_MEASURE page_load_started_ms=554.6",
+   "TV_MEASURE page_load_finished_ms=560.0",
+   "TV_MEASURE dom_ready_ms=615.5 nav_start_ms=552.5 script_start_rel_ms=63.0 rust_recv_ms=617.4",
+   "TV_MEASURE image_bitmap_first_ms=119.0 canvas=2400x1536 rust_recv_ms=786.3",
+   "TV_MEASURE content_ready_ms=737.5 rust_recv_ms=786.6",
+   "TV_MEASURE first_paint_ms=737.5 screen=jpeg-worker rust_recv_ms=786.9",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17744.0",
+   "TV_MEASURE autoflip_done screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.33,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.18,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":14.8,\"med\":14,\"p95\":17,\"max\":25} interval={\"n\":60,\"mean\":14.85,\"med\":15,\"p95\":17,\"max\":25} paint_over16=0 interval_over25=0 rust_recv_ms=36756.5"
+  ],
+  "rust_main_ms": 144.1,
+  "setup_ms": 325.3,
+  "window_built_ms": 443.2,
+  "page_load_started_ms": 554.6,
+  "dom_ready_ms": 615.5,
+  "content_ready_ms": 737.5,
+  "first_paint_ms": 737.5,
+  "autoflip": "screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.33,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.18,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":14.8,\"med\":14,\"p95\":17,\"max\":25} interval={\"n\":60,\"mean\":14.85,\"med\":15,\"p95\":17,\"max\":25} paint_over16=0 interval_over25=0 rust_recv_ms=36756.5",
+  "run": 1
+ },
+ {
+  "screen": "heic-worker",
+  "load_before": "4.28 10.06 18.30",
+  "mem_idle": {
+   "app:22727": {
+    "cur": 32.8,
+    "peak": 38.1
+   },
+   "GPU:22730": {
+    "cur": 12.3,
+    "peak": 113.2
+   },
+   "WebContent:22731": {
+    "cur": 95.3,
+    "peak": 206.7
+   },
+   "Networking:22732": {
+    "cur": 6.0,
+    "peak": 15.0
+   },
+   "total_cur": 146.4,
+   "total_peak": 373.0
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:22727": {
+    "cur": 30.7,
+    "peak": 38.1
+   },
+   "GPU:22730": {
+    "cur": 25.5,
+    "peak": 113.2
+   },
+   "WebContent:22731": {
+    "cur": 140.7,
+    "peak": 206.7
+   },
+   "Networking:22732": {
+    "cur": 5.8,
+    "peak": 15.0
+   },
+   "total_cur": 202.7,
+   "total_peak": 373.0
+  },
+  "load_after": "3.95 9.25 17.62",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=132.7 screen=heic-worker",
+   "TV_MEASURE setup_ms=281.4",
+   "TV_MEASURE window_built_ms=402.1",
+   "TV_MEASURE page_load_started_ms=500.7",
+   "TV_MEASURE page_load_finished_ms=506.0",
+   "TV_MEASURE dom_ready_ms=505.2 nav_start_ms=499.2 script_start_rel_ms=6.0 rust_recv_ms=506.8",
+   "TV_MEASURE image_bitmap_first_ms=220.0 canvas=2400x1536 rust_recv_ms=741.4",
+   "TV_MEASURE content_ready_ms=728.2 rust_recv_ms=741.6",
+   "TV_MEASURE first_paint_ms=728.2 screen=heic-worker rust_recv_ms=741.9",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17735.5",
+   "TV_MEASURE autoflip_done screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.27,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.93,\"med\":1,\"p95\":1,\"max\":2} next={\"n\":60,\"mean\":15.17,\"med\":15,\"p95\":16,\"max\":28} interval={\"n\":60,\"mean\":15.18,\"med\":15,\"p95\":16,\"max\":28} paint_over16=0 interval_over25=1 rust_recv_ms=36751.2"
+  ],
+  "rust_main_ms": 132.7,
+  "setup_ms": 281.4,
+  "window_built_ms": 402.1,
+  "page_load_started_ms": 500.7,
+  "dom_ready_ms": 505.2,
+  "content_ready_ms": 728.2,
+  "first_paint_ms": 728.2,
+  "autoflip": "screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.27,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.93,\"med\":1,\"p95\":1,\"max\":2} next={\"n\":60,\"mean\":15.17,\"med\":15,\"p95\":16,\"max\":28} interval={\"n\":60,\"mean\":15.18,\"med\":15,\"p95\":16,\"max\":28} paint_over16=0 interval_over25=1 rust_recv_ms=36751.2",
+  "run": 1
+ },
+ {
+  "screen": "jpeg-worker",
+  "load_before": "3.95 9.16 17.54",
+  "mem_idle": {
+   "app:22814": {
+    "cur": 36.4,
+    "peak": 43.5
+   },
+   "GPU:22817": {
+    "cur": 12.5,
+    "peak": 113.9
+   },
+   "WebContent:22818": {
+    "cur": 94.6,
+    "peak": 208.1
+   },
+   "Networking:22819": {
+    "cur": 5.9,
+    "peak": 20.3
+   },
+   "total_cur": 149.4,
+   "total_peak": 385.8
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.02,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "mem_after_flip": {
+   "app:22814": {
+    "cur": 36.4,
+    "peak": 43.5
+   },
+   "GPU:22817": {
+    "cur": 26.7,
+    "peak": 113.9
+   },
+   "WebContent:22818": {
+    "cur": 140.3,
+    "peak": 208.1
+   },
+   "Networking:22819": {
+    "cur": 5.7,
+    "peak": 20.3
+   },
+   "total_cur": 209.1,
+   "total_peak": 385.8
+  },
+  "load_after": "3.41 8.45 16.94",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=126.7 screen=jpeg-worker",
+   "TV_MEASURE setup_ms=286.6",
+   "TV_MEASURE window_built_ms=405.3",
+   "TV_MEASURE page_load_started_ms=512.1",
+   "TV_MEASURE page_load_finished_ms=517.7",
+   "TV_MEASURE dom_ready_ms=574.3 nav_start_ms=510.3 script_start_rel_ms=64.0 rust_recv_ms=576.0",
+   "TV_MEASURE image_bitmap_first_ms=116.0 canvas=2400x1536 rust_recv_ms=743.1",
+   "TV_MEASURE content_ready_ms=693.3 rust_recv_ms=743.3",
+   "TV_MEASURE first_paint_ms=693.3 screen=jpeg-worker rust_recv_ms=743.7",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17699.3",
+   "TV_MEASURE autoflip_done screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.32,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.28,\"med\":1,\"p95\":2,\"max\":3} next={\"n\":60,\"mean\":15.13,\"med\":15,\"p95\":18,\"max\":35} interval={\"n\":60,\"mean\":15.15,\"med\":15,\"p95\":18,\"max\":35} paint_over16=0 interval_over25=1 rust_recv_ms=36723.1"
+  ],
+  "rust_main_ms": 126.7,
+  "setup_ms": 286.6,
+  "window_built_ms": 405.3,
+  "page_load_started_ms": 512.1,
+  "dom_ready_ms": 574.3,
+  "content_ready_ms": 693.3,
+  "first_paint_ms": 693.3,
+  "autoflip": "screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.32,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.28,\"med\":1,\"p95\":2,\"max\":3} next={\"n\":60,\"mean\":15.13,\"med\":15,\"p95\":18,\"max\":35} interval={\"n\":60,\"mean\":15.15,\"med\":15,\"p95\":18,\"max\":35} paint_over16=0 interval_over25=1 rust_recv_ms=36723.1",
+  "run": 2
+ },
+ {
+  "screen": "heic-worker",
+  "load_before": "3.29 8.34 16.85",
+  "mem_idle": {
+   "app:22889": {
+    "cur": 33.0,
+    "peak": 37.9
+   },
+   "GPU:22892": {
+    "cur": 12.4,
+    "peak": 113.7
+   },
+   "WebContent:22893": {
+    "cur": 95.5,
+    "peak": 219.7
+   },
+   "Networking:22894": {
+    "cur": 6.0,
+    "peak": 13.8
+   },
+   "total_cur": 146.9,
+   "total_peak": 385.1
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "mem_after_flip": {
+   "app:22889": {
+    "cur": 30.8,
+    "peak": 37.9
+   },
+   "GPU:22892": {
+    "cur": 105.3,
+    "peak": 113.7
+   },
+   "WebContent:22893": {
+    "cur": 140.9,
+    "peak": 219.7
+   },
+   "Networking:22894": {
+    "cur": 5.8,
+    "peak": 13.8
+   },
+   "total_cur": 282.8,
+   "total_peak": 385.1
+  },
+  "load_after": "3.07 7.71 16.28",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=118.7 screen=heic-worker",
+   "TV_MEASURE setup_ms=296.5",
+   "TV_MEASURE window_built_ms=412.3",
+   "TV_MEASURE page_load_started_ms=552.0",
+   "TV_MEASURE page_load_finished_ms=557.7",
+   "TV_MEASURE dom_ready_ms=557.6 nav_start_ms=550.6 script_start_rel_ms=7.0 rust_recv_ms=558.3",
+   "TV_MEASURE image_bitmap_first_ms=165.0 canvas=2400x1536 rust_recv_ms=768.5",
+   "TV_MEASURE content_ready_ms=723.6 rust_recv_ms=768.7",
+   "TV_MEASURE first_paint_ms=724.6 screen=heic-worker rust_recv_ms=769.1",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17729.6",
+   "TV_MEASURE autoflip_done screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.23,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.88,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":14.95,\"med\":15,\"p95\":17,\"max\":30} interval={\"n\":60,\"mean\":14.9,\"med\":15,\"p95\":17,\"max\":30} paint_over16=0 interval_over25=1 rust_recv_ms=36749.8"
+  ],
+  "rust_main_ms": 118.7,
+  "setup_ms": 296.5,
+  "window_built_ms": 412.3,
+  "page_load_started_ms": 552.0,
+  "dom_ready_ms": 557.6,
+  "content_ready_ms": 723.6,
+  "first_paint_ms": 724.6,
+  "autoflip": "screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.23,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.88,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":14.95,\"med\":15,\"p95\":17,\"max\":30} interval={\"n\":60,\"mean\":14.9,\"med\":15,\"p95\":17,\"max\":30} paint_over16=0 interval_over25=1 rust_recv_ms=36749.8",
+  "run": 2
+ },
+ {
+  "screen": "jpeg-worker",
+  "load_before": "2.98 7.61 16.19",
+  "mem_idle": {
+   "app:23003": {
+    "cur": 36.5,
+    "peak": 43.4
+   },
+   "GPU:23006": {
+    "cur": 12.4,
+    "peak": 113.5
+   },
+   "WebContent:23007": {
+    "cur": 94.4,
+    "peak": 210.4
+   },
+   "Networking:23008": {
+    "cur": 5.9,
+    "peak": 19.5
+   },
+   "total_cur": 149.2,
+   "total_peak": 386.8
+  },
+  "idle_wall_s": 10.16,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:23003": {
+    "cur": 35.9,
+    "peak": 43.4
+   },
+   "GPU:23006": {
+    "cur": 26.5,
+    "peak": 113.5
+   },
+   "WebContent:23007": {
+    "cur": 140.1,
+    "peak": 210.4
+   },
+   "Networking:23008": {
+    "cur": 5.7,
+    "peak": 19.5
+   },
+   "total_cur": 208.2,
+   "total_peak": 386.8
+  },
+  "load_after": "4.64 7.44 15.73",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=123.0 screen=jpeg-worker",
+   "TV_MEASURE setup_ms=296.6",
+   "TV_MEASURE window_built_ms=414.4",
+   "TV_MEASURE page_load_started_ms=518.7",
+   "TV_MEASURE page_load_finished_ms=524.3",
+   "TV_MEASURE dom_ready_ms=524.4 nav_start_ms=517.4 script_start_rel_ms=7.0 rust_recv_ms=524.9",
+   "TV_MEASURE image_bitmap_first_ms=171.0 canvas=2400x1536 rust_recv_ms=755.7",
+   "TV_MEASURE content_ready_ms=696.4 rust_recv_ms=756.0",
+   "TV_MEASURE first_paint_ms=697.4 screen=jpeg-worker rust_recv_ms=756.3",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17702.8",
+   "TV_MEASURE autoflip_done screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.27,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.22,\"med\":1,\"p95\":2,\"max\":3} next={\"n\":60,\"mean\":14.9,\"med\":15,\"p95\":17,\"max\":24} interval={\"n\":60,\"mean\":14.92,\"med\":15,\"p95\":17,\"max\":24} paint_over16=0 interval_over25=0 rust_recv_ms=36715.7"
+  ],
+  "rust_main_ms": 123.0,
+  "setup_ms": 296.6,
+  "window_built_ms": 414.4,
+  "page_load_started_ms": 518.7,
+  "dom_ready_ms": 524.4,
+  "content_ready_ms": 696.4,
+  "first_paint_ms": 697.4,
+  "autoflip": "screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.27,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.22,\"med\":1,\"p95\":2,\"max\":3} next={\"n\":60,\"mean\":14.9,\"med\":15,\"p95\":17,\"max\":24} interval={\"n\":60,\"mean\":14.92,\"med\":15,\"p95\":17,\"max\":24} paint_over16=0 interval_over25=0 rust_recv_ms=36715.7",
+  "run": 3
+ },
+ {
+  "screen": "heic-worker",
+  "load_before": "4.64 7.44 15.73",
+  "mem_idle": {
+   "app:23208": {
+    "cur": 32.8,
+    "peak": 39.2
+   },
+   "GPU:23220": {
+    "cur": 12.4,
+    "peak": 111.3
+   },
+   "WebContent:23221": {
+    "cur": 95.7,
+    "peak": 205.5
+   },
+   "Networking:23222": {
+    "cur": 6.1,
+    "peak": 15.1
+   },
+   "total_cur": 147.0,
+   "total_peak": 371.1
+  },
+  "idle_wall_s": 10.06,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.01,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.03,
+  "mem_after_flip": {
+   "app:23208": {
+    "cur": 33.3,
+    "peak": 39.2
+   },
+   "GPU:23220": {
+    "cur": 27.2,
+    "peak": 113.5
+   },
+   "WebContent:23221": {
+    "cur": 144.9,
+    "peak": 216.5
+   },
+   "Networking:23222": {
+    "cur": 7.1,
+    "peak": 15.1
+   },
+   "total_cur": 212.5,
+   "total_peak": 384.3
+  },
+  "load_after": "8.74 8.16 15.62",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=145.9 screen=heic-worker",
+   "TV_MEASURE setup_ms=345.1",
+   "TV_MEASURE window_built_ms=469.4",
+   "TV_MEASURE page_load_started_ms=588.9",
+   "TV_MEASURE page_load_finished_ms=595.1",
+   "TV_MEASURE dom_ready_ms=595.0 nav_start_ms=587.0 script_start_rel_ms=8.0 rust_recv_ms=595.9",
+   "TV_MEASURE image_bitmap_first_ms=235.0 canvas=2400x1536 rust_recv_ms=832.5",
+   "TV_MEASURE content_ready_ms=832.0 rust_recv_ms=832.7",
+   "TV_MEASURE first_paint_ms=832.0 screen=heic-worker rust_recv_ms=833.5",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17837.9",
+   "TV_MEASURE autoflip_done screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.18,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.75,\"med\":1,\"p95\":1,\"max\":2} next={\"n\":60,\"mean\":14.83,\"med\":15,\"p95\":17,\"max\":25} interval={\"n\":60,\"mean\":14.83,\"med\":15,\"p95\":17,\"max\":25} paint_over16=0 interval_over25=0 rust_recv_ms=36849.3"
+  ],
+  "rust_main_ms": 145.9,
+  "setup_ms": 345.1,
+  "window_built_ms": 469.4,
+  "page_load_started_ms": 588.9,
+  "dom_ready_ms": 595.0,
+  "content_ready_ms": 832.0,
+  "first_paint_ms": 832.0,
+  "autoflip": "screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.18,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.75,\"med\":1,\"p95\":1,\"max\":2} next={\"n\":60,\"mean\":14.83,\"med\":15,\"p95\":17,\"max\":25} interval={\"n\":60,\"mean\":14.83,\"med\":15,\"p95\":17,\"max\":25} paint_over16=0 interval_over25=0 rust_recv_ms=36849.3",
+  "run": 3
+ },
+ {
+  "screen": "jpeg-worker",
+  "load_before": "9.56 8.34 15.64",
+  "mem_idle": {
+   "app:23795": {
+    "cur": 36.2,
+    "peak": 44.5
+   },
+   "GPU:23799": {
+    "cur": 12.4,
+    "peak": 113.5
+   },
+   "WebContent:23800": {
+    "cur": 94.6,
+    "peak": 210.4
+   },
+   "Networking:23801": {
+    "cur": 6.1,
+    "peak": 20.0
+   },
+   "total_cur": 149.3,
+   "total_peak": 388.4
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.01,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:23795": {
+    "cur": 38.1,
+    "peak": 44.5
+   },
+   "GPU:23799": {
+    "cur": 28.2,
+    "peak": 114.0
+   },
+   "WebContent:23800": {
+    "cur": 147.3,
+    "peak": 217.4
+   },
+   "Networking:23801": {
+    "cur": 7.1,
+    "peak": 20.0
+   },
+   "total_cur": 220.7,
+   "total_peak": 395.9
+  },
+  "load_after": "20.43 11.24 16.36",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=128.7 screen=jpeg-worker",
+   "TV_MEASURE setup_ms=302.7",
+   "TV_MEASURE window_built_ms=448.6",
+   "TV_MEASURE page_load_started_ms=557.1",
+   "TV_MEASURE page_load_finished_ms=566.9",
+   "TV_MEASURE dom_ready_ms=631.6 nav_start_ms=554.6 script_start_rel_ms=77.0 rust_recv_ms=632.7",
+   "TV_MEASURE image_bitmap_first_ms=177.0 canvas=2400x1536 rust_recv_ms=825.2",
+   "TV_MEASURE content_ready_ms=809.6 rust_recv_ms=825.5",
+   "TV_MEASURE first_paint_ms=810.6 screen=jpeg-worker rust_recv_ms=825.7",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17816.3",
+   "TV_MEASURE autoflip_done screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.18,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.13,\"med\":1,\"p95\":3,\"max\":5} next={\"n\":60,\"mean\":15.1,\"med\":15,\"p95\":18,\"max\":36} interval={\"n\":60,\"mean\":15.13,\"med\":15,\"p95\":18,\"max\":36} paint_over16=0 interval_over25=1 rust_recv_ms=36839.6"
+  ],
+  "rust_main_ms": 128.7,
+  "setup_ms": 302.7,
+  "window_built_ms": 448.6,
+  "page_load_started_ms": 557.1,
+  "dom_ready_ms": 631.6,
+  "content_ready_ms": 809.6,
+  "first_paint_ms": 810.6,
+  "autoflip": "screen=jpeg-worker n=60 miss=0 js={\"n\":60,\"mean\":0.18,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.13,\"med\":1,\"p95\":3,\"max\":5} next={\"n\":60,\"mean\":15.1,\"med\":15,\"p95\":18,\"max\":36} interval={\"n\":60,\"mean\":15.13,\"med\":15,\"p95\":18,\"max\":36} paint_over16=0 interval_over25=1 rust_recv_ms=36839.6",
+  "run": 4
+ },
+ {
+  "screen": "heic-worker",
+  "load_before": "23.36 12.00 16.60",
+  "mem_idle": {
+   "app:24188": {
+    "cur": 32.5,
+    "peak": 37.4
+   },
+   "GPU:24191": {
+    "cur": 13.9,
+    "peak": 113.4
+   },
+   "WebContent:24192": {
+    "cur": 96.8,
+    "peak": 223.7
+   },
+   "Networking:24193": {
+    "cur": 6.9,
+    "peak": 16.2
+   },
+   "total_cur": 150.1,
+   "total_peak": 390.7
+  },
+  "idle_wall_s": 10.25,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:24188": {
+    "cur": 29.5,
+    "peak": 37.4
+   },
+   "GPU:24191": {
+    "cur": 27.1,
+    "peak": 113.4
+   },
+   "WebContent:24192": {
+    "cur": 142.6,
+    "peak": 223.7
+   },
+   "Networking:24193": {
+    "cur": 6.7,
+    "peak": 16.2
+   },
+   "total_cur": 205.9,
+   "total_peak": 390.7
+  },
+  "load_after": "31.23 15.27 17.61",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=152.2 screen=heic-worker",
+   "TV_MEASURE setup_ms=335.7",
+   "TV_MEASURE window_built_ms=506.4",
+   "TV_MEASURE page_load_started_ms=697.4",
+   "TV_MEASURE page_load_finished_ms=706.2",
+   "TV_MEASURE dom_ready_ms=705.2 nav_start_ms=694.2 script_start_rel_ms=11.0 rust_recv_ms=707.1",
+   "TV_MEASURE image_bitmap_first_ms=242.0 canvas=2400x1536 rust_recv_ms=950.7",
+   "TV_MEASURE content_ready_ms=949.2 rust_recv_ms=950.9",
+   "TV_MEASURE first_paint_ms=950.2 screen=heic-worker rust_recv_ms=951.5",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17956.0",
+   "TV_MEASURE autoflip_done screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.23,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.97,\"med\":1,\"p95\":1,\"max\":7} next={\"n\":60,\"mean\":15.17,\"med\":15,\"p95\":17,\"max\":39} interval={\"n\":60,\"mean\":15.17,\"med\":15,\"p95\":17,\"max\":39} paint_over16=0 interval_over25=1 rust_recv_ms=36980.5"
+  ],
+  "rust_main_ms": 152.2,
+  "setup_ms": 335.7,
+  "window_built_ms": 506.4,
+  "page_load_started_ms": 697.4,
+  "dom_ready_ms": 705.2,
+  "content_ready_ms": 949.2,
+  "first_paint_ms": 950.2,
+  "autoflip": "screen=heic-worker n=60 miss=0 js={\"n\":60,\"mean\":0.23,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.97,\"med\":1,\"p95\":1,\"max\":7} next={\"n\":60,\"mean\":15.17,\"med\":15,\"p95\":17,\"max\":39} interval={\"n\":60,\"mean\":15.17,\"med\":15,\"p95\":17,\"max\":39} paint_over16=0 interval_over25=1 rust_recv_ms=36980.5",
+  "run": 4
+ }
+]

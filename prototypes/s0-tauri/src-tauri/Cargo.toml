@@ -1,0 +1,27 @@
+[package]
+name = "tv-s0-tauri"
+version = "0.0.1"
+description = "teraviewer S0: Tauri 2 の最小試作（計測用。本体のワークスペースには入れない）"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# 親（teraviewer のルート）の Cargo ワークスペースに入らないよう、独立したワークスペースにする
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+# PDF: PDFium（bblanchon/pdfium-binaries のビルド済み dylib を実行時に読み込む）
+pdfium-render = { version = "0.9", default-features = false, features = ["pdfium_latest", "thread_safe"] }
+# EPUB（zip）から章・CSS を読む
+zip = { version = "3", default-features = false, features = ["deflate"] }
+
+# ルートの Cargo.toml と同じ設定
+[profile.release]
+lto = "thin"
+codegen-units = 1

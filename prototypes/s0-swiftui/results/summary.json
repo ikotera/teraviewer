@@ -1,0 +1,335 @@
+{
+ "empty": {
+  "runs": 5,
+  "first_frame_ms_med": 411.1,
+  "first_frame_ms_range": [
+   304.8,
+   1082.8
+  ],
+  "first_draw_ms_med": 397.9,
+  "open_s_med": 0.09,
+  "fp_idle_total_mb_med": 22.49,
+  "fp_idle_total_mb_range": [
+   22.1,
+   23.1
+  ],
+  "fp_idle_by_process_mb_med": {
+   "S0SwiftUI": 20.13,
+   "SetStoreUpdateService": 2.14
+  },
+  "idle_cpu_10s_total_med": 0.0,
+  "idle_cpu_10s_total_range": [
+   0.0,
+   0.0
+  ],
+  "idle_cpu_10s_main_med": 0.0,
+  "vmmap_main_peak_mb_med": 20.7,
+  "load1_range": [
+   7.7,
+   31.6
+  ],
+  "load1_med": 11.46,
+  "helpers": [
+   "SetStoreUpdateService"
+  ],
+  "helpers_left_after_quit": 0
+ },
+ "epub": {
+  "runs": 5,
+  "first_frame_ms_med": 775.1,
+  "first_frame_ms_range": [
+   666.1,
+   2102.9
+  ],
+  "first_draw_ms_med": 773.1,
+  "open_s_med": 0.08,
+  "fp_idle_total_mb_med": 103.75,
+  "fp_idle_total_mb_range": [
+   103.5,
+   109.9
+  ],
+  "fp_idle_by_process_mb_med": {
+   "S0SwiftUI": 27.94,
+   "SetStoreUpdateService": 2.17,
+   "WebKit.GPU": 11.86,
+   "WebKit.Networking": 5.8,
+   "WebContent": 50.74,
+   "audio.SandboxHelper": 5.19
+  },
+  "fp_after_flip_total_mb_med": 158.77,
+  "fp_after_flip_total_mb_range": [
+   157.6,
+   171.6
+  ],
+  "fp_after_flip_by_process_mb_med": {
+   "S0SwiftUI": 42.36,
+   "SetStoreUpdateService": 2.13,
+   "WebKit.GPU": 12.91,
+   "WebKit.Networking": 5.59,
+   "WebContent": 89.74,
+   "audio.SandboxHelper": 5.13
+  },
+  "idle_cpu_10s_total_med": 0.02,
+  "idle_cpu_10s_total_range": [
+   0.0,
+   0.1
+  ],
+  "idle_cpu_10s_main_med": 0.0,
+  "vmmap_main_peak_mb_med": 57.0,
+  "flip_work_med_med": 0.0,
+  "flip_work_p95_med": 1.0,
+  "flip_work_max_med": 3.0,
+  "flip_frame_med_med": 8.91,
+  "flip_frame_p95_med": 18.07,
+  "flip_frame_max_med": 18.1,
+  "flip_hits_med": 30.0,
+  "flip_n_med": 30.0,
+  "flip_frame_max_all": 49.49,
+  "load1_range": [
+   6.1,
+   26.7
+  ],
+  "load1_med": 10.19,
+  "helpers": [
+   "SetStoreUpdateService",
+   "WebContent",
+   "WebKit.GPU",
+   "WebKit.Networking",
+   "audio.SandboxHelper"
+  ],
+  "helpers_left_after_quit": 0
+ },
+ "image": {
+  "runs": 5,
+  "first_frame_ms_med": 346.6,
+  "first_frame_ms_range": [
+   309.1,
+   1121.9
+  ],
+  "first_draw_ms_med": 330.2,
+  "open_s_med": 0.07,
+  "fp_idle_total_mb_med": 70.46,
+  "fp_idle_total_mb_range": [
+   68.9,
+   71.7
+  ],
+  "fp_idle_by_process_mb_med": {
+   "S0SwiftUI": 63.2,
+   "SetStoreUpdateService": 2.17,
+   "VTDecoderXPCService": 5.02
+  },
+  "fp_after_flip_total_mb_med": 70.25,
+  "fp_after_flip_total_mb_range": [
+   69.7,
+   71.9
+  ],
+  "fp_after_flip_by_process_mb_med": {
+   "S0SwiftUI": 62.92,
+   "SetStoreUpdateService": 2.64,
+   "VTDecoderXPCService": 5.69
+  },
+  "idle_cpu_10s_total_med": 0.02,
+  "idle_cpu_10s_total_range": [
+   0.0,
+   0.0
+  ],
+  "idle_cpu_10s_main_med": 0.01,
+  "vmmap_main_peak_mb_med": 154.2,
+  "flip_work_med_med": 0.19,
+  "flip_work_p95_med": 0.34,
+  "flip_work_max_med": 0.92,
+  "flip_frame_med_med": 7.8,
+  "flip_frame_p95_med": 16.05,
+  "flip_frame_max_med": 16.67,
+  "flip_hits_med": 30.0,
+  "flip_n_med": 30.0,
+  "flip_frame_max_all": 32.01,
+  "load1_range": [
+   5.6,
+   19.2
+  ],
+  "load1_med": 9.57,
+  "helpers": [
+   "SetStoreUpdateService",
+   "VTDecoderXPCService"
+  ],
+  "helpers_left_after_quit": 0
+ },
+ "pdf": {
+  "runs": 5,
+  "first_frame_ms_med": 358.0,
+  "first_frame_ms_range": [
+   287.2,
+   1363.3
+  ],
+  "first_draw_ms_med": 334.9,
+  "open_s_med": 0.11,
+  "fp_idle_total_mb_med": 93.08,
+  "fp_idle_total_mb_range": [
+   67.1,
+   154.4
+  ],
+  "fp_idle_by_process_mb_med": {
+   "S0SwiftUI": 90.95,
+   "SetStoreUpdateService": 2.19
+  },
+  "fp_after_flip_total_mb_med": 122.72,
+  "fp_after_flip_total_mb_range": [
+   79.8,
+   205.7
+  ],
+  "fp_after_flip_by_process_mb_med": {
+   "S0SwiftUI": 120.11,
+   "SetStoreUpdateService": 2.64
+  },
+  "idle_cpu_10s_total_med": 0.0,
+  "idle_cpu_10s_total_range": [
+   0.0,
+   0.3
+  ],
+  "idle_cpu_10s_main_med": 0.0,
+  "vmmap_main_peak_mb_med": 168.1,
+  "flip_work_med_med": 4.57,
+  "flip_work_p95_med": 22.83,
+  "flip_work_max_med": 49.09,
+  "flip_frame_med_med": 18.89,
+  "flip_frame_p95_med": 42.23,
+  "flip_frame_max_med": 56.52,
+  "flip_hits_med": 0.0,
+  "flip_n_med": 30.0,
+  "flip_frame_max_all": 142.95,
+  "load1_range": [
+   5.2,
+   23.9
+  ],
+  "load1_med": 11.91,
+  "helpers": [
+   "SetStoreUpdateService"
+  ],
+  "helpers_left_after_quit": 0
+ },
+ "image_full": {
+  "runs": 5,
+  "first_frame_ms_med": 499.0,
+  "first_frame_ms_range": [
+   323.5,
+   1517.5
+  ],
+  "first_draw_ms_med": 460.2,
+  "open_s_med": 0.1,
+  "fp_idle_total_mb_med": 57.64,
+  "fp_idle_total_mb_range": [
+   56.4,
+   59.1
+  ],
+  "fp_idle_by_process_mb_med": {
+   "S0SwiftUI": 49.22,
+   "SetStoreUpdateService": 2.2,
+   "VTDecoderXPCService": 5.02
+  },
+  "fp_after_flip_total_mb_med": 104.14,
+  "fp_after_flip_total_mb_range": [
+   90.2,
+   105.1
+  ],
+  "fp_after_flip_by_process_mb_med": {
+   "S0SwiftUI": 96.72,
+   "SetStoreUpdateService": 2.61,
+   "VTDecoderXPCService": 5.66
+  },
+  "idle_cpu_10s_total_med": 0.01,
+  "idle_cpu_10s_total_range": [
+   0.0,
+   0.0
+  ],
+  "idle_cpu_10s_main_med": 0.01,
+  "vmmap_main_peak_mb_med": 186.3,
+  "flip_work_med_med": 85.42,
+  "flip_work_p95_med": 111.51,
+  "flip_work_max_med": 113.62,
+  "flip_frame_med_med": 91.18,
+  "flip_frame_p95_med": 125.35,
+  "flip_frame_max_med": 125.69,
+  "flip_hits_med": 30.0,
+  "flip_n_med": 30.0,
+  "flip_frame_max_all": 145.62,
+  "load1_range": [
+   6.6,
+   32.9
+  ],
+  "load1_med": 10.79,
+  "helpers": [
+   "SetStoreUpdateService",
+   "VTDecoderXPCService"
+  ],
+  "helpers_left_after_quit": 0
+ },
+ "preview_app": {
+  "pdf": {
+   "runs": 5,
+   "total_mb_med": 162.57,
+   "total_mb_range": [
+    148.0,
+    177.6
+   ],
+   "preview_mb_med": 123.61,
+   "processes": [
+    "Preview",
+    "QuickLookUIService",
+    "SetStoreUpdateService",
+    "com.apple.CMExtensionBroker",
+    "com.apple.appkit.xpc.openAndSavePanelService",
+    "mscamerad-xpc"
+   ],
+   "load1_range": [
+    7.7,
+    34.0
+   ]
+  },
+  "jpg": {
+   "runs": 5,
+   "total_mb_med": 130.25,
+   "total_mb_range": [
+    120.8,
+    144.9
+   ],
+   "preview_mb_med": 88.0,
+   "processes": [
+    "MTLCompilerService",
+    "Preview",
+    "QuickLookUIService",
+    "SetStoreUpdateService",
+    "com.apple.CMExtensionBroker",
+    "com.apple.appkit.xpc.openAndSavePanelService",
+    "mscamerad-xpc"
+   ],
+   "load1_range": [
+    10.0,
+    38.2
+   ]
+  },
+  "heic": {
+   "runs": 5,
+   "total_mb_med": 142.14,
+   "total_mb_range": [
+    135.6,
+    155.3
+   ],
+   "preview_mb_med": 93.47,
+   "processes": [
+    "Preview",
+    "QuickLookUIService",
+    "SetStoreUpdateService",
+    "SpeechSynthesisServerXPC",
+    "VTDecoderXPCService",
+    "com.apple.CMExtensionBroker",
+    "com.apple.appkit.xpc.openAndSavePanelService",
+    "mscamerad-xpc"
+   ],
+   "load1_range": [
+    9.8,
+    36.1
+   ]
+  }
+ }
+}

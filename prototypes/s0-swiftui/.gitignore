@@ -1,0 +1,10 @@
+# S0 SwiftUI 試作: ビルドの成果物と大きな生成物は git に入れない
+/build/
+/rust/target/
+/rust-uniffi/target/
+/rust-uniffi/generated/
+/assets/generated/
+/results/raw/logs/
+__pycache__/
+*.app
+.DS_Store

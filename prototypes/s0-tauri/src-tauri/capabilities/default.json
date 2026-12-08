@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "S0 の試作の窓に与える権限（アプリ自身のコマンドのみ。プラグインは使わない）",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

@@ -1,0 +1,13 @@
+{
+  "name": "teraviewer-s0-tauri",
+  "private": true,
+  "version": "0.0.1",
+  "description": "teraviewer S0: Tauri 2 の最小試作（tauri-cli と pdf.js（比較用）だけを npm で入れる。フロントエンドはバンドラ無し）",
+  "scripts": {
+    "tauri": "tauri"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.0",
+    "pdfjs-dist": "6.5.438"
+  }
+}

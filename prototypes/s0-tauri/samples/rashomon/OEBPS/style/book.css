@@ -1,0 +1,8 @@
+@charset "UTF-8";
+html { writing-mode: vertical-rl; -epub-writing-mode: vertical-rl; }
+body { font-family: "Hiragino Mincho ProN", serif; line-height: 1.75; }
+h1 { font-size: 1.6em; margin: 0 0 0 1em; }
+p { margin: 0; text-indent: 0; }
+p.author { margin-left: 2em; text-align: end; }
+p.colophon { margin-right: 2em; font-size: 0.8em; color: #666; }
+rt { font-size: 0.5em; }

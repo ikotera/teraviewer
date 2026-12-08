@@ -1,0 +1,32 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "teraviewer-s0-tauri",
+  "version": "0.0.1",
+  "identifier": "dev.ikotera.teraviewer.s0tauri",
+  "build": {
+    "frontendDist": "../src"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [],
+    "security": {
+      "csp": {
+        "default-src": "'self'",
+        "script-src": "'self'",
+        "style-src": "'self' 'unsafe-inline' tvbook:",
+        "img-src": "'self' tvfile: tvbook: blob: data:",
+        "font-src": "'self' tvbook:",
+        "frame-src": "blob:",
+        "connect-src": "ipc: http://ipc.localhost tvbook: tvfile: tvpdf:"
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["app"],
+    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "macOS": {
+      "frameworks": ["../vendor/pdfium/lib/libpdfium.dylib"]
+    }
+  }
+}

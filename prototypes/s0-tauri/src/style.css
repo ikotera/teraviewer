@@ -1,0 +1,20 @@
+:root { color-scheme: light dark; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: Canvas; color: CanvasText;
+  font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+#stage { position: absolute; inset: 0; }
+/* 版の表示（常に出す） */
+#ver { position: fixed; right: 8px; bottom: 4px; font-size: 11px; opacity: 0.55; pointer-events: none; }
+
+/* EPUB: 本文の枠。iframe の大きさが1ページの大きさ */
+.book { position: absolute; inset: 32px 48px 36px 48px; }
+.book iframe { border: 0; width: 100%; height: 100%; display: block; background: transparent; }
+.pageno { position: fixed; left: 50%; bottom: 8px; transform: translateX(-50%); font-size: 12px; opacity: 0.6; }
+
+/* 画像: 先読みした img を重ね、今のページだけ見せる */
+.img-stage { position: absolute; inset: 0; background: #111; }
+.img-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; visibility: hidden; }
+.img-stage img.cur { visibility: visible; }
+
+/* PDF */
+.pdf-stage { position: absolute; inset: 0; background: #888; display: flex; align-items: center; justify-content: center; }
+.pdf-stage canvas { display: block; box-shadow: 0 2px 12px rgba(0,0,0,0.35); background: #fff; }
