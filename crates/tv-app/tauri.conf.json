@@ -12,15 +12,21 @@
       "csp": {
         "default-src": "'self'",
         "script-src": "'self'",
-        "style-src": "'self' 'unsafe-inline'",
-        "img-src": "'self' tvcover: http://tvcover.localhost tvpage: http://tvpage.localhost data:",
-        "font-src": "'self'",
-        "connect-src": "ipc: http://ipc.localhost tvpage: http://tvpage.localhost"
+        "style-src": "'self' 'unsafe-inline' tvbook: http://tvbook.localhost",
+        "img-src": "'self' tvcover: http://tvcover.localhost tvpage: http://tvpage.localhost tvbook: http://tvbook.localhost data: blob:",
+        "font-src": "'self' tvbook: http://tvbook.localhost data:",
+        "media-src": "'self' tvbook: http://tvbook.localhost data:",
+        "frame-src": "'self' blob:",
+        "connect-src": "ipc: http://ipc.localhost tvpage: http://tvpage.localhost tvbook: http://tvbook.localhost",
+        "object-src": "'none'",
+        "form-action": "'none'"
       }
     }
   },
   "bundle": {
     "active": false,
-    "icon": ["icons/icon.png"]
+    "icon": [
+      "icons/icon.png"
+    ]
   }
 }

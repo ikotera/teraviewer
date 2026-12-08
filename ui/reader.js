@@ -4,7 +4,7 @@
 // - ページの画像は tvpage://localhost/<窓の番号>/<ページ>?w=&h=… で、枠（装置の画素）に縮小済みのものを受け取り、
 //   ImageBitmap にして持つ（先読み）。めくりは canvas に drawImage するだけ（1 フレームに収める）。
 // - キーの連打: 今のページ（番号の表示）はすぐ進め、画像は最後の要求を優先する（Rust が範囲の外の古い要求を 409 で断る）。
-// - EPUB・PDF は S7・S8 まで仮の画面（題名と情報）。
+// - EPUB は ui/epub.js（S7）。PDF は S8 まで仮の画面（題名と情報）。
 'use strict';
 
 const B = TV.extra || {};
@@ -12,7 +12,9 @@ const $ = (id) => document.getElementById(id);
 applyStrings(document);
 document.title = B.title || 'teraviewer';
 
-if (!B.sid) {
+if (B.epub) {
+  startEpub(); // ui/epub.js（S7）
+} else if (!B.sid) {
   showPlaceholder();
 } else {
   startViewer();

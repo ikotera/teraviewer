@@ -9,7 +9,7 @@
   1. `open -n -g -F` で起動し（WebKit の子プロセスをアプリの子として数えるため。scripts/measure_app.py と同じ）、
      ライブラリの窓が TERAVIEWER_OPEN の本を開く。最初に出すページは TERAVIEWER_PAGE=0
   2. 「本を開く」（reader_open_start）から「最初のページを描いた」（reader_first_page）までの時間
-  3. 3 秒後のメモリ（phys_footprint。本体＋WebKit の子プロセス）と、10 秒間の無操作の CPU
+  3. 3 秒後（--idle-wait）のメモリ（phys_footprint。本体＋WebKit の子プロセス）と、10 秒間の無操作の CPU
   4. アプリ内のタイマーで --flips 回めくる（TERAVIEWER_AUTOFLIP）。その間 0.25 秒ごとにメモリを取り、最大値を出す
   5. 画面が報告する autoflip_done（取りこぼし・めくりの時間）を読む
 画面がロック中は rAF が来ないので、めくりの時間は「めくりの処理から DOM の差し替え（canvas への描画）まで」
@@ -89,7 +89,7 @@ def run_once(a, logdir: Path, tag: str) -> dict:
         if not wait_for("reader_first_page", 60):
             rec["error"] = "first page timeout"
             return rec
-        time.sleep(3)
+        time.sleep(a.idle_wait)
         rec["mem_idle"] = mem_snapshot(pid)
         kids.update(webkit_children(pid))
         procs = [pid] + list(kids)
@@ -161,6 +161,8 @@ def main():
     ap.add_argument("--width", type=int, default=1100)
     ap.add_argument("--height", type=int, default=800)
     ap.add_argument("--env", action="append", default=[], help="TERAVIEWER_ を除いた名前=値（例 PAGE_WORKERS=1）")
+    ap.add_argument("--idle-wait", type=float, default=3.0,
+                    help="最初のページから無操作の CPU を測り始めるまでの秒（S7: 開いた直後の一度きりの処理を除いて測るとき 15）")
     ap.add_argument("--label", default="")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
