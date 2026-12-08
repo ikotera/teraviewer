@@ -7,6 +7,15 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+zip = { version = "9.9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+unrar = "0.5.8"
+image = { version = "0.25.10", default-features = false, features = ["png", "gif", "bmp", "tiff", "webp"] }
+jpeg-decoder = { version = "0.3.2", default-features = false }
+unicode-normalization = "0.1.26"
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+# テストと計測の素材（JPEG）を作るためだけに使う（製品のバイナリには入らない）
+jpeg-encoder = "0.7"
