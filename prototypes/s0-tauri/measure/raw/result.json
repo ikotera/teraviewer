@@ -1,0 +1,2127 @@
+[
+ {
+  "screen": "empty",
+  "load_before": "5.60 9.28 14.32",
+  "mem_idle": {
+   "app:5342": {
+    "cur": 28.7,
+    "peak": 30.3
+   },
+   "GPU:5363": {
+    "cur": 11.8,
+    "peak": 16.8
+   },
+   "WebContent:5366": {
+    "cur": 27.9,
+    "peak": 28.8
+   },
+   "Networking:5367": {
+    "cur": 6.4,
+    "peak": 7.5
+   },
+   "total_cur": 74.8,
+   "total_peak": 83.4
+  },
+  "idle_wall_s": 10.16,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "load_after": "6.50 9.30 14.24",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=192.8 screen=empty",
+   "TV_MEASURE setup_ms=761.4",
+   "TV_MEASURE window_built_ms=1197.3",
+   "TV_MEASURE page_load_started_ms=1632.8",
+   "TV_MEASURE page_load_finished_ms=1660.3",
+   "TV_MEASURE dom_ready_ms=1663.0 nav_start_ms=1515.0 script_start_rel_ms=148.0 rust_recv_ms=1664.4",
+   "TV_MEASURE content_ready_ms=1663.0 rust_recv_ms=1664.9",
+   "TV_MEASURE first_paint_ms=1784.0 screen=empty rust_recv_ms=1785.4"
+  ],
+  "rust_main_ms": 192.8,
+  "setup_ms": 761.4,
+  "window_built_ms": 1197.3,
+  "page_load_started_ms": 1632.8,
+  "dom_ready_ms": 1663.0,
+  "content_ready_ms": 1663.0,
+  "first_paint_ms": 1784.0,
+  "run": 0
+ },
+ {
+  "screen": "epub",
+  "load_before": "6.50 9.30 14.24",
+  "mem_idle": {
+   "app:5467": {
+    "cur": 27.0,
+    "peak": 30.8
+   },
+   "GPU:5506": {
+    "cur": 15.7,
+    "peak": 24.6
+   },
+   "WebContent:5507": {
+    "cur": 86.3,
+    "peak": 102.2
+   },
+   "Networking:5508": {
+    "cur": 7.0,
+    "peak": 8.4
+   },
+   "total_cur": 136.0,
+   "total_peak": 166.0
+  },
+  "idle_wall_s": 10.09,
+  "cpu_idle_s": {
+   "app": 0.02,
+   "GPU": 0.01,
+   "WebContent": 0.03,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.06,
+  "mem_after_flip": {
+   "app:5467": {
+    "cur": 26.1,
+    "peak": 30.8
+   },
+   "GPU:5506": {
+    "cur": 17.3,
+    "peak": 26.7
+   },
+   "WebContent:5507": {
+    "cur": 126.1,
+    "peak": 171.8
+   },
+   "Networking:5508": {
+    "cur": 6.8,
+    "peak": 8.4
+   },
+   "total_cur": 176.3,
+   "total_peak": 237.7
+  },
+  "load_after": "6.84 9.04 13.91",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=287.0 screen=epub",
+   "TV_MEASURE setup_ms=1039.7",
+   "TV_MEASURE window_built_ms=1588.2",
+   "TV_MEASURE page_load_started_ms=2062.5",
+   "TV_MEASURE page_load_finished_ms=2092.1",
+   "TV_MEASURE dom_ready_ms=2220.5 nav_start_ms=1904.5 script_start_rel_ms=316.0 rust_recv_ms=2222.6",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=2.0 rust_recv_ms=2289.3",
+   "TV_MEASURE content_ready_ms=2288.5 rust_recv_ms=2289.8",
+   "TV_MEASURE first_paint_ms=2313.5 screen=epub rust_recv_ms=2315.1",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=19418.1",
+   "TV_MEASURE autoflip_done screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.27,\"med\":0,\"p95\":1,\"max\":7} paint={\"n\":60,\"mean\":2.72,\"med\":2,\"p95\":7,\"max\":47} next={\"n\":60,\"mean\":18.02,\"med\":15,\"p95\":31,\"max\":106} interval={\"n\":60,\"mean\":18.05,\"med\":15,\"p95\":31,\"max\":108} paint_over16=1 interval_over25=4 rust_recv_ms=38678.9"
+  ],
+  "rust_main_ms": 287.0,
+  "setup_ms": 1039.7,
+  "window_built_ms": 1588.2,
+  "page_load_started_ms": 2062.5,
+  "dom_ready_ms": 2220.5,
+  "content_ready_ms": 2288.5,
+  "first_paint_ms": 2313.5,
+  "autoflip": "screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.27,\"med\":0,\"p95\":1,\"max\":7} paint={\"n\":60,\"mean\":2.72,\"med\":2,\"p95\":7,\"max\":47} next={\"n\":60,\"mean\":18.02,\"med\":15,\"p95\":31,\"max\":106} interval={\"n\":60,\"mean\":18.05,\"med\":15,\"p95\":31,\"max\":108} paint_over16=1 interval_over25=4 rust_recv_ms=38678.9",
+  "run": 0
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "6.61 8.96 13.86",
+  "mem_idle": {
+   "app:5690": {
+    "cur": 36.1,
+    "peak": 42.6
+   },
+   "GPU:5694": {
+    "cur": 12.1,
+    "peak": 18.2
+   },
+   "WebContent:5695": {
+    "cur": 47.1,
+    "peak": 351.4
+   },
+   "Networking:5696": {
+    "cur": 6.5,
+    "peak": 7.8
+   },
+   "total_cur": 101.8,
+   "total_peak": 420.0
+  },
+  "idle_wall_s": 10.14,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.01,
+  "mem_after_flip": {
+   "app:5690": {
+    "cur": 37.8,
+    "peak": 42.6
+   },
+   "GPU:5694": {
+    "cur": 17.3,
+    "peak": 18.2
+   },
+   "WebContent:5695": {
+    "cur": 99.1,
+    "peak": 351.4
+   },
+   "Networking:5696": {
+    "cur": 6.4,
+    "peak": 7.8
+   },
+   "total_cur": 160.6,
+   "total_peak": 420.0
+  },
+  "load_after": "7.64 9.03 13.66",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=231.5 screen=jpeg",
+   "TV_MEASURE setup_ms=887.9",
+   "TV_MEASURE window_built_ms=1281.5",
+   "TV_MEASURE page_load_started_ms=1563.8",
+   "TV_MEASURE page_load_finished_ms=1583.4",
+   "TV_MEASURE dom_ready_ms=1583.5 nav_start_ms=1555.5 script_start_rel_ms=28.0 rust_recv_ms=1585.0",
+   "TV_MEASURE image_first_decode_ms=249.0 rust_recv_ms=1836.7",
+   "TV_MEASURE content_ready_ms=1836.5 rust_recv_ms=1838.1",
+   "TV_MEASURE first_paint_ms=1881.5 screen=jpeg rust_recv_ms=1882.9",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=18887.4",
+   "TV_MEASURE autoflip_done screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":0.98,\"med\":1,\"p95\":2,\"max\":3} paint={\"n\":60,\"mean\":52.23,\"med\":52,\"p95\":56,\"max\":61} next={\"n\":60,\"mean\":66.48,\"med\":65,\"p95\":81,\"max\":84} interval={\"n\":60,\"mean\":66.5,\"med\":65,\"p95\":81,\"max\":84} paint_over16=60 interval_over25=60 rust_recv_ms=41035.0"
+  ],
+  "rust_main_ms": 231.5,
+  "setup_ms": 887.9,
+  "window_built_ms": 1281.5,
+  "page_load_started_ms": 1563.8,
+  "dom_ready_ms": 1583.5,
+  "content_ready_ms": 1836.5,
+  "first_paint_ms": 1881.5,
+  "autoflip": "screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":0.98,\"med\":1,\"p95\":2,\"max\":3} paint={\"n\":60,\"mean\":52.23,\"med\":52,\"p95\":56,\"max\":61} next={\"n\":60,\"mean\":66.48,\"med\":65,\"p95\":81,\"max\":84} interval={\"n\":60,\"mean\":66.5,\"med\":65,\"p95\":81,\"max\":84} paint_over16=60 interval_over25=60 rust_recv_ms=41035.0",
+  "run": 0
+ },
+ {
+  "screen": "heic",
+  "load_before": "12.39 9.99 13.97",
+  "mem_idle": {
+   "app:5823": {
+    "cur": 32.2,
+    "peak": 38.3
+   },
+   "GPU:5849": {
+    "cur": 12.1,
+    "peak": 17.5
+   },
+   "WebContent:5868": {
+    "cur": 45.0,
+    "peak": 351.3
+   },
+   "Networking:5870": {
+    "cur": 6.5,
+    "peak": 7.8
+   },
+   "total_cur": 95.8,
+   "total_peak": 414.9
+  },
+  "idle_wall_s": 10.02,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.01,
+   "WebContent": 0.04,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.07,
+  "mem_after_flip": {
+   "app:5823": {
+    "cur": 25.9,
+    "peak": 38.3
+   },
+   "GPU:5849": {
+    "cur": 17.3,
+    "peak": 17.5
+   },
+   "WebContent:5868": {
+    "cur": 89.6,
+    "peak": 351.3
+   },
+   "Networking:5870": {
+    "cur": 6.4,
+    "peak": 7.8
+   },
+   "total_cur": 139.2,
+   "total_peak": 414.9
+  },
+  "load_after": "9.91 9.61 13.60",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=184.2 screen=heic",
+   "TV_MEASURE setup_ms=804.1",
+   "TV_MEASURE window_built_ms=1280.5",
+   "TV_MEASURE page_load_started_ms=1577.9",
+   "TV_MEASURE page_load_finished_ms=1604.9",
+   "TV_MEASURE dom_ready_ms=1604.5 nav_start_ms=1565.5 script_start_rel_ms=39.0 rust_recv_ms=1709.5",
+   "TV_MEASURE image_first_decode_ms=380.0 rust_recv_ms=1989.5",
+   "TV_MEASURE content_ready_ms=1988.5 rust_recv_ms=1989.9",
+   "TV_MEASURE first_paint_ms=2084.5 screen=heic rust_recv_ms=2086.9",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=19169.2",
+   "TV_MEASURE autoflip_done screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.95,\"med\":3,\"p95\":6,\"max\":19} paint={\"n\":60,\"mean\":121.48,\"med\":122,\"p95\":132,\"max\":191} next={\"n\":60,\"mean\":141.52,\"med\":147,\"p95\":150,\"max\":209} interval={\"n\":60,\"mean\":141.53,\"med\":147,\"p95\":150,\"max\":210} paint_over16=60 interval_over25=60 rust_recv_ms=45849.0"
+  ],
+  "rust_main_ms": 184.2,
+  "setup_ms": 804.1,
+  "window_built_ms": 1280.5,
+  "page_load_started_ms": 1577.9,
+  "dom_ready_ms": 1604.5,
+  "content_ready_ms": 1988.5,
+  "first_paint_ms": 2084.5,
+  "autoflip": "screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.95,\"med\":3,\"p95\":6,\"max\":19} paint={\"n\":60,\"mean\":121.48,\"med\":122,\"p95\":132,\"max\":191} next={\"n\":60,\"mean\":141.52,\"med\":147,\"p95\":150,\"max\":209} interval={\"n\":60,\"mean\":141.53,\"med\":147,\"p95\":150,\"max\":210} paint_over16=60 interval_over25=60 rust_recv_ms=45849.0",
+  "run": 0
+ },
+ {
+  "screen": "pdf",
+  "load_before": "9.84 9.60 13.57",
+  "mem_idle": {
+   "app:6031": {
+    "cur": 27.0,
+    "peak": 54.8
+   },
+   "GPU:6034": {
+    "cur": 12.8,
+    "peak": 27.5
+   },
+   "WebContent:6035": {
+    "cur": 58.6,
+    "peak": 92.3
+   },
+   "Networking:6036": {
+    "cur": 6.8,
+    "peak": 8.3
+   },
+   "total_cur": 105.2,
+   "total_peak": 182.9
+  },
+  "idle_wall_s": 10.08,
+  "cpu_idle_s": {
+   "app": 0.03,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.05,
+  "mem_after_flip": {
+   "app:6031": {
+    "cur": 45.7,
+    "peak": 54.8
+   },
+   "GPU:6034": {
+    "cur": 21.8,
+    "peak": 27.8
+   },
+   "WebContent:6035": {
+    "cur": 77.8,
+    "peak": 107.0
+   },
+   "Networking:6036": {
+    "cur": 6.6,
+    "peak": 8.3
+   },
+   "total_cur": 151.9,
+   "total_peak": 197.9
+  },
+  "load_after": "9.52 9.54 13.39",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=312.9 screen=pdf",
+   "TV_MEASURE setup_ms=997.7",
+   "TV_MEASURE window_built_ms=1432.4",
+   "TV_MEASURE page_load_started_ms=1741.2",
+   "TV_MEASURE page_load_finished_ms=1781.3",
+   "TV_MEASURE dom_ready_ms=1907.5 nav_start_ms=1731.5 script_start_rel_ms=177.0 rust_recv_ms=1909.4",
+   "TV_MEASURE pdf_render page=0 rust_ms=16.9 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=71.0 pdfium_load_doc_ms=11.8 pdf_first_page_total_ms=39.0 canvas=1040x1472 pages=11 rust_recv_ms=2027.3",
+   "TV_MEASURE content_ready_ms=2030.5 rust_recv_ms=2031.9",
+   "TV_MEASURE first_paint_ms=2034.5 screen=pdf rust_recv_ms=2035.3",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=14.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=19145.0",
+   "TV_MEASURE pdf_render page=3 rust_ms=34.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=28.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=21.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=30.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=28.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=28.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=31.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=18.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=12.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=28.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=30.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=29.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=14.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=19.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=15.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=24.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=23.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=34.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=10.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=13.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=20.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=19.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=31.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=27.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=21.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=29.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=27.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=30.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=28.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=19.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=15.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=16.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=36.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=32.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=11.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=21.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=30.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=29.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=22.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=23.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=26.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=29.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=28.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=24.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=22.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=15.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=18.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=29.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=30.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=29.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=13.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=26.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=26.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=27.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=27.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=27.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=18.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=29.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=31.8 max=1040x1472",
+   "TV_MEASURE autoflip_done screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":1.15,\"med\":1,\"p95\":3,\"max\":12} paint={\"n\":60,\"mean\":2.48,\"med\":2,\"p95\":5,\"max\":38} next={\"n\":60,\"mean\":15.63,\"med\":14,\"p95\":20,\"max\":64} interval={\"n\":60,\"mean\":15.75,\"med\":15,\"p95\":20,\"max\":70} paint_over16=1 interval_over25=2 rust_recv_ms=38295.7"
+  ],
+  "rust_main_ms": 312.9,
+  "setup_ms": 997.7,
+  "window_built_ms": 1432.4,
+  "page_load_started_ms": 1741.2,
+  "dom_ready_ms": 1907.5,
+  "content_ready_ms": 2030.5,
+  "first_paint_ms": 2034.5,
+  "autoflip": "screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":1.15,\"med\":1,\"p95\":3,\"max\":12} paint={\"n\":60,\"mean\":2.48,\"med\":2,\"p95\":5,\"max\":38} next={\"n\":60,\"mean\":15.63,\"med\":14,\"p95\":20,\"max\":64} interval={\"n\":60,\"mean\":15.75,\"med\":15,\"p95\":20,\"max\":70} paint_over16=1 interval_over25=2 rust_recv_ms=38295.7",
+  "run": 0
+ },
+ {
+  "screen": "empty",
+  "load_before": "14.04 10.48 13.70",
+  "mem_idle": {
+   "app:6170": {
+    "cur": 26.2,
+    "peak": 27.9
+   },
+   "GPU:6175": {
+    "cur": 12.1,
+    "peak": 17.0
+   },
+   "WebContent:6176": {
+    "cur": 27.9,
+    "peak": 29.8
+   },
+   "Networking:6177": {
+    "cur": 6.4,
+    "peak": 7.7
+   },
+   "total_cur": 72.6,
+   "total_peak": 82.4
+  },
+  "idle_wall_s": 10.12,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.03,
+  "load_after": "11.62 10.16 13.51",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=217.7 screen=empty",
+   "TV_MEASURE setup_ms=970.8",
+   "TV_MEASURE window_built_ms=1505.2",
+   "TV_MEASURE page_load_started_ms=1843.7",
+   "TV_MEASURE page_load_finished_ms=1911.6",
+   "TV_MEASURE dom_ready_ms=2009.9 nav_start_ms=1826.9 script_start_rel_ms=183.0 rust_recv_ms=2012.5",
+   "TV_MEASURE content_ready_ms=2010.9 rust_recv_ms=2012.7",
+   "TV_MEASURE first_paint_ms=2091.9 screen=empty rust_recv_ms=2093.6"
+  ],
+  "rust_main_ms": 217.7,
+  "setup_ms": 970.8,
+  "window_built_ms": 1505.2,
+  "page_load_started_ms": 1843.7,
+  "dom_ready_ms": 2009.9,
+  "content_ready_ms": 2010.9,
+  "first_paint_ms": 2091.9,
+  "run": 1
+ },
+ {
+  "screen": "epub",
+  "load_before": "11.62 10.16 13.51",
+  "mem_idle": {
+   "app:6220": {
+    "cur": 26.4,
+    "peak": 28.5
+   },
+   "GPU:6223": {
+    "cur": 13.0,
+    "peak": 23.0
+   },
+   "WebContent:6224": {
+    "cur": 85.0,
+    "peak": 101.3
+   },
+   "Networking:6225": {
+    "cur": 6.0,
+    "peak": 7.6
+   },
+   "total_cur": 130.4,
+   "total_peak": 160.4
+  },
+  "idle_wall_s": 10.16,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:6220": {
+    "cur": 26.2,
+    "peak": 28.5
+   },
+   "GPU:6223": {
+    "cur": 24.6,
+    "peak": 27.5
+   },
+   "WebContent:6224": {
+    "cur": 89.8,
+    "peak": 135.7
+   },
+   "Networking:6225": {
+    "cur": 6.8,
+    "peak": 7.6
+   },
+   "total_cur": 147.4,
+   "total_peak": 199.3
+  },
+  "load_after": "9.72 9.94 13.28",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=124.9 screen=epub",
+   "TV_MEASURE setup_ms=277.1",
+   "TV_MEASURE window_built_ms=435.7",
+   "TV_MEASURE page_load_started_ms=518.7",
+   "TV_MEASURE page_load_finished_ms=525.0",
+   "TV_MEASURE dom_ready_ms=523.8 nav_start_ms=514.8 script_start_rel_ms=9.0 rust_recv_ms=525.6",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=68.0 rust_recv_ms=663.2",
+   "TV_MEASURE content_ready_ms=662.8 rust_recv_ms=663.8",
+   "TV_MEASURE first_paint_ms=671.8 screen=epub rust_recv_ms=672.7",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17773.8",
+   "TV_MEASURE autoflip_done screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.27,\"med\":0,\"p95\":1,\"max\":5} paint={\"n\":60,\"mean\":2.83,\"med\":2,\"p95\":6,\"max\":53} next={\"n\":60,\"mean\":16.52,\"med\":15,\"p95\":30,\"max\":100} interval={\"n\":60,\"mean\":16.62,\"med\":15,\"p95\":30,\"max\":102} paint_over16=1 interval_over25=3 rust_recv_ms=36923.3"
+  ],
+  "rust_main_ms": 124.9,
+  "setup_ms": 277.1,
+  "window_built_ms": 435.7,
+  "page_load_started_ms": 518.7,
+  "dom_ready_ms": 523.8,
+  "content_ready_ms": 662.8,
+  "first_paint_ms": 671.8,
+  "autoflip": "screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.27,\"med\":0,\"p95\":1,\"max\":5} paint={\"n\":60,\"mean\":2.83,\"med\":2,\"p95\":6,\"max\":53} next={\"n\":60,\"mean\":16.52,\"med\":15,\"p95\":30,\"max\":100} interval={\"n\":60,\"mean\":16.62,\"med\":15,\"p95\":30,\"max\":102} paint_over16=1 interval_over25=3 rust_recv_ms=36923.3",
+  "run": 1
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "9.59 9.91 13.25",
+  "mem_idle": {
+   "app:6368": {
+    "cur": 33.7,
+    "peak": 41.2
+   },
+   "GPU:6371": {
+    "cur": 12.1,
+    "peak": 17.6
+   },
+   "WebContent:6372": {
+    "cur": 47.0,
+    "peak": 315.2
+   },
+   "Networking:6373": {
+    "cur": 6.5,
+    "peak": 8.1
+   },
+   "total_cur": 99.3,
+   "total_peak": 382.1
+  },
+  "idle_wall_s": 10.13,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:6368": {
+    "cur": 35.9,
+    "peak": 41.2
+   },
+   "GPU:6371": {
+    "cur": 17.4,
+    "peak": 17.6
+   },
+   "WebContent:6372": {
+    "cur": 98.8,
+    "peak": 315.2
+   },
+   "Networking:6373": {
+    "cur": 6.3,
+    "peak": 8.1
+   },
+   "total_cur": 158.4,
+   "total_peak": 382.1
+  },
+  "load_after": "6.10 8.98 12.75",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=147.8 screen=jpeg",
+   "TV_MEASURE setup_ms=787.0",
+   "TV_MEASURE window_built_ms=1156.5",
+   "TV_MEASURE page_load_started_ms=1393.4",
+   "TV_MEASURE page_load_finished_ms=1418.3",
+   "TV_MEASURE dom_ready_ms=1419.3 nav_start_ms=1385.3 script_start_rel_ms=34.0 rust_recv_ms=1420.2",
+   "TV_MEASURE image_first_decode_ms=160.0 rust_recv_ms=1582.7",
+   "TV_MEASURE content_ready_ms=1582.3 rust_recv_ms=1583.8",
+   "TV_MEASURE first_paint_ms=1623.3 screen=jpeg rust_recv_ms=1624.3",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=18630.1",
+   "TV_MEASURE autoflip_done screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":1.27,\"med\":1,\"p95\":3,\"max\":6} paint={\"n\":60,\"mean\":39.17,\"med\":39,\"p95\":43,\"max\":46} next={\"n\":60,\"mean\":48.32,\"med\":48,\"p95\":50,\"max\":58} interval={\"n\":60,\"mean\":48.38,\"med\":48,\"p95\":50,\"max\":58} paint_over16=60 interval_over25=60 rust_recv_ms=39644.1"
+  ],
+  "rust_main_ms": 147.8,
+  "setup_ms": 787.0,
+  "window_built_ms": 1156.5,
+  "page_load_started_ms": 1393.4,
+  "dom_ready_ms": 1419.3,
+  "content_ready_ms": 1582.3,
+  "first_paint_ms": 1623.3,
+  "autoflip": "screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":1.27,\"med\":1,\"p95\":3,\"max\":6} paint={\"n\":60,\"mean\":39.17,\"med\":39,\"p95\":43,\"max\":46} next={\"n\":60,\"mean\":48.32,\"med\":48,\"p95\":50,\"max\":58} interval={\"n\":60,\"mean\":48.38,\"med\":48,\"p95\":50,\"max\":58} paint_over16=60 interval_over25=60 rust_recv_ms=39644.1",
+  "run": 1
+ },
+ {
+  "screen": "heic",
+  "load_before": "6.01 8.91 12.71",
+  "mem_idle": {
+   "app:6509": {
+    "cur": 30.2,
+    "peak": 36.3
+   },
+   "GPU:6512": {
+    "cur": 12.3,
+    "peak": 18.8
+   },
+   "WebContent:6513": {
+    "cur": 44.8,
+    "peak": 359.8
+   },
+   "Networking:6514": {
+    "cur": 6.7,
+    "peak": 8.2
+   },
+   "total_cur": 94.0,
+   "total_peak": 423.1
+  },
+  "idle_wall_s": 10.08,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.01,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:6509": {
+    "cur": 24.0,
+    "peak": 36.3
+   },
+   "GPU:6512": {
+    "cur": 17.8,
+    "peak": 18.8
+   },
+   "WebContent:6513": {
+    "cur": 90.1,
+    "peak": 359.8
+   },
+   "Networking:6514": {
+    "cur": 6.6,
+    "peak": 8.2
+   },
+   "total_cur": 138.5,
+   "total_peak": 423.1
+  },
+  "load_after": "5.35 8.36 12.33",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=111.2 screen=heic",
+   "TV_MEASURE setup_ms=293.1",
+   "TV_MEASURE window_built_ms=460.0",
+   "TV_MEASURE page_load_started_ms=650.1",
+   "TV_MEASURE page_load_finished_ms=666.2",
+   "TV_MEASURE dom_ready_ms=666.3 nav_start_ms=644.3 script_start_rel_ms=22.0 rust_recv_ms=667.5",
+   "TV_MEASURE image_first_decode_ms=257.0 rust_recv_ms=927.0",
+   "TV_MEASURE content_ready_ms=926.3 rust_recv_ms=927.5",
+   "TV_MEASURE first_paint_ms=1026.3 screen=heic rust_recv_ms=1028.4",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=18052.9",
+   "TV_MEASURE autoflip_done screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.75,\"med\":3,\"p95\":5,\"max\":9} paint={\"n\":60,\"mean\":99.68,\"med\":99,\"p95\":115,\"max\":116} next={\"n\":60,\"mean\":118.73,\"med\":115,\"p95\":133,\"max\":141} interval={\"n\":60,\"mean\":118.77,\"med\":115,\"p95\":133,\"max\":141} paint_over16=60 interval_over25=60 rust_recv_ms=43390.4"
+  ],
+  "rust_main_ms": 111.2,
+  "setup_ms": 293.1,
+  "window_built_ms": 460.0,
+  "page_load_started_ms": 650.1,
+  "dom_ready_ms": 666.3,
+  "content_ready_ms": 926.3,
+  "first_paint_ms": 1026.3,
+  "autoflip": "screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.75,\"med\":3,\"p95\":5,\"max\":9} paint={\"n\":60,\"mean\":99.68,\"med\":99,\"p95\":115,\"max\":116} next={\"n\":60,\"mean\":118.73,\"med\":115,\"p95\":133,\"max\":141} interval={\"n\":60,\"mean\":118.77,\"med\":115,\"p95\":133,\"max\":141} paint_over16=60 interval_over25=60 rust_recv_ms=43390.4",
+  "run": 1
+ },
+ {
+  "screen": "pdf",
+  "load_before": "5.17 8.27 12.27",
+  "mem_idle": {
+   "app:6673": {
+    "cur": 26.7,
+    "peak": 54.9
+   },
+   "GPU:6676": {
+    "cur": 12.4,
+    "peak": 24.6
+   },
+   "WebContent:6677": {
+    "cur": 58.2,
+    "peak": 91.8
+   },
+   "Networking:6678": {
+    "cur": 6.4,
+    "peak": 7.8
+   },
+   "total_cur": 103.7,
+   "total_peak": 179.1
+  },
+  "idle_wall_s": 10.15,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.01,
+   "WebContent": 0.02,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.05,
+  "mem_after_flip": {
+   "app:6673": {
+    "cur": 45.9,
+    "peak": 54.9
+   },
+   "GPU:6676": {
+    "cur": 21.6,
+    "peak": 27.6
+   },
+   "WebContent:6677": {
+    "cur": 95.0,
+    "peak": 106.5
+   },
+   "Networking:6678": {
+    "cur": 6.5,
+    "peak": 7.8
+   },
+   "total_cur": 169.0,
+   "total_peak": 196.8
+  },
+  "load_after": "9.92 8.97 12.34",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=117.7 screen=pdf",
+   "TV_MEASURE setup_ms=316.3",
+   "TV_MEASURE window_built_ms=686.7",
+   "TV_MEASURE page_load_started_ms=988.5",
+   "TV_MEASURE page_load_finished_ms=1049.6",
+   "TV_MEASURE dom_ready_ms=1052.5 nav_start_ms=974.5 script_start_rel_ms=78.0 rust_recv_ms=1054.7",
+   "TV_MEASURE pdf_render page=0 rust_ms=33.8 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=227.0 pdfium_load_doc_ms=14.1 pdf_first_page_total_ms=68.0 canvas=1040x1472 pages=11 rust_recv_ms=1361.9",
+   "TV_MEASURE content_ready_ms=1365.5 rust_recv_ms=1367.0",
+   "TV_MEASURE first_paint_ms=1371.5 screen=pdf rust_recv_ms=1373.7",
+   "TV_MEASURE pdf_render page=10 rust_ms=10.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=21.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=16.1 max=1040x1472",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=18506.6",
+   "TV_MEASURE pdf_render page=3 rust_ms=58.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=10.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=20.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=28.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=19.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=16.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=8.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=21.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=15.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=14.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=9.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=18.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=15.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=17.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=14.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=8.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=16.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=23.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=23.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=17.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=14.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=12.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=16.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=23.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=18.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=54.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=20.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=20.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=16.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=16.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=14.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=25.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=29.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=20.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=26.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=12.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=18.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=18.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=14.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=12.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=12.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=9.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=21.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=18.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=16.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=15.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=10.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=14.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=20.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=17.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=23.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=22.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=15.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=19.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=18.1 max=1040x1472",
+   "TV_MEASURE autoflip_done screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":1.18,\"med\":1,\"p95\":3,\"max\":10} paint={\"n\":60,\"mean\":2.33,\"med\":1,\"p95\":6,\"max\":36} next={\"n\":60,\"mean\":16.33,\"med\":15,\"p95\":32,\"max\":78} interval={\"n\":60,\"mean\":16.4,\"med\":15,\"p95\":32,\"max\":82} paint_over16=1 interval_over25=4 rust_recv_ms=37668.7"
+  ],
+  "rust_main_ms": 117.7,
+  "setup_ms": 316.3,
+  "window_built_ms": 686.7,
+  "page_load_started_ms": 988.5,
+  "dom_ready_ms": 1052.5,
+  "content_ready_ms": 1365.5,
+  "first_paint_ms": 1371.5,
+  "autoflip": "screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":1.18,\"med\":1,\"p95\":3,\"max\":10} paint={\"n\":60,\"mean\":2.33,\"med\":1,\"p95\":6,\"max\":36} next={\"n\":60,\"mean\":16.33,\"med\":15,\"p95\":32,\"max\":78} interval={\"n\":60,\"mean\":16.4,\"med\":15,\"p95\":32,\"max\":82} paint_over16=1 interval_over25=4 rust_recv_ms=37668.7",
+  "run": 1
+ },
+ {
+  "screen": "empty",
+  "load_before": "9.36 8.87 12.28",
+  "mem_idle": {
+   "app:6848": {
+    "cur": 24.5,
+    "peak": 28.2
+   },
+   "GPU:6859": {
+    "cur": 12.0,
+    "peak": 17.5
+   },
+   "WebContent:6860": {
+    "cur": 28.0,
+    "peak": 30.1
+   },
+   "Networking:6861": {
+    "cur": 6.4,
+    "peak": 7.8
+   },
+   "total_cur": 70.9,
+   "total_peak": 83.6
+  },
+  "idle_wall_s": 10.06,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.03,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.05,
+  "load_after": "9.92 9.01 12.27",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=463.2 screen=empty",
+   "TV_MEASURE setup_ms=3665.0",
+   "TV_MEASURE window_built_ms=4248.7",
+   "TV_MEASURE page_load_started_ms=4657.7",
+   "TV_MEASURE page_load_finished_ms=4720.1",
+   "TV_MEASURE dom_ready_ms=4864.4 nav_start_ms=4637.4 script_start_rel_ms=227.0 rust_recv_ms=4866.8",
+   "TV_MEASURE content_ready_ms=4864.4 rust_recv_ms=4867.2",
+   "TV_MEASURE first_paint_ms=4950.4 screen=empty rust_recv_ms=4952.0"
+  ],
+  "rust_main_ms": 463.2,
+  "setup_ms": 3665.0,
+  "window_built_ms": 4248.7,
+  "page_load_started_ms": 4657.7,
+  "dom_ready_ms": 4864.4,
+  "content_ready_ms": 4864.4,
+  "first_paint_ms": 4950.4,
+  "run": 2
+ },
+ {
+  "screen": "epub",
+  "load_before": "14.65 10.00 12.60",
+  "mem_idle": {
+   "app:6949": {
+    "cur": 24.4,
+    "peak": 27.6
+   },
+   "GPU:6954": {
+    "cur": 15.7,
+    "peak": 24.7
+   },
+   "WebContent:6955": {
+    "cur": 85.9,
+    "peak": 102.1
+   },
+   "Networking:6956": {
+    "cur": 6.8,
+    "peak": 8.5
+   },
+   "total_cur": 132.8,
+   "total_peak": 162.9
+  },
+  "idle_wall_s": 10.15,
+  "cpu_idle_s": {
+   "app": 0.02,
+   "GPU": 0.0,
+   "WebContent": 0.03,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.05,
+  "mem_after_flip": {
+   "app:6949": {
+    "cur": 25.2,
+    "peak": 27.6
+   },
+   "GPU:6954": {
+    "cur": 16.8,
+    "peak": 25.1
+   },
+   "WebContent:6955": {
+    "cur": 89.1,
+    "peak": 162.8
+   },
+   "Networking:6956": {
+    "cur": 6.7,
+    "peak": 8.5
+   },
+   "total_cur": 137.8,
+   "total_peak": 224.0
+  },
+  "load_after": "10.55 9.64 12.36",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=235.6 screen=epub",
+   "TV_MEASURE setup_ms=898.6",
+   "TV_MEASURE window_built_ms=1411.7",
+   "TV_MEASURE page_load_started_ms=1736.4",
+   "TV_MEASURE page_load_finished_ms=1807.6",
+   "TV_MEASURE dom_ready_ms=1809.3 nav_start_ms=1722.3 script_start_rel_ms=87.0 rust_recv_ms=1811.1",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=138.0 rust_recv_ms=2018.2",
+   "TV_MEASURE content_ready_ms=2017.3 rust_recv_ms=2018.7",
+   "TV_MEASURE first_paint_ms=2032.3 screen=epub rust_recv_ms=2033.9",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=19154.9",
+   "TV_MEASURE autoflip_done screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.3,\"med\":0,\"p95\":1,\"max\":11} paint={\"n\":60,\"mean\":3.08,\"med\":1,\"p95\":8,\"max\":80} next={\"n\":60,\"mean\":17.92,\"med\":15,\"p95\":32,\"max\":143} interval={\"n\":60,\"mean\":17.92,\"med\":15,\"p95\":32,\"max\":145} paint_over16=1 interval_over25=3 rust_recv_ms=38395.7"
+  ],
+  "rust_main_ms": 235.6,
+  "setup_ms": 898.6,
+  "window_built_ms": 1411.7,
+  "page_load_started_ms": 1736.4,
+  "dom_ready_ms": 1809.3,
+  "content_ready_ms": 2017.3,
+  "first_paint_ms": 2032.3,
+  "autoflip": "screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.3,\"med\":0,\"p95\":1,\"max\":11} paint={\"n\":60,\"mean\":3.08,\"med\":1,\"p95\":8,\"max\":80} next={\"n\":60,\"mean\":17.92,\"med\":15,\"p95\":32,\"max\":143} interval={\"n\":60,\"mean\":17.92,\"med\":15,\"p95\":32,\"max\":145} paint_over16=1 interval_over25=3 rust_recv_ms=38395.7",
+  "run": 2
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "10.19 9.58 12.32",
+  "mem_idle": {
+   "app:7197": {
+    "cur": 33.8,
+    "peak": 40.4
+   },
+   "GPU:7200": {
+    "cur": 10.4,
+    "peak": 16.9
+   },
+   "WebContent:7201": {
+    "cur": 45.5,
+    "peak": 332.4
+   },
+   "Networking:7202": {
+    "cur": 5.6,
+    "peak": 6.9
+   },
+   "total_cur": 95.3,
+   "total_peak": 396.6
+  },
+  "idle_wall_s": 10.35,
+  "cpu_idle_s": {
+   "app": 0.04,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.05,
+  "mem_after_flip": {
+   "app:7197": {
+    "cur": 37.1,
+    "peak": 40.4
+   },
+   "GPU:7200": {
+    "cur": 17.4,
+    "peak": 17.6
+   },
+   "WebContent:7201": {
+    "cur": 97.7,
+    "peak": 332.4
+   },
+   "Networking:7202": {
+    "cur": 6.7,
+    "peak": 6.9
+   },
+   "total_cur": 158.9,
+   "total_peak": 397.3
+  },
+  "load_after": "10.52 9.69 12.23",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=84.6 screen=jpeg",
+   "TV_MEASURE setup_ms=212.3",
+   "TV_MEASURE window_built_ms=321.2",
+   "TV_MEASURE page_load_started_ms=524.1",
+   "TV_MEASURE page_load_finished_ms=533.4",
+   "TV_MEASURE dom_ready_ms=591.3 nav_start_ms=520.3 script_start_rel_ms=71.0 rust_recv_ms=593.2",
+   "TV_MEASURE image_first_decode_ms=57.0 rust_recv_ms=652.3",
+   "TV_MEASURE content_ready_ms=651.3 rust_recv_ms=653.2",
+   "TV_MEASURE first_paint_ms=695.3 screen=jpeg rust_recv_ms=696.7",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17701.3",
+   "TV_MEASURE autoflip_done screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":1.08,\"med\":1,\"p95\":3,\"max\":9} paint={\"n\":60,\"mean\":38.98,\"med\":38,\"p95\":55,\"max\":62} next={\"n\":60,\"mean\":50.93,\"med\":48,\"p95\":81,\"max\":83} interval={\"n\":60,\"mean\":50.92,\"med\":48,\"p95\":81,\"max\":83} paint_over16=60 interval_over25=60 rust_recv_ms=38867.5"
+  ],
+  "rust_main_ms": 84.6,
+  "setup_ms": 212.3,
+  "window_built_ms": 321.2,
+  "page_load_started_ms": 524.1,
+  "dom_ready_ms": 591.3,
+  "content_ready_ms": 651.3,
+  "first_paint_ms": 695.3,
+  "autoflip": "screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":1.08,\"med\":1,\"p95\":3,\"max\":9} paint={\"n\":60,\"mean\":38.98,\"med\":38,\"p95\":55,\"max\":62} next={\"n\":60,\"mean\":50.93,\"med\":48,\"p95\":81,\"max\":83} interval={\"n\":60,\"mean\":50.92,\"med\":48,\"p95\":81,\"max\":83} paint_over16=60 interval_over25=60 rust_recv_ms=38867.5",
+  "run": 2
+ },
+ {
+  "screen": "heic",
+  "load_before": "10.88 9.78 12.25",
+  "mem_idle": {
+   "app:7355": {
+    "cur": 30.0,
+    "peak": 36.2
+   },
+   "GPU:7358": {
+    "cur": 10.8,
+    "peak": 17.4
+   },
+   "WebContent:7359": {
+    "cur": 43.5,
+    "peak": 361.9
+   },
+   "Networking:7360": {
+    "cur": 5.7,
+    "peak": 7.2
+   },
+   "total_cur": 90.0,
+   "total_peak": 422.7
+  },
+  "idle_wall_s": 10.15,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:7355": {
+    "cur": 31.2,
+    "peak": 36.2
+   },
+   "GPU:7358": {
+    "cur": 17.4,
+    "peak": 17.6
+   },
+   "WebContent:7359": {
+    "cur": 88.4,
+    "peak": 361.9
+   },
+   "Networking:7360": {
+    "cur": 6.4,
+    "peak": 7.2
+   },
+   "total_cur": 143.4,
+   "total_peak": 422.9
+  },
+  "load_after": "10.71 9.87 12.15",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=114.8 screen=heic",
+   "TV_MEASURE setup_ms=276.5",
+   "TV_MEASURE window_built_ms=427.9",
+   "TV_MEASURE page_load_started_ms=498.5",
+   "TV_MEASURE page_load_finished_ms=504.6",
+   "TV_MEASURE dom_ready_ms=504.0 nav_start_ms=497.0 script_start_rel_ms=7.0 rust_recv_ms=505.3",
+   "TV_MEASURE image_first_decode_ms=196.0 rust_recv_ms=702.0",
+   "TV_MEASURE content_ready_ms=701.0 rust_recv_ms=702.4",
+   "TV_MEASURE first_paint_ms=802.0 screen=heic rust_recv_ms=803.6",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17807.6",
+   "TV_MEASURE autoflip_done screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.37,\"med\":3,\"p95\":4,\"max\":5} paint={\"n\":60,\"mean\":96.23,\"med\":95,\"p95\":109,\"max\":113} next={\"n\":60,\"mean\":115.42,\"med\":115,\"p95\":132,\"max\":134} interval={\"n\":60,\"mean\":115.43,\"med\":115,\"p95\":132,\"max\":134} paint_over16=60 interval_over25=60 rust_recv_ms=42845.4"
+  ],
+  "rust_main_ms": 114.8,
+  "setup_ms": 276.5,
+  "window_built_ms": 427.9,
+  "page_load_started_ms": 498.5,
+  "dom_ready_ms": 504.0,
+  "content_ready_ms": 701.0,
+  "first_paint_ms": 802.0,
+  "autoflip": "screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.37,\"med\":3,\"p95\":4,\"max\":5} paint={\"n\":60,\"mean\":96.23,\"med\":95,\"p95\":109,\"max\":113} next={\"n\":60,\"mean\":115.42,\"med\":115,\"p95\":132,\"max\":134} interval={\"n\":60,\"mean\":115.43,\"med\":115,\"p95\":132,\"max\":134} paint_over16=60 interval_over25=60 rust_recv_ms=42845.4",
+  "run": 2
+ },
+ {
+  "screen": "pdf",
+  "load_before": "10.71 9.87 12.15",
+  "mem_idle": {
+   "app:7471": {
+    "cur": 47.9,
+    "peak": 55.8
+   },
+   "GPU:7509": {
+    "cur": 11.1,
+    "peak": 26.7
+   },
+   "WebContent:7510": {
+    "cur": 57.3,
+    "peak": 91.1
+   },
+   "Networking:7511": {
+    "cur": 5.8,
+    "peak": 7.5
+   },
+   "total_cur": 122.1,
+   "total_peak": 181.1
+  },
+  "idle_wall_s": 10.25,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.0,
+  "mem_after_flip": {
+   "app:7471": {
+    "cur": 44.9,
+    "peak": 55.8
+   },
+   "GPU:7509": {
+    "cur": 19.7,
+    "peak": 26.7
+   },
+   "WebContent:7510": {
+    "cur": 69.1,
+    "peak": 91.1
+   },
+   "Networking:7511": {
+    "cur": 5.4,
+    "peak": 7.5
+   },
+   "total_cur": 139.1,
+   "total_peak": 181.1
+  },
+  "load_after": "11.23 10.18 12.16",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=108.7 screen=pdf",
+   "TV_MEASURE setup_ms=247.0",
+   "TV_MEASURE window_built_ms=400.2",
+   "TV_MEASURE page_load_started_ms=476.0",
+   "TV_MEASURE page_load_finished_ms=482.1",
+   "TV_MEASURE dom_ready_ms=480.5 nav_start_ms=473.5 script_start_rel_ms=7.0 rust_recv_ms=482.8",
+   "TV_MEASURE pdf_render page=0 rust_ms=15.9 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=124.0 pdfium_load_doc_ms=7.8 pdf_first_page_total_ms=25.0 canvas=1040x1472 pages=11 rust_recv_ms=639.6",
+   "TV_MEASURE content_ready_ms=639.5 rust_recv_ms=642.5",
+   "TV_MEASURE first_paint_ms=645.5 screen=pdf rust_recv_ms=647.5",
+   "TV_MEASURE pdf_render page=10 rust_ms=7.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=15.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17651.3",
+   "TV_MEASURE pdf_render page=3 rust_ms=18.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=12.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=19.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=21.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=15.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=14.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=14.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=11.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=13.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=20.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=14.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=14.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=17.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=11.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=15.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=14.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=24.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=14.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=12.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=20.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=20.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=16.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=18.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=11.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=15.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=14.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=14.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=15.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=13.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=15.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=29.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=15.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=12.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=11.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=14.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=15.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=15.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=13.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=15.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=15.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=14.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=18.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=15.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=22.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=27.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=14.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=12.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=22.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=27.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=16.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=15.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=15.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=10.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=17.2 max=1040x1472",
+   "TV_MEASURE autoflip_done screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":0.53,\"med\":1,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.95,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":15.02,\"med\":15,\"p95\":18,\"max\":27} interval={\"n\":60,\"mean\":15,\"med\":15,\"p95\":18,\"max\":27} paint_over16=0 interval_over25=1 rust_recv_ms=36663.5",
+   "TV_MEASURE pdf_render page=7 rust_ms=16.4 max=1040x1472"
+  ],
+  "rust_main_ms": 108.7,
+  "setup_ms": 247.0,
+  "window_built_ms": 400.2,
+  "page_load_started_ms": 476.0,
+  "dom_ready_ms": 480.5,
+  "content_ready_ms": 639.5,
+  "first_paint_ms": 645.5,
+  "autoflip": "screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":0.53,\"med\":1,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":0.95,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":15.02,\"med\":15,\"p95\":18,\"max\":27} interval={\"n\":60,\"mean\":15,\"med\":15,\"p95\":18,\"max\":27} paint_over16=0 interval_over25=1 rust_recv_ms=36663.5",
+  "run": 2
+ },
+ {
+  "screen": "empty",
+  "load_before": "10.81 10.11 12.13",
+  "mem_idle": {
+   "app:7604": {
+    "cur": 26.4,
+    "peak": 28.6
+   },
+   "GPU:7607": {
+    "cur": 10.4,
+    "peak": 16.7
+   },
+   "WebContent:7608": {
+    "cur": 27.1,
+    "peak": 28.5
+   },
+   "Networking:7609": {
+    "cur": 5.7,
+    "peak": 7.4
+   },
+   "total_cur": 69.6,
+   "total_peak": 81.2
+  },
+  "idle_wall_s": 10.13,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "load_after": "10.19 10.02 12.06",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=103.8 screen=empty",
+   "TV_MEASURE setup_ms=259.1",
+   "TV_MEASURE window_built_ms=377.7",
+   "TV_MEASURE page_load_started_ms=448.1",
+   "TV_MEASURE page_load_finished_ms=454.5",
+   "TV_MEASURE dom_ready_ms=453.7 nav_start_ms=445.7 script_start_rel_ms=8.0 rust_recv_ms=455.4",
+   "TV_MEASURE content_ready_ms=453.7 rust_recv_ms=455.6",
+   "TV_MEASURE first_paint_ms=516.7 screen=empty rust_recv_ms=517.9"
+  ],
+  "rust_main_ms": 103.8,
+  "setup_ms": 259.1,
+  "window_built_ms": 377.7,
+  "page_load_started_ms": 448.1,
+  "dom_ready_ms": 453.7,
+  "content_ready_ms": 453.7,
+  "first_paint_ms": 516.7,
+  "run": 3
+ },
+ {
+  "screen": "epub",
+  "load_before": "9.61 9.90 12.01",
+  "mem_idle": {
+   "app:7733": {
+    "cur": 26.8,
+    "peak": 28.5
+   },
+   "GPU:7736": {
+    "cur": 12.5,
+    "peak": 22.7
+   },
+   "WebContent:7737": {
+    "cur": 84.5,
+    "peak": 101.0
+   },
+   "Networking:7738": {
+    "cur": 6.1,
+    "peak": 7.7
+   },
+   "total_cur": 129.9,
+   "total_peak": 159.9
+  },
+  "idle_wall_s": 10.15,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.0,
+  "mem_after_flip": {
+   "app:7733": {
+    "cur": 26.2,
+    "peak": 28.5
+   },
+   "GPU:7736": {
+    "cur": 13.2,
+    "peak": 22.7
+   },
+   "WebContent:7737": {
+    "cur": 87.0,
+    "peak": 112.8
+   },
+   "Networking:7738": {
+    "cur": 5.7,
+    "peak": 7.7
+   },
+   "total_cur": 132.1,
+   "total_peak": 171.7
+  },
+  "load_after": "7.34 9.30 11.70",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=86.8 screen=epub",
+   "TV_MEASURE setup_ms=212.8",
+   "TV_MEASURE window_built_ms=328.6",
+   "TV_MEASURE page_load_started_ms=516.3",
+   "TV_MEASURE page_load_finished_ms=521.7",
+   "TV_MEASURE dom_ready_ms=520.2 nav_start_ms=514.2 script_start_rel_ms=6.0 rust_recv_ms=522.3",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=63.0 rust_recv_ms=617.9",
+   "TV_MEASURE content_ready_ms=616.2 rust_recv_ms=618.2",
+   "TV_MEASURE first_paint_ms=636.2 screen=epub rust_recv_ms=638.4",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17641.3",
+   "TV_MEASURE autoflip_done screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.1,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.87,\"med\":2,\"p95\":4,\"max\":8} next={\"n\":60,\"mean\":15.37,\"med\":15,\"p95\":17,\"max\":40} interval={\"n\":60,\"mean\":15.37,\"med\":15,\"p95\":17,\"max\":40} paint_over16=0 interval_over25=2 rust_recv_ms=36685.8"
+  ],
+  "rust_main_ms": 86.8,
+  "setup_ms": 212.8,
+  "window_built_ms": 328.6,
+  "page_load_started_ms": 516.3,
+  "dom_ready_ms": 520.2,
+  "content_ready_ms": 616.2,
+  "first_paint_ms": 636.2,
+  "autoflip": "screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.1,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.87,\"med\":2,\"p95\":4,\"max\":8} next={\"n\":60,\"mean\":15.37,\"med\":15,\"p95\":17,\"max\":40} interval={\"n\":60,\"mean\":15.37,\"med\":15,\"p95\":17,\"max\":40} paint_over16=0 interval_over25=2 rust_recv_ms=36685.8",
+  "run": 3
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "14.28 10.70 12.18",
+  "mem_idle": {
+   "app:7860": {
+    "cur": 34.1,
+    "peak": 43.2
+   },
+   "GPU:7867": {
+    "cur": 12.2,
+    "peak": 18.6
+   },
+   "WebContent:7868": {
+    "cur": 47.0,
+    "peak": 339.8
+   },
+   "Networking:7869": {
+    "cur": 6.4,
+    "peak": 7.8
+   },
+   "total_cur": 99.7,
+   "total_peak": 409.4
+  },
+  "idle_wall_s": 10.27,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.01,
+  "mem_after_flip": {
+   "app:7860": {
+    "cur": 36.0,
+    "peak": 43.2
+   },
+   "GPU:7867": {
+    "cur": 12.6,
+    "peak": 18.6
+   },
+   "WebContent:7868": {
+    "cur": 76.3,
+    "peak": 339.8
+   },
+   "Networking:7869": {
+    "cur": 6.4,
+    "peak": 7.8
+   },
+   "total_cur": 131.3,
+   "total_peak": 409.4
+  },
+  "load_after": "26.21 14.32 13.44",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=117.2 screen=jpeg",
+   "TV_MEASURE setup_ms=283.6",
+   "TV_MEASURE window_built_ms=417.0",
+   "TV_MEASURE page_load_started_ms=509.9",
+   "TV_MEASURE page_load_finished_ms=519.1",
+   "TV_MEASURE dom_ready_ms=518.1 nav_start_ms=507.1 script_start_rel_ms=11.0 rust_recv_ms=519.7",
+   "TV_MEASURE image_first_decode_ms=160.0 rust_recv_ms=680.9",
+   "TV_MEASURE content_ready_ms=680.1 rust_recv_ms=683.5",
+   "TV_MEASURE first_paint_ms=712.1 screen=jpeg rust_recv_ms=714.5",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17717.9",
+   "TV_MEASURE autoflip_done screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":1.27,\"med\":1,\"p95\":7,\"max\":15} paint={\"n\":60,\"mean\":35.22,\"med\":34,\"p95\":41,\"max\":73} next={\"n\":60,\"mean\":48.78,\"med\":48,\"p95\":51,\"max\":98} interval={\"n\":60,\"mean\":48.77,\"med\":48,\"p95\":51,\"max\":98} paint_over16=60 interval_over25=60 rust_recv_ms=38792.5"
+  ],
+  "rust_main_ms": 117.2,
+  "setup_ms": 283.6,
+  "window_built_ms": 417.0,
+  "page_load_started_ms": 509.9,
+  "dom_ready_ms": 518.1,
+  "content_ready_ms": 680.1,
+  "first_paint_ms": 712.1,
+  "autoflip": "screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":1.27,\"med\":1,\"p95\":7,\"max\":15} paint={\"n\":60,\"mean\":35.22,\"med\":34,\"p95\":41,\"max\":73} next={\"n\":60,\"mean\":48.78,\"med\":48,\"p95\":51,\"max\":98} interval={\"n\":60,\"mean\":48.77,\"med\":48,\"p95\":51,\"max\":98} paint_over16=60 interval_over25=60 rust_recv_ms=38792.5",
+  "run": 3
+ },
+ {
+  "screen": "heic",
+  "load_before": "30.44 15.39 13.83",
+  "mem_idle": {
+   "app:10254": {
+    "cur": 31.8,
+    "peak": 37.9
+   },
+   "GPU:10257": {
+    "cur": 10.7,
+    "peak": 17.3
+   },
+   "WebContent:10258": {
+    "cur": 43.8,
+    "peak": 365.4
+   },
+   "Networking:10259": {
+    "cur": 5.7,
+    "peak": 7.2
+   },
+   "total_cur": 92.0,
+   "total_peak": 427.8
+  },
+  "idle_wall_s": 10.2,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:10254": {
+    "cur": 28.5,
+    "peak": 37.9
+   },
+   "GPU:10257": {
+    "cur": 17.3,
+    "peak": 17.4
+   },
+   "WebContent:10258": {
+    "cur": 87.9,
+    "peak": 365.4
+   },
+   "Networking:10259": {
+    "cur": 6.6,
+    "peak": 7.2
+   },
+   "total_cur": 140.3,
+   "total_peak": 427.9
+  },
+  "load_after": "31.62 17.88 14.83",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=163.4 screen=heic",
+   "TV_MEASURE setup_ms=564.2",
+   "TV_MEASURE window_built_ms=867.4",
+   "TV_MEASURE page_load_started_ms=1001.7",
+   "TV_MEASURE page_load_finished_ms=1009.6",
+   "TV_MEASURE dom_ready_ms=1008.5 nav_start_ms=997.5 script_start_rel_ms=11.0 rust_recv_ms=1010.3",
+   "TV_MEASURE image_first_decode_ms=191.0 rust_recv_ms=1202.7",
+   "TV_MEASURE content_ready_ms=1201.5 rust_recv_ms=1203.1",
+   "TV_MEASURE first_paint_ms=1288.5 screen=heic rust_recv_ms=1290.9",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=18295.3",
+   "TV_MEASURE autoflip_done screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.72,\"med\":3,\"p95\":3,\"max\":11} paint={\"n\":60,\"mean\":109.5,\"med\":114,\"p95\":128,\"max\":132} next={\"n\":60,\"mean\":128.32,\"med\":131,\"p95\":148,\"max\":150} interval={\"n\":60,\"mean\":128.33,\"med\":131,\"p95\":148,\"max\":150} paint_over16=60 interval_over25=60 rust_recv_ms=44112.9"
+  ],
+  "rust_main_ms": 163.4,
+  "setup_ms": 564.2,
+  "window_built_ms": 867.4,
+  "page_load_started_ms": 1001.7,
+  "dom_ready_ms": 1008.5,
+  "content_ready_ms": 1201.5,
+  "first_paint_ms": 1288.5,
+  "autoflip": "screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.72,\"med\":3,\"p95\":3,\"max\":11} paint={\"n\":60,\"mean\":109.5,\"med\":114,\"p95\":128,\"max\":132} next={\"n\":60,\"mean\":128.32,\"med\":131,\"p95\":148,\"max\":150} interval={\"n\":60,\"mean\":128.33,\"med\":131,\"p95\":148,\"max\":150} paint_over16=60 interval_over25=60 rust_recv_ms=44112.9",
+  "run": 3
+ },
+ {
+  "screen": "pdf",
+  "load_before": "30.77 17.93 14.86",
+  "mem_idle": {
+   "app:11404": {
+    "cur": 47.9,
+    "peak": 56.0
+   },
+   "GPU:11407": {
+    "cur": 11.2,
+    "peak": 26.9
+   },
+   "WebContent:11408": {
+    "cur": 57.4,
+    "peak": 91.3
+   },
+   "Networking:11409": {
+    "cur": 5.9,
+    "peak": 7.7
+   },
+   "total_cur": 122.4,
+   "total_peak": 181.9
+  },
+  "idle_wall_s": 10.17,
+  "cpu_idle_s": {
+   "app": 0.0,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.0,
+  "mem_after_flip": {
+   "app:11404": {
+    "cur": 47.9,
+    "peak": 56.0
+   },
+   "GPU:11407": {
+    "cur": 19.6,
+    "peak": 26.9
+   },
+   "WebContent:11408": {
+    "cur": 69.3,
+    "peak": 91.3
+   },
+   "Networking:11409": {
+    "cur": 5.5,
+    "peak": 7.7
+   },
+   "total_cur": 142.3,
+   "total_peak": 181.9
+  },
+  "load_after": "20.35 16.88 14.62",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=113.2 screen=pdf",
+   "TV_MEASURE setup_ms=279.8",
+   "TV_MEASURE window_built_ms=396.3",
+   "TV_MEASURE page_load_started_ms=477.0",
+   "TV_MEASURE page_load_finished_ms=483.3",
+   "TV_MEASURE dom_ready_ms=552.9 nav_start_ms=473.9 script_start_rel_ms=79.0 rust_recv_ms=554.7",
+   "TV_MEASURE pdf_render page=0 rust_ms=14.7 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=62.0 pdfium_load_doc_ms=8.5 pdf_first_page_total_ms=25.0 canvas=1040x1472 pages=11 rust_recv_ms=650.8",
+   "TV_MEASURE content_ready_ms=651.9 rust_recv_ms=653.4",
+   "TV_MEASURE first_paint_ms=653.9 screen=pdf rust_recv_ms=655.5",
+   "TV_MEASURE pdf_render page=10 rust_ms=8.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=15.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=15.1 max=1040x1472",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17659.6",
+   "TV_MEASURE pdf_render page=3 rust_ms=16.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=10.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=15.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=28.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=14.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=16.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=12.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=27.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=15.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=16.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=11.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=15.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=15.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=15.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=8.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=16.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=14.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=13.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=15.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=13.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=14.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=21.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=14.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=13.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=13.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=27.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=20.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=24.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=22.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=12.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=29.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=18.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=14.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=14.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=13.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=14.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=15.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=27.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=22.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=18.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=26.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=28.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=25.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=25.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=10.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=21.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=28.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=16.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=15.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=18.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=14.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=16.4 max=1040x1472",
+   "TV_MEASURE autoflip_done screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":0.5,\"med\":0,\"p95\":1,\"max\":2} paint={\"n\":60,\"mean\":0.95,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":14.88,\"med\":15,\"p95\":18,\"max\":21} interval={\"n\":60,\"mean\":14.88,\"med\":15,\"p95\":18,\"max\":21} paint_over16=0 interval_over25=0 rust_recv_ms=36664.7",
+   "TV_MEASURE pdf_render page=7 rust_ms=17.4 max=1040x1472"
+  ],
+  "rust_main_ms": 113.2,
+  "setup_ms": 279.8,
+  "window_built_ms": 396.3,
+  "page_load_started_ms": 477.0,
+  "dom_ready_ms": 552.9,
+  "content_ready_ms": 651.9,
+  "first_paint_ms": 653.9,
+  "autoflip": "screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":0.5,\"med\":0,\"p95\":1,\"max\":2} paint={\"n\":60,\"mean\":0.95,\"med\":1,\"p95\":2,\"max\":2} next={\"n\":60,\"mean\":14.88,\"med\":15,\"p95\":18,\"max\":21} interval={\"n\":60,\"mean\":14.88,\"med\":15,\"p95\":18,\"max\":21} paint_over16=0 interval_over25=0 rust_recv_ms=36664.7",
+  "run": 3
+ },
+ {
+  "screen": "empty",
+  "load_before": "20.35 16.88 14.62",
+  "mem_idle": {
+   "app:11837": {
+    "cur": 26.3,
+    "peak": 27.7
+   },
+   "GPU:11840": {
+    "cur": 10.2,
+    "peak": 16.7
+   },
+   "WebContent:11841": {
+    "cur": 26.7,
+    "peak": 28.5
+   },
+   "Networking:11842": {
+    "cur": 5.6,
+    "peak": 7.0
+   },
+   "total_cur": 68.8,
+   "total_peak": 79.9
+  },
+  "idle_wall_s": 10.18,
+  "cpu_idle_s": {
+   "app": 0.04,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.05,
+  "load_after": "18.03 16.58 14.56",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=99.1 screen=empty",
+   "TV_MEASURE setup_ms=241.8",
+   "TV_MEASURE window_built_ms=358.0",
+   "TV_MEASURE page_load_started_ms=540.9",
+   "TV_MEASURE page_load_finished_ms=546.6",
+   "TV_MEASURE dom_ready_ms=546.1 nav_start_ms=539.1 script_start_rel_ms=7.0 rust_recv_ms=547.1",
+   "TV_MEASURE content_ready_ms=546.1 rust_recv_ms=547.3",
+   "TV_MEASURE first_paint_ms=612.1 screen=empty rust_recv_ms=613.9"
+  ],
+  "rust_main_ms": 99.1,
+  "setup_ms": 241.8,
+  "window_built_ms": 358.0,
+  "page_load_started_ms": 540.9,
+  "dom_ready_ms": 546.1,
+  "content_ready_ms": 546.1,
+  "first_paint_ms": 612.1,
+  "run": 4
+ },
+ {
+  "screen": "epub",
+  "load_before": "18.03 16.58 14.56",
+  "mem_idle": {
+   "app:12203": {
+    "cur": 26.4,
+    "peak": 28.7
+   },
+   "GPU:12208": {
+    "cur": 13.1,
+    "peak": 23.9
+   },
+   "WebContent:12209": {
+    "cur": 84.8,
+    "peak": 101.4
+   },
+   "Networking:12210": {
+    "cur": 6.0,
+    "peak": 7.8
+   },
+   "total_cur": 130.3,
+   "total_peak": 161.8
+  },
+  "idle_wall_s": 10.22,
+  "cpu_idle_s": {
+   "app": 0.06,
+   "GPU": 0.01,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.08,
+  "mem_after_flip": {
+   "app:12203": {
+    "cur": 27.4,
+    "peak": 28.7
+   },
+   "GPU:12208": {
+    "cur": 17.4,
+    "peak": 23.9
+   },
+   "WebContent:12209": {
+    "cur": 89.5,
+    "peak": 135.1
+   },
+   "Networking:12210": {
+    "cur": 6.7,
+    "peak": 7.8
+   },
+   "total_cur": 141.0,
+   "total_peak": 195.5
+  },
+  "load_after": "11.71 15.15 14.13",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=158.5 screen=epub",
+   "TV_MEASURE setup_ms=509.1",
+   "TV_MEASURE window_built_ms=698.5",
+   "TV_MEASURE page_load_started_ms=774.8",
+   "TV_MEASURE page_load_finished_ms=781.3",
+   "TV_MEASURE dom_ready_ms=840.8 nav_start_ms=772.8 script_start_rel_ms=68.0 rust_recv_ms=842.3",
+   "TV_MEASURE log epub W=1104 H=700 scrollH=3660 scrollW=1104 pages=5 ruby=129 wm=vertical-rl fetch_ms=1.0 rust_recv_ms=876.7",
+   "TV_MEASURE content_ready_ms=875.8 rust_recv_ms=876.9",
+   "TV_MEASURE first_paint_ms=882.8 screen=epub rust_recv_ms=884.0",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17888.1",
+   "TV_MEASURE autoflip_done screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.12,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.93,\"med\":2,\"p95\":6,\"max\":8} next={\"n\":60,\"mean\":15.17,\"med\":15,\"p95\":17,\"max\":39} interval={\"n\":60,\"mean\":15.15,\"med\":15,\"p95\":17,\"max\":39} paint_over16=0 interval_over25=1 rust_recv_ms=36915.5"
+  ],
+  "rust_main_ms": 158.5,
+  "setup_ms": 509.1,
+  "window_built_ms": 698.5,
+  "page_load_started_ms": 774.8,
+  "dom_ready_ms": 840.8,
+  "content_ready_ms": 875.8,
+  "first_paint_ms": 882.8,
+  "autoflip": "screen=epub n=60 miss=0 js={\"n\":60,\"mean\":0.12,\"med\":0,\"p95\":1,\"max\":1} paint={\"n\":60,\"mean\":1.93,\"med\":2,\"p95\":6,\"max\":8} next={\"n\":60,\"mean\":15.17,\"med\":15,\"p95\":17,\"max\":39} interval={\"n\":60,\"mean\":15.15,\"med\":15,\"p95\":17,\"max\":39} paint_over16=0 interval_over25=1 rust_recv_ms=36915.5",
+  "run": 4
+ },
+ {
+  "screen": "jpeg",
+  "load_before": "11.41 15.03 14.10",
+  "mem_idle": {
+   "app:12383": {
+    "cur": 34.1,
+    "peak": 43.6
+   },
+   "GPU:12386": {
+    "cur": 10.8,
+    "peak": 17.4
+   },
+   "WebContent:12387": {
+    "cur": 45.9,
+    "peak": 360.6
+   },
+   "Networking:12388": {
+    "cur": 5.8,
+    "peak": 7.4
+   },
+   "total_cur": 96.6,
+   "total_peak": 429.0
+  },
+  "idle_wall_s": 10.19,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.02,
+  "mem_after_flip": {
+   "app:12383": {
+    "cur": 34.5,
+    "peak": 43.6
+   },
+   "GPU:12386": {
+    "cur": 16.0,
+    "peak": 17.4
+   },
+   "WebContent:12387": {
+    "cur": 96.7,
+    "peak": 360.6
+   },
+   "Networking:12388": {
+    "cur": 6.0,
+    "peak": 7.4
+   },
+   "total_cur": 153.2,
+   "total_peak": 429.0
+  },
+  "load_after": "7.68 13.63 13.62",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=118.3 screen=jpeg",
+   "TV_MEASURE setup_ms=257.0",
+   "TV_MEASURE window_built_ms=408.5",
+   "TV_MEASURE page_load_started_ms=491.3",
+   "TV_MEASURE page_load_finished_ms=497.7",
+   "TV_MEASURE dom_ready_ms=497.2 nav_start_ms=489.2 script_start_rel_ms=8.0 rust_recv_ms=498.3",
+   "TV_MEASURE image_first_decode_ms=128.0 rust_recv_ms=627.2",
+   "TV_MEASURE content_ready_ms=626.2 rust_recv_ms=627.6",
+   "TV_MEASURE first_paint_ms=658.2 screen=jpeg rust_recv_ms=660.4",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17665.3",
+   "TV_MEASURE autoflip_done screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":1.12,\"med\":1,\"p95\":2,\"max\":5} paint={\"n\":60,\"mean\":34.02,\"med\":33,\"p95\":39,\"max\":46} next={\"n\":60,\"mean\":48.15,\"med\":48,\"p95\":50,\"max\":58} interval={\"n\":60,\"mean\":48.12,\"med\":48,\"p95\":50,\"max\":58} paint_over16=60 interval_over25=60 rust_recv_ms=38658.2"
+  ],
+  "rust_main_ms": 118.3,
+  "setup_ms": 257.0,
+  "window_built_ms": 408.5,
+  "page_load_started_ms": 491.3,
+  "dom_ready_ms": 497.2,
+  "content_ready_ms": 626.2,
+  "first_paint_ms": 658.2,
+  "autoflip": "screen=jpeg n=60 miss=0 js={\"n\":60,\"mean\":1.12,\"med\":1,\"p95\":2,\"max\":5} paint={\"n\":60,\"mean\":34.02,\"med\":33,\"p95\":39,\"max\":46} next={\"n\":60,\"mean\":48.15,\"med\":48,\"p95\":50,\"max\":58} interval={\"n\":60,\"mean\":48.12,\"med\":48,\"p95\":50,\"max\":58} paint_over16=60 interval_over25=60 rust_recv_ms=38658.2",
+  "run": 4
+ },
+ {
+  "screen": "heic",
+  "load_before": "7.68 13.63 13.62",
+  "mem_idle": {
+   "app:12508": {
+    "cur": 32.3,
+    "peak": 38.1
+   },
+   "GPU:12512": {
+    "cur": 10.8,
+    "peak": 17.3
+   },
+   "WebContent:12513": {
+    "cur": 43.8,
+    "peak": 363.0
+   },
+   "Networking:12515": {
+    "cur": 5.9,
+    "peak": 7.7
+   },
+   "total_cur": 92.8,
+   "total_peak": 426.1
+  },
+  "idle_wall_s": 10.15,
+  "cpu_idle_s": {
+   "app": 0.02,
+   "GPU": 0.0,
+   "WebContent": 0.01,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.04,
+  "mem_after_flip": {
+   "app:12508": {
+    "cur": 33.2,
+    "peak": 38.1
+   },
+   "GPU:12512": {
+    "cur": 17.2,
+    "peak": 17.4
+   },
+   "WebContent:12513": {
+    "cur": 88.9,
+    "peak": 363.0
+   },
+   "Networking:12515": {
+    "cur": 6.5,
+    "peak": 7.7
+   },
+   "total_cur": 145.8,
+   "total_peak": 426.2
+  },
+  "load_after": "17.66 15.27 14.22",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=96.8 screen=heic",
+   "TV_MEASURE setup_ms=230.9",
+   "TV_MEASURE window_built_ms=358.2",
+   "TV_MEASURE page_load_started_ms=483.2",
+   "TV_MEASURE page_load_finished_ms=489.8",
+   "TV_MEASURE dom_ready_ms=555.8 nav_start_ms=479.8 script_start_rel_ms=76.0 rust_recv_ms=557.7",
+   "TV_MEASURE image_first_decode_ms=144.0 rust_recv_ms=931.3",
+   "TV_MEASURE content_ready_ms=701.8 rust_recv_ms=931.6",
+   "TV_MEASURE first_paint_ms=808.8 screen=heic rust_recv_ms=931.8",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17815.7",
+   "TV_MEASURE autoflip_done screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.33,\"med\":2,\"p95\":3,\"max\":6} paint={\"n\":60,\"mean\":109.02,\"med\":107,\"p95\":130,\"max\":141} next={\"n\":60,\"mean\":130.78,\"med\":131,\"p95\":150,\"max\":216} interval={\"n\":60,\"mean\":130.72,\"med\":131,\"p95\":150,\"max\":216} paint_over16=60 interval_over25=60 rust_recv_ms=43803.8"
+  ],
+  "rust_main_ms": 96.8,
+  "setup_ms": 230.9,
+  "window_built_ms": 358.2,
+  "page_load_started_ms": 483.2,
+  "dom_ready_ms": 555.8,
+  "content_ready_ms": 701.8,
+  "first_paint_ms": 808.8,
+  "autoflip": "screen=heic n=60 miss=0 js={\"n\":60,\"mean\":2.33,\"med\":2,\"p95\":3,\"max\":6} paint={\"n\":60,\"mean\":109.02,\"med\":107,\"p95\":130,\"max\":141} next={\"n\":60,\"mean\":130.78,\"med\":131,\"p95\":150,\"max\":216} interval={\"n\":60,\"mean\":130.72,\"med\":131,\"p95\":150,\"max\":216} paint_over16=60 interval_over25=60 rust_recv_ms=43803.8",
+  "run": 4
+ },
+ {
+  "screen": "pdf",
+  "load_before": "22.81 16.38 14.62",
+  "mem_idle": {
+   "app:13121": {
+    "cur": 47.7,
+    "peak": 55.5
+   },
+   "GPU:13126": {
+    "cur": 10.9,
+    "peak": 24.4
+   },
+   "WebContent:13127": {
+    "cur": 57.6,
+    "peak": 91.4
+   },
+   "Networking:13129": {
+    "cur": 5.7,
+    "peak": 7.3
+   },
+   "total_cur": 121.9,
+   "total_peak": 178.6
+  },
+  "idle_wall_s": 10.29,
+  "cpu_idle_s": {
+   "app": 0.01,
+   "GPU": 0.0,
+   "WebContent": 0.0,
+   "Networking": 0.0
+  },
+  "cpu_idle_total_s": 0.01,
+  "mem_after_flip": {
+   "app:13121": {
+    "cur": 48.8,
+    "peak": 55.5
+   },
+   "GPU:13126": {
+    "cur": 21.3,
+    "peak": 27.3
+   },
+   "WebContent:13127": {
+    "cur": 71.2,
+    "peak": 106.3
+   },
+   "Networking:13129": {
+    "cur": 6.4,
+    "peak": 7.3
+   },
+   "total_cur": 147.7,
+   "total_peak": 196.4
+  },
+  "load_after": "28.04 18.46 15.45",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=114.0 screen=pdf",
+   "TV_MEASURE setup_ms=249.2",
+   "TV_MEASURE window_built_ms=440.2",
+   "TV_MEASURE page_load_started_ms=551.4",
+   "TV_MEASURE page_load_finished_ms=558.0",
+   "TV_MEASURE dom_ready_ms=557.1 nav_start_ms=543.1 script_start_rel_ms=14.0 rust_recv_ms=558.7",
+   "TV_MEASURE pdf_render page=0 rust_ms=26.5 max=1040x1472",
+   "TV_MEASURE pdf_info_ms=151.0 pdfium_load_doc_ms=13.4 pdf_first_page_total_ms=47.0 canvas=1040x1472 pages=11 rust_recv_ms=766.5",
+   "TV_MEASURE content_ready_ms=772.1 rust_recv_ms=773.6",
+   "TV_MEASURE first_paint_ms=775.1 screen=pdf rust_recv_ms=777.1",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=19.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=15.4 max=1040x1472",
+   "TV_MEASURE autoflip_start n=60 rust_recv_ms=17781.5",
+   "TV_MEASURE pdf_render page=3 rust_ms=15.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=13.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=15.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=15.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=16.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=17.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=12.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=20.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=20.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=21.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=15.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=12.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=16.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=16.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=14.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=18.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=64.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=17.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=22.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=18.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=17.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=12.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=11.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=15.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=14.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=16.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=15.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=9.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=14.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=16.6 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=17.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=15.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=13.8 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=11.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=18.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=14.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=19.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=27.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=12.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=17.4 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=17.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=22.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=23.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=20.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=19.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=25.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=7 rust_ms=19.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=8 rust_ms=19.5 max=1040x1472",
+   "TV_MEASURE pdf_render page=9 rust_ms=16.1 max=1040x1472",
+   "TV_MEASURE pdf_render page=10 rust_ms=10.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=0 rust_ms=16.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=1 rust_ms=18.7 max=1040x1472",
+   "TV_MEASURE pdf_render page=2 rust_ms=14.9 max=1040x1472",
+   "TV_MEASURE pdf_render page=3 rust_ms=17.0 max=1040x1472",
+   "TV_MEASURE pdf_render page=4 rust_ms=14.2 max=1040x1472",
+   "TV_MEASURE pdf_render page=5 rust_ms=10.3 max=1040x1472",
+   "TV_MEASURE pdf_render page=6 rust_ms=21.5 max=1040x1472",
+   "TV_MEASURE autoflip_done screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":0.52,\"med\":1,\"p95\":1,\"max\":2} paint={\"n\":60,\"mean\":0.83,\"med\":1,\"p95\":1,\"max\":2} next={\"n\":60,\"mean\":16.83,\"med\":15,\"p95\":36,\"max\":82} interval={\"n\":60,\"mean\":16.85,\"med\":15,\"p95\":36,\"max\":82} paint_over16=0 interval_over25=3 rust_recv_ms=36901.2",
+   "TV_MEASURE pdf_render page=7 rust_ms=15.6 max=1040x1472"
+  ],
+  "rust_main_ms": 114.0,
+  "setup_ms": 249.2,
+  "window_built_ms": 440.2,
+  "page_load_started_ms": 551.4,
+  "dom_ready_ms": 557.1,
+  "content_ready_ms": 772.1,
+  "first_paint_ms": 775.1,
+  "autoflip": "screen=pdf n=60 miss=0 js={\"n\":60,\"mean\":0.52,\"med\":1,\"p95\":1,\"max\":2} paint={\"n\":60,\"mean\":0.83,\"med\":1,\"p95\":1,\"max\":2} next={\"n\":60,\"mean\":16.83,\"med\":15,\"p95\":36,\"max\":82} interval={\"n\":60,\"mean\":16.85,\"med\":15,\"p95\":36,\"max\":82} paint_over16=0 interval_over25=3 rust_recv_ms=36901.2",
+  "run": 4
+ }
+]

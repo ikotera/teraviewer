@@ -1,0 +1,55 @@
+[
+ {
+  "screen": "empty",
+  "load_before": "53.17 35.88 25.71",
+  "mem_idle": {
+   "app:17438": {
+    "cur": 27.8,
+    "peak": 30.3
+   },
+   "GPU:17447": {
+    "cur": 12.2,
+    "peak": 20.6
+   },
+   "WebContent:17448": {
+    "cur": 28.1,
+    "peak": 43.3
+   },
+   "Networking:17451": {
+    "cur": 6.5,
+    "peak": 7.6
+   },
+   "total_cur": 74.6,
+   "total_peak": 101.8
+  },
+  "idle_wall_s": 10.17,
+  "cpu_idle_s": {
+   "app": 0.02,
+   "GPU": 0.0,
+   "WebContent": 0.03,
+   "Networking": 0.01
+  },
+  "cpu_idle_total_s": 0.06,
+  "load_after": "61.00 38.42 26.79",
+  "webkit_left_after_exit": [],
+  "app_alive_after_exit": false,
+  "log": [
+   "TV_MEASURE rust_main_ms=198.2 screen=empty",
+   "TV_MEASURE setup_ms=594.1",
+   "TV_MEASURE window_built_ms=1262.8",
+   "TV_MEASURE page_load_started_ms=2022.6",
+   "TV_MEASURE page_load_finished_ms=2129.7",
+   "TV_MEASURE dom_ready_ms=2133.2 nav_start_ms=1998.2 script_start_rel_ms=135.0 rust_recv_ms=2134.6",
+   "TV_MEASURE content_ready_ms=2133.2 rust_recv_ms=2134.9",
+   "TV_MEASURE first_paint_ms=2148.2 screen=empty rust_recv_ms=2149.0"
+  ],
+  "rust_main_ms": 198.2,
+  "setup_ms": 594.1,
+  "window_built_ms": 1262.8,
+  "page_load_started_ms": 2022.6,
+  "dom_ready_ms": 2133.2,
+  "content_ready_ms": 2133.2,
+  "first_paint_ms": 2148.2,
+  "run": 0
+ }
+]
