@@ -1,0 +1,118 @@
+/* 読書の窓（S6。画像の本。参照アプリ: プレビュー。上にツールバー、左にサムネール、下にページの帯） */
+:root {
+  --stage-bg: #e8e8eb;
+  --thumb-sel: #0062d6;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --stage-bg: #161618;
+    --thumb-sel: #3b8cff;
+  }
+}
+
+#viewer { display: flex; flex-direction: column; height: 100vh; }
+
+/* ---------------------------------------------------------------- ツールバー */
+#toolbar {
+  height: 52px;
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px 0 80px; /* 左は信号機のボタンの場所 */
+  border-bottom: 1px solid var(--sep);
+  background: var(--bg);
+  z-index: 5;
+}
+.tb-left { display: flex; align-items: center; }
+.tb-title { flex: 1; min-width: 0; display: flex; align-items: baseline; gap: 8px; overflow: hidden; }
+#title { font-size: 13px; font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#tb-page { color: var(--text2); font-size: 12px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tb-btn {
+  border: 0; background: transparent; height: 26px; min-width: 30px; border-radius: 6px; padding: 0 6px;
+  display: flex; align-items: center; justify-content: center; color: var(--text2); font-size: 12px; white-space: nowrap;
+}
+.tb-btn svg { width: 17px; height: 15px; }
+.tb-btn:hover { background: var(--hover); }
+.tb-btn.on { background: var(--field-bg); color: var(--text); }
+.tb-btn.wide { padding: 0 8px; background: var(--field-bg); color: var(--text); height: 24px; }
+.seg { display: flex; background: var(--field-bg); border-radius: 6px; padding: 2px; }
+.seg button {
+  border: 0; background: transparent; min-width: 28px; height: 22px; border-radius: 4px; padding: 0 4px;
+  display: flex; align-items: center; justify-content: center; color: var(--text2); font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.seg button svg { width: 14px; height: 14px; fill: currentColor; }
+.seg button.on { background: var(--bg); color: var(--text); box-shadow: 0 0 0 0.5px rgba(0,0,0,.12), 0 1px 2px rgba(0,0,0,.12); }
+.seg.zoom #zoom-fit { min-width: 44px; color: var(--text); }
+.seg button:disabled { opacity: 0.4; }
+
+/* ---------------------------------------------------------------- 本体 */
+#body { flex: 1; min-height: 0; display: flex; position: relative; }
+#scroller {
+  flex: 1; min-width: 0; overflow: auto; position: relative; outline: none;
+  background: var(--stage-bg);
+}
+#scroller.grab { cursor: grab; }
+#scroller.grabbing { cursor: grabbing; }
+#sheet { position: relative; margin: 0 auto; transform-origin: 0 0; }
+.pg { position: absolute; display: block; background: var(--stage-bg); }
+.pg.blank { background: rgba(127, 127, 127, 0.12); }
+#msg {
+  position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+  color: var(--text2); font-size: 13px; pointer-events: none;
+}
+
+/* サムネール（プレビューのサイドバー） */
+#thumbs {
+  width: 170px; flex: none; overflow-y: auto; overflow-x: hidden; position: relative;
+  background: var(--sidebar-bg); border-right: 1px solid var(--sep); outline: none;
+}
+#thumbs-spacer { position: relative; width: 100%; }
+.th {
+  position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
+  padding-bottom: 4px;
+}
+.th .box { display: flex; align-items: flex-end; justify-content: center; width: 120px; height: 150px; }
+.th img { max-width: 120px; max-height: 150px; display: block; box-shadow: var(--shadow); background: var(--cover-empty); }
+.th img.loading { width: 106px; height: 150px; }
+.th .num { font-size: 11px; color: var(--text2); margin-top: 5px; padding: 0 6px; border-radius: 4px; font-variant-numeric: tabular-nums; }
+.th.cur img { outline: 3px solid var(--thumb-sel); outline-offset: 2px; }
+.th.cur .num { background: var(--sel-bg); color: var(--sel-text); } /* 白い文字とのコントラスト比 5.65（ダーク 6.15） */
+
+/* ---------------------------------------------------------------- ページの帯 */
+#pagebar {
+  height: 34px; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 14px;
+  border-top: 1px solid var(--sep); background: var(--bg); z-index: 5;
+}
+#slider { flex: 1; min-width: 60px; accent-color: var(--sel-bg); }
+#pageno { font-size: 12px; color: var(--text); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 84px; text-align: right; }
+.version { font-size: 11px; color: var(--text2); white-space: nowrap; }
+
+/* 全画面（R-013）: ツールバー・ページの帯を隠し、マウスを上端に寄せたときだけ重ねて出す */
+body.fs #toolbar, body.fs #pagebar {
+  position: fixed; left: 0; right: 0; opacity: 0; pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+body.fs #toolbar { top: 0; padding-left: 12px; }
+body.fs #pagebar { bottom: 0; }
+body.fs.peek #toolbar, body.fs.peek #pagebar { opacity: 0.97; pointer-events: auto; }
+body.fs #thumbs { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  body.fs #toolbar, body.fs #pagebar { transition: none; }
+}
+body.fs-instant #toolbar, body.fs-instant #pagebar { transition: none; }
+
+/* ---------------------------------------------------------------- 仮の画面（EPUB・PDF。S7・S8 まで） */
+#placeholder { display: flex; flex-direction: column; height: 100vh; }
+#placeholder[hidden] { display: none; }
+#placeholder .bar { height: 52px; flex: none; border-bottom: 1px solid var(--sep); }
+#placeholder .page { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; padding: 32px; }
+#placeholder .card { max-width: 520px; width: 100%; }
+#placeholder h1 { font-size: 22px; margin: 0 0 4px; -webkit-user-select: text; user-select: text; }
+#placeholder .author { color: var(--text2); margin-bottom: 22px; }
+#placeholder .note { padding: 12px 14px; border-radius: 8px; background: var(--field-bg); margin-bottom: 18px; }
+#placeholder dl { display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; margin: 0; font-size: 12px; }
+#placeholder dt { color: var(--text2); }
+#placeholder dd { margin: 0; word-break: break-all; -webkit-user-select: text; user-select: text; }
+.ph-version { position: fixed; right: 14px; bottom: 10px; font-size: 11px; color: var(--text2); }

@@ -1,19 +1,908 @@
-// 読書の窓（S5 は題名と「表示は S6〜S8 で作る」だけの仮の画面。開いた日時は Rust が記録済み）
+// 読書の窓（S6。画像の本: 単体の画像・フォルダ・zip・rar。参照アプリ: プレビュー）。
+// - 並べ方（単ページ・見開き・連続スクロール・自動）、見開きの組み合わせ、開きの向き、矢印のキーの向き、先読みの範囲は
+//   Rust（tv_core::view）が決め、reader_layout で受け取る。ここはその結果を描くだけ。
+// - ページの画像は tvpage://localhost/<窓の番号>/<ページ>?w=&h=… で、枠（装置の画素）に縮小済みのものを受け取り、
+//   ImageBitmap にして持つ（先読み）。めくりは canvas に drawImage するだけ（1 フレームに収める）。
+// - キーの連打: 今のページ（番号の表示）はすぐ進め、画像は最後の要求を優先する（Rust が範囲の外の古い要求を 409 で断る）。
+// - EPUB・PDF は S7・S8 まで仮の画面（題名と情報）。
 'use strict';
-(function () {
-  const b = TV.extra || {};
-  applyStrings(document);
-  const $ = (id) => document.getElementById(id);
-  $('title').textContent = b.title || '';
-  $('author').textContent = b.authors || t('book.noAuthor');
-  $('kind').textContent = t('kind.' + b.kind);
-  $('pages').textContent = b.pages != null ? String(b.pages) : '—';
-  $('path').textContent = b.path || '';
-  $('opened').textContent = b.opened ? new Intl.DateTimeFormat(TV.lang || 'ja', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(b.opened)) : '—';
-  $('version').textContent = fmt('app.version', { version: TV.version });
-  document.title = b.title || 'teraviewer';
-  afterNextPaint().then(() => report(`reader_first_paint row=${b.row}`));
+
+const B = TV.extra || {};
+const $ = (id) => document.getElementById(id);
+applyStrings(document);
+document.title = B.title || 'teraviewer';
+
+if (!B.sid) {
+  showPlaceholder();
+} else {
+  startViewer();
+}
+
+function showPlaceholder() {
+  $('placeholder').hidden = false;
+  $('ph-title').textContent = B.title || '';
+  $('ph-author').textContent = B.authors || t('book.noAuthor');
+  $('ph-kind').textContent = t('kind.' + B.kind);
+  $('ph-pages').textContent = B.pages != null ? String(B.pages) : '—';
+  $('ph-path').textContent = B.path || '';
+  $('ph-opened').textContent = B.opened ? new Intl.DateTimeFormat(TV.lang || 'ja', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(B.opened)) : '—';
+  $('ph-version').textContent = fmt('app.version', { version: TV.version });
+  if (B.error) $('ph-note').textContent = fmt('reader.openError', { message: B.error });
+  afterNextPaint().then(() => report(`reader_first_paint row=${B.row} placeholder=1`));
   if (TV.env && TV.env.contrast) {
-    sleep(500).then(() => report('contrast_reader ' + JSON.stringify(checkContrast(['h1', '.author', '.note', 'dt', 'dd', '.version']))));
+    sleep(500).then(() => report('contrast_reader ' + JSON.stringify(checkContrast(['h1', '.author', '.note', 'dt', 'dd', '.ph-version']))));
   }
-})();
+}
+
+function startViewer() {
+  const scroller = $('scroller');
+  const sheet = $('sheet');
+  const thumbsEl = $('thumbs');
+  const thumbsSpacer = $('thumbs-spacer');
+  const slider = $('slider');
+  const env = TV.env || {};
+  const PAGE_BASE = convertFileSrc('', 'tvpage'); // macOS: tvpage://localhost/
+  const WIRE = env.wire || 'rgba';
+  const DEFAULT_DIMS = [1000, 1414];
+
+  const S = {
+    sid: B.sid,
+    n: B.page_count,
+    dims: B.dims || [],
+    settings: B.settings, // { layout: null|'single'|…, direction, cover_single, crop }
+    L: null, // reader_layout の結果
+    si: 0, // 今の組み合わせ（ページ送りのモード）
+    page: B.start_page || 0, // 今のページ（連続スクロールでも）
+    zoom: { mode: 'fit', factor: 1 },
+    thumbs: false,
+    fs: false,
+    seq: 0,
+    pending: false, // 今の組み合わせの画像を待っている
+    firstShown: false,
+  };
+
+  // ページの画像（ImageBitmap）: page → { bmp, w, h, cw, ch（中身の元の画素）, crop, full }
+  const cache = new Map();
+  const inflight = new Map(); // key → true
+  const errors = new Set();
+  const M = { // 計測
+    fetch: [], decode: [], render: [], encode: [], wait: [], bytes: 0, requests: 0, stale: 0,
+    flips: 0, hits: 0, misses: 0, dom: [], paint: [], missWait: [], pendingFlip: null,
+  };
+
+  $('viewer').hidden = false;
+  $('title').textContent = B.title || '';
+  $('version').textContent = fmt('app.version', { version: TV.version });
+  slider.max = String(Math.max(1, S.n));
+
+  // ------------------------------------------------------------ 寸法と並べ方
+
+  const dpr = () => window.devicePixelRatio || 1;
+  const viewSize = () => [scroller.clientWidth || 800, scroller.clientHeight || 600];
+  const isCont = () => S.L && S.L.layout === 'continuous';
+
+  function contentDims(p) {
+    const c = cache.get(p);
+    if (c && c.crop === S.settings.crop && c.cw > 0) return [c.cw, c.ch];
+    const d = S.dims[p];
+    return d ? d : DEFAULT_DIMS;
+  }
+
+  function pageBytesEstimate() {
+    const [vw, vh] = viewSize();
+    const h = vh * dpr();
+    return Math.round(Math.min(vw * dpr(), h * 0.72) * h * 4);
+  }
+
+  async function relayout() {
+    const [vw, vh] = viewSize();
+    S.L = await invoke('reader_layout', { sid: S.sid, width: vw, height: vh, pageBytes: pageBytesEstimate() });
+    S.si = spreadOf(S.page);
+    renderToolbar();
+  }
+
+  function spreadOf(page) {
+    const sp = S.L.spreads;
+    let lo = 0, hi = sp.length - 1;
+    while (lo < hi) { // 最後のページが page 以上の最初の組み合わせ
+      const mid = (lo + hi) >> 1;
+      if (sp[mid][sp[mid].length - 1] < page) lo = mid + 1; else hi = mid;
+    }
+    return Math.max(0, lo);
+  }
+
+  /** 見開き・単ページの 1 組の配置（CSS の画素）。高さを揃えて横に並べる */
+  function spreadGeom(si) {
+    const pages = S.L.visual[si] || [];
+    const ds = pages.map(contentDims);
+    const aspects = ds.map(([w, h]) => w / Math.max(1, h));
+    const A = aspects.reduce((s, a) => s + a, 0) || 0.7;
+    const [vw, vh] = viewSize();
+    const fitH = Math.min(vh, vw / A);
+    let H;
+    switch (S.zoom.mode) {
+      case 'width': H = vw / A; break;
+      case 'actual': H = ds[0] ? ds[0][1] / dpr() : fitH; break;
+      case 'custom': H = fitH * S.zoom.factor; break;
+      default: H = fitH;
+    }
+    H = Math.max(40, H);
+    const widths = aspects.map((a) => a * H);
+    return { pages, H, widths, totalW: widths.reduce((s, w) => s + w, 0), fitH, srcH: ds[0] ? ds[0][1] : 0 };
+  }
+
+  /** 連続スクロールの配置（ページごとの位置と大きさ） */
+  let CG = null;
+  function contGeom() {
+    const [vw, vh] = viewSize();
+    const pad = 12, gap = 10;
+    const xs = [], ys = [], ws = [], hs = [];
+    let y = pad, maxW = 0;
+    for (let p = 0; p < S.n; p++) {
+      const [w, h] = contentDims(p);
+      const a = w / Math.max(1, h);
+      const fit = Math.min(vw - 2 * pad, (vh - 2 * pad) * a);
+      let pw;
+      switch (S.zoom.mode) {
+        case 'width': pw = vw - 2 * pad; break;
+        case 'actual': pw = w / dpr(); break;
+        case 'custom': pw = fit * S.zoom.factor; break;
+        default: pw = fit;
+      }
+      pw = Math.max(20, pw);
+      const ph = pw / a;
+      ws.push(pw); hs.push(ph); ys.push(y);
+      y += ph + gap;
+      maxW = Math.max(maxW, pw);
+    }
+    const sheetW = Math.max(vw, maxW + 2 * pad);
+    for (let p = 0; p < S.n; p++) xs.push((sheetW - ws[p]) / 2);
+    CG = { xs, ys, ws, hs, sheetW, sheetH: y - gap + pad };
+    return CG;
+  }
+
+  function pageAtY(y) {
+    if (!CG) return 0;
+    let lo = 0, hi = S.n - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (CG.ys[mid] <= y) lo = mid; else hi = mid - 1;
+    }
+    return lo;
+  }
+
+  // ------------------------------------------------------------ 画像の要求
+
+  function windowBounds() {
+    if (!S.L) return [S.page, S.page];
+    if (isCont()) {
+      const lo = Math.max(0, S.page - 2);
+      return [lo, Math.min(S.n - 1, S.page + 2 + S.L.ahead * 2)];
+    }
+    const sp = S.L.spreads;
+    const a = Math.max(0, S.si - S.L.behind), b = Math.min(sp.length - 1, S.si + S.L.ahead);
+    return [sp[a][0], sp[b][sp[b].length - 1]];
+  }
+
+  function goodEnough(p, needW, needH) {
+    const c = cache.get(p);
+    if (!c || c.crop !== S.settings.crop) return false;
+    return c.full || (c.w >= needW * 0.85 && c.h >= needH * 0.85) || (c.w >= needW * 0.85 && c.h >= needH * 0.5) || (c.h >= needH * 0.85 && c.w >= needW * 0.5);
+  }
+
+  function request(p, cssW, cssH) {
+    if (p < 0 || p >= S.n || errors.has(p)) return;
+    const w = Math.max(16, Math.ceil(cssW * dpr()));
+    const h = Math.max(16, Math.ceil(cssH * dpr()));
+    if (goodEnough(p, w, h)) return;
+    const crop = S.settings.crop;
+    const key = `${p}|${crop ? 1 : 0}`;
+    const want = inflight.get(key);
+    if (want && want.w >= w * 0.85 && want.h >= h * 0.85) return;
+    const [lo, hi] = windowBounds();
+    const seq = ++S.seq;
+    const url = `${PAGE_BASE}${S.sid}/${p}?w=${w}&h=${h}&crop=${crop ? 1 : 0}&fmt=${WIRE}&cur=${S.page}&lo=${lo}&hi=${hi}&seq=${seq}`;
+    inflight.set(key, { w, h, seq });
+    M.requests++;
+    const t0 = performance.now();
+    fetch(url).then(async (res) => {
+      if (res.status === 409) { M.stale++; return; }
+      if (res.status === 404) return;
+      if (!res.ok) { errors.add(p); drawCurrent(); return; }
+      const hdr = (k) => parseFloat(res.headers.get(k) || 'NaN');
+      let bmp, bw, bh;
+      let tFetched;
+      if (WIRE === 'rgba') {
+        const buf = await res.arrayBuffer();
+        tFetched = performance.now();
+        const dv = new DataView(buf);
+        bw = dv.getUint32(4, true); bh = dv.getUint32(8, true);
+        bmp = await createImageBitmap(new ImageData(new Uint8ClampedArray(buf, 16, bw * bh * 4), bw, bh));
+        M.bytes += buf.byteLength;
+      } else {
+        const blob = await res.blob();
+        tFetched = performance.now();
+        bmp = await createImageBitmap(blob);
+        bw = bmp.width; bh = bmp.height;
+        M.bytes += blob.size;
+      }
+      const t2 = performance.now();
+      M.fetch.push(tFetched - t0); M.decode.push(t2 - tFetched);
+      const r = hdr('X-Render-Ms'); if (!isNaN(r)) M.render.push(r);
+      const e = hdr('X-Encode-Ms'); if (!isNaN(e)) M.encode.push(e);
+      const wt = hdr('X-Wait-Ms'); if (!isNaN(wt)) M.wait.push(wt);
+      const cw = hdr('X-Content-W'), ch = hdr('X-Content-H');
+      const full = res.headers.get('X-Full') === '1';
+      if (crop !== S.settings.crop) { bmp.close(); return; }
+      const old = cache.get(p);
+      if (old && old.bmp !== bmp) {
+        // 小さい方を残さない（大きい画像が後から来たら入れ替える）
+        if (old.crop === crop && old.w >= bw && old.h >= bh) { bmp.close(); return; }
+        old.bmp.close();
+      }
+      const dimsChanged = !old || old.cw !== cw || old.ch !== ch;
+      cache.set(p, { bmp, w: bw, h: bh, cw: isNaN(cw) ? bw : cw, ch: isNaN(ch) ? bh : ch, crop, full });
+      onArrive(p, dimsChanged && crop);
+    }).catch((err) => {
+      report(`js_error page_fetch p=${p} ${err}`);
+    }).finally(() => {
+      const cur = inflight.get(key);
+      if (cur && cur.seq === seq) inflight.delete(key);
+    });
+  }
+
+  function onArrive(p, aspectChanged) {
+    if (isCont()) {
+      if (aspectChanged) { const anchor = anchorOf(); contGeom(); layoutSheetCont(); restoreAnchor(anchor); }
+      drawCont();
+      return;
+    }
+    const cur = S.L.visual[S.si] || [];
+    if (cur.includes(p)) drawCurrent();
+  }
+
+  /** 今の範囲の画像を、今に近い順（今の組 → 先 → 前）に求め、範囲の外の画像を捨てる */
+  function prefetch() {
+    if (!S.L) return;
+    if (isCont()) {
+      const [lo, hi] = windowBounds();
+      const order = [];
+      for (let p = S.page; p <= hi; p++) order.push(p);
+      for (let p = S.page - 1; p >= lo; p--) order.push(p);
+      for (const p of order) request(p, CG.ws[p], CG.hs[p]);
+    } else {
+      const sp = S.L.spreads;
+      const order = [S.si];
+      for (let k = 1; k <= S.L.ahead; k++) if (S.si + k < sp.length) order.push(S.si + k);
+      for (let k = 1; k <= S.L.behind; k++) if (S.si - k >= 0) order.push(S.si - k);
+      for (const si of order) {
+        const g = spreadGeom(si);
+        g.pages.forEach((p, i) => request(p, g.widths[i], g.H));
+      }
+    }
+    evict();
+  }
+
+  function evict() {
+    const [lo, hi] = windowBounds();
+    const keep = new Set(isCont() ? visibleRange() : (S.L.visual[S.si] || []));
+    for (const [p, c] of cache) {
+      if ((p < lo || p > hi) && !keep.has(p)) { c.bmp.close(); cache.delete(p); }
+    }
+  }
+
+  // ------------------------------------------------------------ 描画（ページ送り）
+
+  const pagePool = [];
+  function canvasFor(i) {
+    while (pagePool.length <= i) {
+      const c = document.createElement('canvas');
+      c.className = 'pg';
+      sheet.appendChild(c);
+      pagePool.push(c);
+    }
+    return pagePool[i];
+  }
+
+  function paint(cv, p, cssX, cssY, cssW, cssH) {
+    cv.style.left = cssX + 'px';
+    cv.style.top = cssY + 'px';
+    cv.style.width = cssW + 'px';
+    cv.style.height = cssH + 'px';
+    cv.hidden = false;
+    const c = cache.get(p);
+    if (!c || c.crop !== S.settings.crop) {
+      if (cv.dataset.p !== String(p)) { cv.width = 1; cv.height = 1; cv.dataset.p = String(p); cv.dataset.b = ''; }
+      cv.classList.add('blank');
+      return false;
+    }
+    const id = `${p}|${c.w}x${c.h}|${c.crop}`;
+    if (cv.dataset.b !== id) {
+      if (cv.width !== c.w || cv.height !== c.h) { cv.width = c.w; cv.height = c.h; }
+      const ctx = cv.getContext('2d', { alpha: false });
+      ctx.drawImage(c.bmp, 0, 0);
+      cv.dataset.b = id;
+      cv.dataset.p = String(p);
+    }
+    cv.classList.remove('blank');
+    return true;
+  }
+
+  function allReady(si) {
+    return (S.L.visual[si] || []).every((p) => { const c = cache.get(p); return (c && c.crop === S.settings.crop) || errors.has(p); });
+  }
+
+  /** 今の組み合わせを描く。画像が揃っていなければ（揃うまで前の絵を残して）false */
+  function drawCurrent(force) {
+    if (!S.L || isCont()) return false;
+    if (!force && !allReady(S.si)) {
+      S.pending = true;
+      showMsg(S.firstShown ? '' : t('reader.loading'), 300);
+      return false;
+    }
+    const g = spreadGeom(S.si);
+    const [vw, vh] = viewSize();
+    const sw = Math.max(vw, g.totalW), sh = Math.max(vh, g.H);
+    sheet.style.width = sw + 'px';
+    sheet.style.height = sh + 'px';
+    let x = (sw - g.totalW) / 2;
+    const y = (sh - g.H) / 2;
+    let ok = true;
+    g.pages.forEach((p, i) => { ok = paint(canvasFor(i), p, x, y, g.widths[i], g.H) && ok; x += g.widths[i]; });
+    for (let i = g.pages.length; i < pagePool.length; i++) pagePool[i].hidden = true;
+    S.pending = false;
+    const errs = g.pages.filter((p) => errors.has(p));
+    showMsg(errs.length ? t('reader.pageError') : '');
+    updateZoomLabel(g);
+    scroller.classList.toggle('grab', sw > vw + 1 || sh > vh + 1);
+    if (!S.firstShown && ok) {
+      S.firstShown = true;
+      sleep(3000).then(() => report('reader_malloc {malloc}'));
+      afterNextPaint().then(() => report(`reader_first_page sid=${S.sid} page=${S.page} layout=${S.L.layout} wire=${WIRE} visibility=${document.visibilityState} dpr=${dpr()} view=${viewSize().join('x')} bmp=${g.pages.map((p) => { const c = cache.get(p); return c ? c.w + 'x' + c.h : '-'; }).join(',')}`));
+    }
+    if (M.pendingFlip && ok) {
+      M.missWait.push(performance.now() - M.pendingFlip);
+      M.pendingFlip = null;
+    }
+    return ok;
+  }
+
+  let msgTimer = null;
+  function showMsg(text, delay) {
+    clearTimeout(msgTimer);
+    const el = $('msg');
+    if (!text) { el.hidden = true; return; }
+    msgTimer = setTimeout(() => { el.textContent = text; el.hidden = false; }, delay || 0);
+  }
+
+  // ------------------------------------------------------------ 描画（連続スクロール）
+
+  const contPool = new Map(); // page → canvas
+  function layoutSheetCont() {
+    sheet.style.width = CG.sheetW + 'px';
+    sheet.style.height = CG.sheetH + 'px';
+  }
+
+  function visibleRange() {
+    if (!CG) return [];
+    const top = scroller.scrollTop, vh = scroller.clientHeight;
+    const a = pageAtY(top - vh * 0.5), b = pageAtY(top + vh * 1.5);
+    const out = [];
+    for (let p = a; p <= b; p++) out.push(p);
+    return out;
+  }
+
+  function drawCont() {
+    if (!CG) return;
+    const vis = visibleRange();
+    const set = new Set(vis);
+    for (const [p, cv] of contPool) if (!set.has(p)) { cv.width = 1; cv.height = 1; cv.remove(); contPool.delete(p); }
+    for (const p of vis) {
+      let cv = contPool.get(p);
+      if (!cv) { cv = document.createElement('canvas'); cv.className = 'pg'; sheet.appendChild(cv); contPool.set(p, cv); }
+      paint(cv, p, CG.xs[p], CG.ys[p], CG.ws[p], CG.hs[p]);
+      request(p, CG.ws[p], CG.hs[p]);
+    }
+    const g = { H: CG.hs[S.page], srcH: contentDims(S.page)[1] };
+    updateZoomLabel(g);
+    if (!S.firstShown && cache.has(S.page)) {
+      S.firstShown = true;
+      afterNextPaint().then(() => report(`reader_first_page sid=${S.sid} page=${S.page} layout=continuous wire=${WIRE} visibility=${document.visibilityState}`));
+    }
+  }
+
+  function anchorOf() {
+    if (!CG) return null;
+    const p = pageAtY(scroller.scrollTop);
+    return { p, f: (scroller.scrollTop - CG.ys[p]) / Math.max(1, CG.hs[p]) };
+  }
+  function restoreAnchor(a) {
+    if (!a || !CG) return;
+    scroller.scrollTop = CG.ys[a.p] + a.f * CG.hs[a.p];
+  }
+
+  function onContScroll() {
+    if (!CG) return;
+    const p = pageAtY(scroller.scrollTop + scroller.clientHeight * 0.3);
+    if (p !== S.page) {
+      S.page = p;
+      updateIndicators();
+      savePositionSoon();
+      updateThumbCur();
+    }
+    drawCont();
+    prefetch();
+  }
+
+  // ------------------------------------------------------------ 移動
+
+  function render() {
+    if (!S.L) return;
+    if (isCont()) {
+      for (const c of pagePool) c.hidden = true;
+      const a = anchorOf();
+      contGeom();
+      layoutSheetCont();
+      if (a) restoreAnchor(a); else scroller.scrollTop = CG.ys[S.page];
+      drawCont();
+    } else {
+      for (const [, cv] of contPool) cv.remove();
+      contPool.clear();
+      CG = null;
+      drawCurrent();
+    }
+    prefetch();
+    updateIndicators();
+  }
+
+  /** 組み合わせ si へ（ページ送り）。画像が揃っていればこの場で描いて true */
+  function goSpread(si) {
+    si = Math.max(0, Math.min(S.L.spreads.length - 1, si));
+    if (si === S.si && S.firstShown) return true;
+    S.si = si;
+    S.page = S.L.spreads[si][0];
+    updateIndicators();
+    const shown = drawCurrent();
+    // 拡大しているときは、右開きなら右上、左開きなら左上から読む
+    scroller.scrollTop = 0;
+    scroller.scrollLeft = S.settings.direction === 'rtl' ? scroller.scrollWidth : 0;
+    prefetch();
+    savePositionSoon();
+    updateThumcurSoon();
+    return shown;
+  }
+
+  function goPage(p) {
+    p = Math.max(0, Math.min(S.n - 1, p));
+    if (isCont()) {
+      S.page = p;
+      scroller.scrollTop = CG.ys[p] - 12;
+      onContScroll();
+      return cache.has(p);
+    }
+    return goSpread(spreadOf(p));
+  }
+
+  function step(d) {
+    if (!S.L) return false;
+    if (isCont()) return goPage(S.page + d);
+    return goSpread(S.si + d);
+  }
+
+  function updateIndicators() {
+    let text;
+    if (!isCont() && S.L && S.L.spreads[S.si] && S.L.spreads[S.si].length > 1) {
+      const sp = S.L.spreads[S.si];
+      text = fmt('reader.pageSpread', { first: sp[0] + 1, last: sp[sp.length - 1] + 1, count: S.n });
+    } else {
+      text = fmt('reader.page', { page: S.page + 1, count: S.n });
+    }
+    $('pageno').textContent = text;
+    $('tb-page').textContent = text;
+    if (document.activeElement !== slider) slider.value = String(S.page + 1);
+  }
+
+  let saveTimer = null;
+  function savePositionSoon() {
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(savePosition, 500);
+  }
+  function savePosition() {
+    clearTimeout(saveTimer);
+    let y = 0;
+    if (isCont() && CG) y = Math.max(0, Math.min(1, (scroller.scrollTop - CG.ys[S.page]) / Math.max(1, CG.hs[S.page])));
+    invoke('reader_save_position', { sid: S.sid, page: S.page, y }).catch(() => {});
+  }
+  window.addEventListener('pagehide', savePosition);
+
+  // ------------------------------------------------------------ 拡大縮小（R-030）
+
+  function currentH() {
+    if (isCont()) return CG ? CG.hs[S.page] : 0;
+    return spreadGeom(S.si).H;
+  }
+  function fitH() {
+    if (isCont()) {
+      const [vw, vh] = viewSize();
+      const [w, h] = contentDims(S.page);
+      const a = w / Math.max(1, h);
+      return Math.min(vw - 24, (vh - 24) * a) / a;
+    }
+    return spreadGeom(S.si).fitH;
+  }
+
+  function setZoom(mode, factor, anchor) {
+    const vw = scroller.clientWidth, vh = scroller.clientHeight;
+    const ax = anchor ? anchor[0] : vw / 2, ay = anchor ? anchor[1] : vh / 2;
+    const oldW = sheet.offsetWidth || 1, oldH = sheet.offsetHeight || 1;
+    const rx = (scroller.scrollLeft + ax) / oldW, ry = (scroller.scrollTop + ay) / oldH;
+    S.zoom = { mode, factor: Math.max(0.1, Math.min(16, factor || 1)) };
+    if (isCont()) {
+      contGeom(); layoutSheetCont();
+      scroller.scrollTop = ry * CG.sheetH - ay;
+      scroller.scrollLeft = rx * CG.sheetW - ax;
+      drawCont();
+    } else {
+      drawCurrent(true);
+      scroller.scrollLeft = rx * sheet.offsetWidth - ax;
+      scroller.scrollTop = ry * sheet.offsetHeight - ay;
+    }
+    clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(prefetch, 120); // 拡大に合う解像度で描き直す（止まってから）
+  }
+  let zoomTimer = null;
+
+  function zoomBy(mult, anchor) {
+    const f = currentH() / Math.max(1, fitH());
+    setZoom('custom', f * mult, anchor);
+  }
+
+  function updateZoomLabel(g) {
+    const pct = g && g.srcH ? Math.round((g.H * dpr()) / g.srcH * 100) : 100;
+    $('zoom-pct').textContent = fmt('reader.zoom', { percent: pct });
+  }
+
+  // トラックパッドのピンチ（WebKit の gesture イベント。Chromium 系は ctrl＋ホイール）
+  let pinch = null;
+  scroller.addEventListener('gesturestart', (e) => {
+    e.preventDefault();
+    const r = scroller.getBoundingClientRect();
+    pinch = { x: e.clientX - r.left, y: e.clientY - r.top, ox: scroller.scrollLeft + (e.clientX - r.left), oy: scroller.scrollTop + (e.clientY - r.top) };
+    sheet.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
+  });
+  scroller.addEventListener('gesturechange', (e) => {
+    e.preventDefault();
+    if (pinch) sheet.style.transform = `scale(${e.scale})`;
+  });
+  scroller.addEventListener('gestureend', (e) => {
+    e.preventDefault();
+    sheet.style.transform = '';
+    if (pinch) zoomBy(e.scale, [pinch.x, pinch.y]);
+    pinch = null;
+  });
+  scroller.addEventListener('wheel', (e) => {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    const r = scroller.getBoundingClientRect();
+    zoomBy(Math.exp(-e.deltaY * 0.01), [e.clientX - r.left, e.clientY - r.top]);
+  }, { passive: false });
+
+  // 拡大中のドラッグでの移動。動かさずに離したら、窓の左右のクリックでめくる
+  let drag = null;
+  scroller.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    drag = { x: e.clientX, y: e.clientY, sl: scroller.scrollLeft, st: scroller.scrollTop, moved: false };
+  });
+  window.addEventListener('mousemove', (e) => {
+    if (S.fs) peek(e.clientY);
+    if (!drag) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
+    if (!drag.moved && !scroller.classList.contains('grab')) return;
+    drag.moved = true;
+    scroller.classList.add('grabbing');
+    scroller.scrollLeft = drag.sl - dx;
+    scroller.scrollTop = drag.st - dy;
+  });
+  window.addEventListener('mouseup', (e) => {
+    if (!drag) return;
+    const d = drag;
+    drag = null;
+    scroller.classList.remove('grabbing');
+    if (d.moved || e.button !== 0 || !S.L) return;
+    const r = scroller.getBoundingClientRect();
+    const x = (e.clientX - r.left) / Math.max(1, r.width);
+    if (x < 0.3) step(S.L.arrow_left);
+    else if (x > 0.7) step(S.L.arrow_right);
+  });
+
+  // ------------------------------------------------------------ キー
+
+  function canScroll(dir) {
+    if (dir > 0) return scroller.scrollTop + scroller.clientHeight < scroller.scrollHeight - 2;
+    return scroller.scrollTop > 2;
+  }
+
+  document.addEventListener('keydown', (e) => {
+    if (!S.L) return;
+    if (e.target === slider && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+    if (e.metaKey) {
+      if (e.key === '=' || e.key === '+' || e.key === ';') { e.preventDefault(); zoomBy(1.25); }
+      else if (e.key === '-') { e.preventDefault(); zoomBy(0.8); }
+      else if (e.key === '0') { e.preventDefault(); setZoom('actual', 1); }
+      else if (e.key === '9') { e.preventDefault(); setZoom('fit', 1); }
+      return;
+    }
+    if (e.ctrlKey || e.altKey) return;
+    const cont = isCont();
+    switch (e.key) {
+      case 'ArrowLeft': e.preventDefault(); step(S.L.arrow_left); break;
+      case 'ArrowRight': e.preventDefault(); step(S.L.arrow_right); break;
+      case ' ':
+        e.preventDefault();
+        if (cont) scroller.scrollBy(0, (e.shiftKey ? -1 : 1) * scroller.clientHeight * 0.9);
+        else step(e.shiftKey ? -1 : 1);
+        break;
+      case 'PageDown': e.preventDefault(); if (cont) scroller.scrollBy(0, scroller.clientHeight * 0.9); else step(1); break;
+      case 'PageUp': e.preventDefault(); if (cont) scroller.scrollBy(0, -scroller.clientHeight * 0.9); else step(-1); break;
+      case 'Home': e.preventDefault(); goPage(0); break;
+      case 'End': e.preventDefault(); goPage(S.n - 1); break;
+      case 'ArrowDown':
+        if (cont) return; // そのままスクロール
+        e.preventDefault();
+        if (canScroll(1)) scroller.scrollBy(0, scroller.clientHeight * 0.15); else step(1);
+        break;
+      case 'ArrowUp':
+        if (cont) return;
+        e.preventDefault();
+        if (canScroll(-1)) scroller.scrollBy(0, -scroller.clientHeight * 0.15); else step(-1);
+        break;
+      default:
+    }
+  });
+
+  // ------------------------------------------------------------ 設定（本ごとに Rust が書く）
+
+  async function setSettings(patch) {
+    const before = S.settings;
+    S.settings = await invoke('reader_save_settings', { sid: S.sid, patch });
+    if (before.crop !== S.settings.crop) {
+      for (const [, c] of cache) c.bmp.close();
+      cache.clear();
+      errors.clear();
+    }
+    await relayout();
+    render();
+  }
+
+  function renderToolbar() {
+    const lay = S.settings.layout || 'auto';
+    for (const k of ['continuous', 'single', 'spread', 'auto']) $('lay-' + k).classList.toggle('on', lay === k);
+    $('btn-dir').textContent = t('reader.dir.' + S.settings.direction);
+    // 右開きではページのスライダーも右から左へ進む（一般的なコミックビューワーに合わせる）
+    slider.dir = S.settings.direction === 'rtl' ? 'rtl' : 'ltr';
+    $('btn-crop').classList.toggle('on', !!S.settings.crop);
+    $('btn-thumbs').classList.toggle('on', S.thumbs);
+  }
+
+  for (const k of ['continuous', 'single', 'spread', 'auto']) {
+    $('lay-' + k).addEventListener('click', () => setSettings({ layout: k }));
+  }
+  $('btn-dir').addEventListener('click', () => setSettings({ direction: S.settings.direction === 'rtl' ? 'ltr' : 'rtl' }));
+  $('btn-crop').addEventListener('click', () => setSettings({ crop: !S.settings.crop }));
+  $('zoom-in').addEventListener('click', () => zoomBy(1.25));
+  $('zoom-out').addEventListener('click', () => zoomBy(0.8));
+  $('zoom-fit').addEventListener('click', () => setZoom('fit', 1));
+  $('btn-thumbs').addEventListener('click', () => toggleThumbs());
+  for (const b of document.querySelectorAll('#toolbar button')) b.addEventListener('mouseup', () => setTimeout(() => scroller.focus({ preventScroll: true }), 0));
+
+  slider.addEventListener('input', () => goPage(Number(slider.value) - 1));
+  slider.addEventListener('change', () => scroller.focus({ preventScroll: true }));
+
+  listen('menu', (ev) => {
+    const id = ev.payload;
+    if (id.startsWith('r-layout-')) setSettings({ layout: id.slice(9) });
+    else if (id === 'r-dir-rtl') setSettings({ direction: 'rtl' });
+    else if (id === 'r-dir-ltr') setSettings({ direction: 'ltr' });
+    else if (id === 'r-cover') setSettings({ cover_single: !S.settings.cover_single });
+    else if (id === 'r-crop') setSettings({ crop: !S.settings.crop });
+    else if (id === 'r-zoom-actual') setZoom('actual', 1);
+    else if (id === 'r-zoom-fit') setZoom('fit', 1);
+    else if (id === 'r-zoom-width') setZoom('width', 1);
+    else if (id === 'r-zoom-in') zoomBy(1.25);
+    else if (id === 'r-zoom-out') zoomBy(0.8);
+    else if (id === 'r-thumbs') toggleThumbs();
+    else if (id === 'r-next') step(1);
+    else if (id === 'r-prev') step(-1);
+    else if (id === 'r-first') goPage(0);
+    else if (id === 'r-last') goPage(S.n - 1);
+  });
+
+  // ------------------------------------------------------------ サムネール（プレビューのサイドバー。仮想スクロール）
+
+  const TH_H = 186;
+  const thumbItems = new Map(); // page → element
+  function toggleThumbs(force) {
+    S.thumbs = force != null ? force : !S.thumbs;
+    thumbsEl.hidden = !S.thumbs;
+    renderToolbar();
+    invoke('reader_thumbs', { shown: S.thumbs }).catch(() => {});
+    if (S.thumbs) {
+      thumbsSpacer.style.height = S.n * TH_H + 'px';
+      thumbsEl.scrollTop = Math.max(0, S.page * TH_H - thumbsEl.clientHeight / 2 + TH_H / 2);
+      drawThumbs();
+    } else {
+      for (const [, el] of thumbItems) el.remove();
+      thumbItems.clear();
+    }
+    requestAnimationFrameOrNow(() => { render(); });
+  }
+
+  function drawThumbs() {
+    if (!S.thumbs) return;
+    const top = thumbsEl.scrollTop, h = thumbsEl.clientHeight;
+    const a = Math.max(0, Math.floor(top / TH_H) - 3), b = Math.min(S.n - 1, Math.ceil((top + h) / TH_H) + 3);
+    for (const [p, el] of thumbItems) if (p < a || p > b) { el.remove(); thumbItems.delete(p); }
+    const seq = ++S.seq;
+    const cur = new Set(isCont() ? [S.page] : (S.L ? S.L.spreads[S.si] : [S.page]));
+    for (let p = a; p <= b; p++) {
+      let el = thumbItems.get(p);
+      if (!el) {
+        el = document.createElement('div');
+        el.className = 'th';
+        el.style.top = p * TH_H + 'px';
+        el.style.height = TH_H + 'px';
+        const box = document.createElement('div');
+        box.className = 'box';
+        const img = document.createElement('img');
+        img.className = 'loading';
+        img.decoding = 'async';
+        img.alt = '';
+        img.onload = () => img.classList.remove('loading');
+        img.src = `${PAGE_BASE}${S.sid}/${p}?w=240&h=300&crop=${S.settings.crop ? 1 : 0}&fmt=jpeg&pri=thumb&cur=${p}&lo=${a}&hi=${b}&seq=${seq}`;
+        box.appendChild(img);
+        const num = document.createElement('div');
+        num.className = 'num';
+        num.textContent = String(p + 1);
+        el.append(box, num);
+        el.addEventListener('click', () => { goPage(p); scroller.focus({ preventScroll: true }); });
+        thumbsSpacer.appendChild(el);
+        thumbItems.set(p, el);
+      }
+      el.classList.toggle('cur', cur.has(p));
+    }
+  }
+  thumbsEl.addEventListener('scroll', () => requestAnimationFrameOrNow(drawThumbs));
+
+  function updateThumbCur() {
+    if (!S.thumbs) return;
+    const cur = new Set(isCont() ? [S.page] : S.L.spreads[S.si]);
+    for (const [p, el] of thumbItems) el.classList.toggle('cur', cur.has(p));
+    const y = S.page * TH_H;
+    if (y < thumbsEl.scrollTop || y + TH_H > thumbsEl.scrollTop + thumbsEl.clientHeight) {
+      thumbsEl.scrollTop = Math.max(0, y - thumbsEl.clientHeight / 2 + TH_H / 2);
+      drawThumbs();
+    }
+  }
+  let thumbTimer = null;
+  function updateThumcurSoon() {
+    if (!S.thumbs) return;
+    clearTimeout(thumbTimer);
+    thumbTimer = setTimeout(updateThumbCur, 60);
+  }
+
+  function requestAnimationFrameOrNow(f) {
+    if (document.visibilityState === 'hidden') setTimeout(f, 0); else requestAnimationFrame(f);
+  }
+
+  // ------------------------------------------------------------ 全画面（R-013）
+
+  function setFullscreen(on) {
+    S.fs = on;
+    document.body.classList.toggle('fs', on);
+    document.body.classList.remove('peek');
+    requestAnimationFrameOrNow(() => render());
+  }
+  let peekTimer = null;
+  function peek(y) {
+    const b = document.body;
+    if (y <= 6) { clearTimeout(peekTimer); b.classList.add('peek'); return; }
+    if (b.classList.contains('peek') && y > 70 && y < window.innerHeight - 50) {
+      clearTimeout(peekTimer);
+      peekTimer = setTimeout(() => b.classList.remove('peek'), 400);
+    }
+  }
+  listen('fullscreen', (ev) => { if (!!ev.payload !== S.fs) setFullscreen(!!ev.payload); });
+
+  // ------------------------------------------------------------ 窓の大きさ・寸法の読み終わり
+
+  let resizeTimer = null;
+  window.addEventListener('resize', () => {
+    if (!S.L) return;
+    if (!isCont()) drawCurrent(true); // まずは今の画像を引き伸ばして
+    clearTimeout(resizeTimer);
+    resizeTimer = setTimeout(async () => { await relayout(); render(); }, 100);
+  });
+  listen('reader-dims', async () => {
+    const [dims] = await invoke('reader_dims', { sid: S.sid });
+    S.dims = dims;
+    await relayout();
+    render();
+    report(`reader_dims_done sid=${S.sid} spreads=${S.L.spreads.length}`);
+  });
+  scroller.addEventListener('scroll', () => { if (isCont()) requestAnimationFrameOrNow(onContScroll); });
+
+  // ------------------------------------------------------------ 計測（TERAVIEWER_AUTOFLIP。アプリ内のタイマー）
+
+  listen('autoflip', () => {
+    M.flips++;
+    const t0 = performance.now();
+    const before = isCont() ? S.page : S.si;
+    const shown = step(1);
+    const after = isCont() ? S.page : S.si;
+    if (after === before) return; // 最後まで来た
+    if (shown) {
+      M.hits++;
+      M.dom.push(performance.now() - t0);
+      if (document.visibilityState === 'visible') afterNextPaint().then(() => M.paint.push(performance.now() - t0));
+    } else {
+      M.misses++;
+      M.pendingFlip = t0;
+    }
+  });
+  listen('autoflip-end', async (ev) => {
+    const deadline = performance.now() + 8000;
+    while ((S.pending || M.pendingFlip) && performance.now() < deadline) await sleep(50);
+    const last = isCont() ? S.n - 1 : S.L.spreads.length - 1;
+    const pos = isCont() ? S.page : S.si;
+    const expected = Math.min(last, M.startPos + ev.payload);
+    let cached = 0, bytes = 0;
+    for (const [, c] of cache) { cached++; bytes += c.w * c.h * 4; }
+    report('autoflip_malloc {malloc}');
+    report('autoflip_done ' + JSON.stringify({
+      n: ev.payload, received: M.flips, pos, expected, ok: pos === expected, hits: M.hits, misses: M.misses,
+      dom: stats(M.dom), paint: stats(M.paint), missWait: stats(M.missWait),
+      fetch: stats(M.fetch), decode: stats(M.decode), render: stats(M.render), encode: stats(M.encode), wait: stats(M.wait),
+      requests: M.requests, stale: M.stale, mb: +(M.bytes / 1048576).toFixed(1), cached, cachedMb: +(bytes / 1048576).toFixed(1),
+      layout: S.L.layout, wire: WIRE, visibility: document.visibilityState, dpr: dpr(), view: viewSize(),
+    }));
+  });
+
+  // ------------------------------------------------------------ 開始
+
+  (async () => {
+    report(`reader_dom_ready sid=${S.sid} pages=${S.n} visibility=${document.visibilityState}`);
+    if (env.layout && env.layout !== (S.settings.layout || 'auto')) {
+      S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { layout: env.layout } });
+    }
+    if (env.crop != null && env.crop !== S.settings.crop) {
+      S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { crop: env.crop } });
+    }
+    if (env.zoom) {
+      const z = env.zoom;
+      if (z === 'fit' || z === 'width' || z === 'actual') S.zoom = { mode: z, factor: 1 };
+      else if (!isNaN(parseFloat(z))) S.zoom = { mode: 'custom', factor: parseFloat(z) };
+    }
+    await relayout();
+    S.si = spreadOf(S.page);
+    S.page = isCont() ? S.page : S.L.spreads[S.si][0];
+    M.startPos = isCont() ? S.page : S.si;
+    if (env.thumbs) toggleThumbs(true);
+    if (env.fullscreen_ui) { S.fs = true; document.body.classList.add('fs', 'fs-instant'); }
+    render();
+    if (isCont() && B.start_y && CG) scroller.scrollTop = CG.ys[S.page] + B.start_y * CG.hs[S.page];
+    scroller.focus({ preventScroll: true });
+    if (env.contrast) {
+      await sleep(1500);
+      report('contrast_reader ' + JSON.stringify(checkContrast(['#title', '#tb-page', '#pageno', '.version', '#btn-dir', '#zoom-pct', '.th .num'])));
+    }
+    if (env.snapshot_steps) for (let i = 0; i < env.snapshot_steps; i++) step(1);
+    if (env.snapshot_delay_ms != null && TV.env.snapshot_delay_ms > 0 && TV.env.measure) {
+      // 確認用（TERAVIEWER_SNAPSHOT）: 描き終わるのを待って撮る。Rust が env の撮る先を持つ
+      const t0 = performance.now();
+      while ((S.pending || !S.firstShown) && performance.now() - t0 < 10000) await sleep(50);
+      await sleep(env.snapshot_delay_ms);
+      invoke('debug_snapshot').then((p) => report(`snapshot_done ok=1 path=${p}`)).catch((e) => report(`snapshot_done ok=0 ${e}`));
+    }
+  })().catch((e) => report(`js_error reader_start ${e}`));
+}

@@ -121,6 +121,9 @@ pub struct BookSettings {
     /// 余白の自動削除（画像・PDF）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<bool>,
+    /// 見開きで最初のページ（表紙）を単独にするか（画像・PDF。S6 で足した。無ければ単独）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cover_single: Option<bool>,
     /// 更新時刻。
     #[serde(default)]
     pub updated_at: i64,
@@ -276,6 +279,7 @@ impl BookSettings {
             && self.direction == other.direction
             && self.writing_mode == other.writing_mode
             && self.crop == other.crop
+            && self.cover_single == other.cover_single
     }
 }
 

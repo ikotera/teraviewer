@@ -44,6 +44,55 @@ pub mod ids {
     pub const SORT_PREFIX: &str = "sort-";
     /// 外観（`theme-<名前>`）の接頭辞。
     pub const THEME_PREFIX: &str = "theme-";
+    /// 読書の窓の項目の接頭辞（押されたら前面の読書の窓の画面に送る）。
+    pub const READER_PREFIX: &str = "r-";
+    /// 並べ方（`r-layout-<single|spread|continuous|auto>`）。
+    pub const R_LAYOUT_PREFIX: &str = "r-layout-";
+    /// 右開き。
+    pub const R_RTL: &str = "r-dir-rtl";
+    /// 左開き。
+    pub const R_LTR: &str = "r-dir-ltr";
+    /// 表紙を単独で。
+    pub const R_COVER: &str = "r-cover";
+    /// 余白を自動で削除。
+    pub const R_CROP: &str = "r-crop";
+    /// 実際のサイズ（⌘0）。
+    pub const R_ZOOM_ACTUAL: &str = "r-zoom-actual";
+    /// 全体を表示（⌘9）。
+    pub const R_ZOOM_FIT: &str = "r-zoom-fit";
+    /// 幅に合わせる。
+    pub const R_ZOOM_WIDTH: &str = "r-zoom-width";
+    /// 拡大（⌘+）。
+    pub const R_ZOOM_IN: &str = "r-zoom-in";
+    /// 縮小（⌘-）。
+    pub const R_ZOOM_OUT: &str = "r-zoom-out";
+    /// サムネイル（⌥⌘2）。
+    pub const R_THUMBS: &str = "r-thumbs";
+    /// 次のページ。
+    pub const R_NEXT: &str = "r-next";
+    /// 前のページ。
+    pub const R_PREV: &str = "r-prev";
+    /// 最初のページ。
+    pub const R_FIRST: &str = "r-first";
+    /// 最後のページ。
+    pub const R_LAST: &str = "r-last";
+}
+
+/// 読書の窓のメニューのチェックに使う状態。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ReaderMenuState {
+    /// 並べ方（`None` は自動）。
+    pub layout: Option<tv_core::record::PageLayout>,
+    /// 右開きか。
+    pub rtl: bool,
+    /// 表紙を単独で。
+    pub cover_single: bool,
+    /// 余白を自動で削除。
+    pub crop: bool,
+    /// サムネイルを出しているか。
+    pub thumbs: bool,
+    /// 画像の本か（EPUB・PDF の仮の画面では項目を使えなくする）。
+    pub enabled: bool,
 }
 
 /// チェックの付く項目（状態が変わったら付け直す）。
@@ -75,7 +124,7 @@ pub fn build<R: Runtime>(
     app: &AppHandle<R>,
     s: &Strings,
     st: &UiState,
-) -> tauri::Result<(Menu<R>, MenuChecks<R>)> {
+) -> tauri::Result<(MenuSet<R>, MenuChecks<R>)> {
     let version = env!("CARGO_PKG_VERSION");
     let about = PredefinedMenuItem::about(
         app,
@@ -268,17 +317,13 @@ pub fn build<R: Runtime>(
             ),
         )?)
         .build()?;
-    #[cfg(target_os = "macos")]
-    {
-        // ウインドウのメニューに開いている窓を並べ、ヘルプのメニューに検索欄を出す（OS の機能）
-        window.set_as_windows_menu_for_nsapp()?;
-        help.set_as_help_menu_for_nsapp()?;
-    }
+    // ウインドウのメニューに開いている窓を並べ、ヘルプのメニューに検索欄を出す（OS の機能）は
+    // MenuSet::activate で行う（読書の窓のメニューと切り替えるたびに知らせ直す）
     let menu = MenuBuilder::new(app)
         .items(&[&app_menu, &file, &edit, &view, &window, &help])
         .build()?;
     Ok((
-        menu,
+        MenuSet { menu, window, help },
         MenuChecks {
             grid,
             list,
@@ -287,4 +332,310 @@ pub fn build<R: Runtime>(
             themes,
         },
     ))
+}
+
+/// 読書の窓のメニューのチェックの付く項目。
+pub struct ReaderChecks<R: Runtime> {
+    layouts: Vec<(Option<tv_core::record::PageLayout>, CheckMenuItem<R>)>,
+    rtl: CheckMenuItem<R>,
+    ltr: CheckMenuItem<R>,
+    cover: CheckMenuItem<R>,
+    crop: CheckMenuItem<R>,
+    thumbs: CheckMenuItem<R>,
+    themes: Vec<(ThemeMode, CheckMenuItem<R>)>,
+    others: Vec<tauri::menu::MenuItem<R>>,
+}
+
+impl<R: Runtime> ReaderChecks<R> {
+    /// 状態に合わせてチェックを付け直す。
+    pub fn sync(&self, st: &ReaderMenuState, theme: ThemeMode) {
+        for (l, item) in &self.layouts {
+            let _ = item.set_checked(*l == st.layout);
+            let _ = item.set_enabled(st.enabled);
+        }
+        let _ = self.rtl.set_checked(st.rtl);
+        let _ = self.ltr.set_checked(!st.rtl);
+        let _ = self.cover.set_checked(st.cover_single);
+        let _ = self.crop.set_checked(st.crop);
+        let _ = self.thumbs.set_checked(st.thumbs);
+        for i in [&self.rtl, &self.ltr, &self.cover, &self.crop, &self.thumbs] {
+            let _ = i.set_enabled(st.enabled);
+        }
+        for i in &self.others {
+            let _ = i.set_enabled(st.enabled);
+        }
+        for (t, item) in &self.themes {
+            let _ = item.set_checked(*t == theme);
+        }
+    }
+}
+
+/// メニューの組（切り替えるときに、ウインドウとヘルプのメニューを OS に知らせ直す）。
+pub struct MenuSet<R: Runtime> {
+    /// メニュー。
+    pub menu: Menu<R>,
+    window: tauri::menu::Submenu<R>,
+    help: tauri::menu::Submenu<R>,
+}
+
+impl<R: Runtime> MenuSet<R> {
+    /// アプリのメニューにする。
+    pub fn activate(&self, app: &AppHandle<R>) -> tauri::Result<()> {
+        app.set_menu(self.menu.clone())?;
+        #[cfg(target_os = "macos")]
+        {
+            self.window.set_as_windows_menu_for_nsapp()?;
+            self.help.set_as_help_menu_for_nsapp()?;
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let _ = (&self.window, &self.help);
+        }
+        Ok(())
+    }
+}
+
+fn app_submenu<R: Runtime>(
+    app: &AppHandle<R>,
+    s: &Strings,
+) -> tauri::Result<tauri::menu::Submenu<R>> {
+    let version = env!("CARGO_PKG_VERSION");
+    let about = PredefinedMenuItem::about(
+        app,
+        Some(&s.t("menu.app.about")),
+        Some(
+            AboutMetadataBuilder::new()
+                .name(Some(s.t("app.name")))
+                .version(Some(version))
+                .short_version(Some(version))
+                .build(),
+        ),
+    )?;
+    SubmenuBuilder::new(app, s.t("app.name"))
+        .item(&about)
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id(ids::SETTINGS, s.t("menu.app.settings"))
+                .accelerator("CmdOrCtrl+,")
+                .build(app)?,
+        )
+        .separator()
+        .item(&PredefinedMenuItem::services(
+            app,
+            Some(&s.t("menu.app.services")),
+        )?)
+        .separator()
+        .item(&PredefinedMenuItem::hide(app, Some(&s.t("menu.app.hide")))?)
+        .item(&PredefinedMenuItem::hide_others(
+            app,
+            Some(&s.t("menu.app.hideOthers")),
+        )?)
+        .item(&PredefinedMenuItem::show_all(
+            app,
+            Some(&s.t("menu.app.showAll")),
+        )?)
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id(ids::QUIT, s.t("menu.app.quit"))
+                .accelerator("CmdOrCtrl+Q")
+                .build(app)?,
+        )
+        .build()
+}
+
+/// 読書の窓のメニューを作る（プレビューの「表示」「移動」に合わせた）。
+pub fn build_reader<R: Runtime>(
+    app: &AppHandle<R>,
+    s: &Strings,
+    theme: ThemeMode,
+) -> tauri::Result<(MenuSet<R>, ReaderChecks<R>)> {
+    use tv_core::record::PageLayout;
+    let app_menu = app_submenu(app, s)?;
+    let file = SubmenuBuilder::new(app, s.t("menu.file"))
+        .item(
+            &MenuItemBuilder::with_id(ids::ADD_FOLDER, s.t("menu.file.addFolder"))
+                .accelerator("CmdOrCtrl+O")
+                .build(app)?,
+        )
+        .separator()
+        .item(&PredefinedMenuItem::close_window(
+            app,
+            Some(&s.t("menu.file.close")),
+        )?)
+        .build()?;
+    let edit = SubmenuBuilder::new(app, s.t("menu.edit"))
+        .item(&PredefinedMenuItem::undo(
+            app,
+            Some(&s.t("menu.edit.undo")),
+        )?)
+        .item(&PredefinedMenuItem::redo(
+            app,
+            Some(&s.t("menu.edit.redo")),
+        )?)
+        .separator()
+        .item(&PredefinedMenuItem::cut(app, Some(&s.t("menu.edit.cut")))?)
+        .item(&PredefinedMenuItem::copy(
+            app,
+            Some(&s.t("menu.edit.copy")),
+        )?)
+        .item(&PredefinedMenuItem::paste(
+            app,
+            Some(&s.t("menu.edit.paste")),
+        )?)
+        .item(&PredefinedMenuItem::select_all(
+            app,
+            Some(&s.t("menu.edit.selectAll")),
+        )?)
+        .build()?;
+
+    let mut layouts = Vec::new();
+    let mut view = SubmenuBuilder::new(app, s.t("menu.view"));
+    for (l, key, acc) in [
+        (Some(PageLayout::Continuous), "continuous", "CmdOrCtrl+1"),
+        (Some(PageLayout::Single), "single", "CmdOrCtrl+2"),
+        (Some(PageLayout::Spread), "spread", "CmdOrCtrl+3"),
+        (None, "auto", "CmdOrCtrl+4"),
+    ] {
+        let item = CheckMenuItemBuilder::with_id(
+            format!("{}{key}", ids::R_LAYOUT_PREFIX),
+            s.t(&format!("menu.reader.layout.{key}")),
+        )
+        .accelerator(acc)
+        .build(app)?;
+        view = view.item(&item);
+        layouts.push((l, item));
+    }
+    let rtl = CheckMenuItemBuilder::with_id(ids::R_RTL, s.t("menu.reader.rtl")).build(app)?;
+    let ltr = CheckMenuItemBuilder::with_id(ids::R_LTR, s.t("menu.reader.ltr")).build(app)?;
+    let cover = CheckMenuItemBuilder::with_id(ids::R_COVER, s.t("menu.reader.cover")).build(app)?;
+    let crop = CheckMenuItemBuilder::with_id(ids::R_CROP, s.t("menu.reader.crop")).build(app)?;
+    let thumbs = CheckMenuItemBuilder::with_id(ids::R_THUMBS, s.t("menu.reader.thumbs"))
+        .accelerator("Alt+CmdOrCtrl+2")
+        .build(app)?;
+    let item =
+        |id: &str, key: &str, acc: Option<&str>| -> tauri::Result<tauri::menu::MenuItem<R>> {
+            let mut b = MenuItemBuilder::with_id(id, s.t(key));
+            if let Some(a) = acc {
+                b = b.accelerator(a);
+            }
+            b.build(app)
+        };
+    let zoom_actual = item(
+        ids::R_ZOOM_ACTUAL,
+        "menu.reader.zoomActual",
+        Some("CmdOrCtrl+0"),
+    )?;
+    let zoom_fit = item(ids::R_ZOOM_FIT, "menu.reader.zoomFit", Some("CmdOrCtrl+9"))?;
+    let zoom_width = item(ids::R_ZOOM_WIDTH, "menu.reader.zoomWidth", None)?;
+    let zoom_in = item(ids::R_ZOOM_IN, "menu.reader.zoomIn", Some("CmdOrCtrl+="))?;
+    let zoom_out = item(ids::R_ZOOM_OUT, "menu.reader.zoomOut", Some("CmdOrCtrl+-"))?;
+    let mut themes = Vec::new();
+    let mut theme_menu = SubmenuBuilder::new(app, s.t("menu.view.appearance"));
+    for t in [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark] {
+        let it = CheckMenuItemBuilder::with_id(
+            format!("{}{}", ids::THEME_PREFIX, t.as_str()),
+            s.t(&format!("theme.{}", t.as_str())),
+        )
+        .checked(theme == t)
+        .build(app)?;
+        theme_menu = theme_menu.item(&it);
+        themes.push((t, it));
+    }
+    let theme_menu = theme_menu.build()?;
+    let view = view
+        .separator()
+        .item(&rtl)
+        .item(&ltr)
+        .item(&cover)
+        .separator()
+        .item(&crop)
+        .separator()
+        .item(&zoom_actual)
+        .item(&zoom_fit)
+        .item(&zoom_width)
+        .item(&zoom_in)
+        .item(&zoom_out)
+        .separator()
+        .item(&thumbs)
+        .item(&theme_menu)
+        .separator()
+        .item(&PredefinedMenuItem::fullscreen(
+            app,
+            Some(&s.t("menu.view.fullscreen")),
+        )?)
+        .build()?;
+    let next = item(ids::R_NEXT, "menu.go.next", Some("Alt+CmdOrCtrl+Down"))?;
+    let prev = item(ids::R_PREV, "menu.go.prev", Some("Alt+CmdOrCtrl+Up"))?;
+    let first = item(ids::R_FIRST, "menu.go.first", Some("Alt+CmdOrCtrl+Home"))?;
+    let last = item(ids::R_LAST, "menu.go.last", Some("Alt+CmdOrCtrl+End"))?;
+    let go = SubmenuBuilder::new(app, s.t("menu.go"))
+        .item(&next)
+        .item(&prev)
+        .separator()
+        .item(&first)
+        .item(&last)
+        .build()?;
+    let window = SubmenuBuilder::new(app, s.t("menu.window"))
+        .item(&PredefinedMenuItem::minimize(
+            app,
+            Some(&s.t("menu.window.minimize")),
+        )?)
+        .item(&PredefinedMenuItem::maximize(
+            app,
+            Some(&s.t("menu.window.zoom")),
+        )?)
+        .separator()
+        .item(
+            &MenuItemBuilder::with_id(ids::LIBRARY, s.t("menu.window.library"))
+                .accelerator("Shift+CmdOrCtrl+L")
+                .build(app)?,
+        )
+        .separator()
+        .item(&PredefinedMenuItem::bring_all_to_front(app, None)?)
+        .build()?;
+    let help = help_submenu(app, s)?;
+    let menu = MenuBuilder::new(app)
+        .items(&[&app_menu, &file, &edit, &view, &go, &window, &help])
+        .build()?;
+    Ok((
+        MenuSet { menu, window, help },
+        ReaderChecks {
+            layouts,
+            rtl,
+            ltr,
+            cover,
+            crop,
+            thumbs,
+            themes,
+            others: vec![
+                zoom_actual,
+                zoom_fit,
+                zoom_width,
+                zoom_in,
+                zoom_out,
+                next,
+                prev,
+                first,
+                last,
+            ],
+        },
+    ))
+}
+
+fn help_submenu<R: Runtime>(
+    app: &AppHandle<R>,
+    s: &Strings,
+) -> tauri::Result<tauri::menu::Submenu<R>> {
+    SubmenuBuilder::new(app, s.t("menu.help"))
+        .item(&PredefinedMenuItem::about(
+            app,
+            Some(&s.t("menu.help.about")),
+            Some(
+                AboutMetadataBuilder::new()
+                    .name(Some(s.t("app.name")))
+                    .version(Some(env!("CARGO_PKG_VERSION")))
+                    .build(),
+            ),
+        )?)
+        .build()
 }

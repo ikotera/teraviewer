@@ -21,12 +21,23 @@ tauri-build = { version = "2.8.0", features = [] }
 [dependencies]
 tv-core = { path = "../tv-core" }
 tv-pdf = { path = "../tv-pdf" }
+# S6: HEIC・AVIF の復号（macOS の ImageIO。他 OS では「読めない」を返す）
+tv-mac = { path = "../tv-mac" }
 # custom-protocol: 画面（ui/）を実行ファイルに埋め込む（開発用のサーバーを使わないので、cargo run でも同じ）
 tauri = { version = "2.13.0", features = ["custom-protocol"] }
 # フォルダの選択画面（NSOpenPanel）。Rust 側からだけ呼ぶ（画面の JS には権限を与えない）
 tauri-plugin-dialog = "2.9.0"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.157"
+
+# 確認用: 画面がロック中でも WebView の中身を PNG に撮る（TERAVIEWER_SNAPSHOT。src/snapshot.rs）。
+# どれも Tauri（wry）が既に使っている版で、新しいクレートは増えない
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2 = "0.6.3"
+block2 = "0.6.2"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSError"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSImage"] }
+objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "WKWebView", "WKSnapshotConfiguration", "block2", "objc2-app-kit"] }
 
 [dev-dependencies]
 # テストの中で本（画像の束）を作る。tv-core が既に使っている版（新しいクレートは増えない）
