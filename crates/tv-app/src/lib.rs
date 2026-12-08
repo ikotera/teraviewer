@@ -11,7 +11,9 @@ pub mod books;
 pub mod core;
 pub mod covers;
 pub mod menu;
+pub mod reader;
 pub mod scan;
+pub mod snapshot;
 pub mod state;
 pub mod strings;
 
@@ -31,9 +33,10 @@ use tauri::{
 use tauri_plugin_dialog::DialogExt;
 
 use crate::books::{FolderDto, ListQuery, ListResult};
-use crate::core::{AppCore, ReaderInfo};
+use crate::core::{AppCore, ReaderBoot, SettingsPatch};
 use crate::covers::CoverResponse;
-use crate::menu::{MenuChecks, ids};
+use crate::menu::{MenuChecks, MenuSet, ReaderChecks, ReaderMenuState, ids};
+use crate::reader::{EffectiveSettings, LayoutDto, PageResponse};
 use crate::scan::ScanEvent;
 use crate::state::{EnvOverrides, Screen, SortKey, ThemeMode, UiState, ViewMode, WindowGeom};
 use crate::strings::Strings;
@@ -59,6 +62,19 @@ pub struct Shared {
     core: Arc<AppCore>,
     strings: Strings,
     menu: Mutex<Option<MenuChecks<Wry>>>,
+    menus: Mutex<Option<Menus>>,
+    /// 前面の窓のラベル（読書の窓のメニューの項目を送る先）。
+    focused: Mutex<Option<String>>,
+    /// 読書の窓ごとのサムネイルの表示（メニューのチェック）。
+    thumbs: Mutex<std::collections::HashMap<String, bool>>,
+}
+
+/// ライブラリの窓と読書の窓のメニュー（前面の窓に合わせて切り替える）。
+struct Menus {
+    library: MenuSet<Wry>,
+    reader: MenuSet<Wry>,
+    reader_checks: ReaderChecks<Wry>,
+    active_reader: bool,
 }
 
 type St<'a> = tauri::State<'a, Arc<Shared>>;
@@ -194,10 +210,100 @@ async fn open_settings(app: AppHandle, st: St<'_>) -> Result<(), String> {
     show_settings(&app, &st).map_err(err)
 }
 
-/// 画面からの計測の行（`TERAVIEWER_MEASURE` のときだけ出す）。
+/// 並べ方を計算する（読書の窓。窓の大きさは CSS の画素）。
+#[tauri::command]
+async fn reader_layout(
+    st: St<'_>,
+    sid: u64,
+    width: f64,
+    height: f64,
+    page_bytes: usize,
+) -> Result<LayoutDto, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || {
+        core.reader_layout(sid, width, height, page_bytes)
+            .map_err(err)
+    })
+    .await
+}
+
+/// 分かっている寸法（全ページ分）と、読み終えたか。
+#[tauri::command]
+async fn reader_dims(st: St<'_>, sid: u64) -> Result<(Vec<tv_core::view::PageDims>, bool), String> {
+    let s = st
+        .core
+        .reader
+        .session(sid)
+        .ok_or_else(|| format!("読書の窓が無い: {sid}"))?;
+    Ok((s.dims(), s.probed()))
+}
+
+/// 読書位置を書く。
+#[tauri::command]
+async fn reader_save_position(st: St<'_>, sid: u64, page: usize, y: f64) -> Result<(), String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || core.save_position(sid, page, y).map_err(err)).await
+}
+
+/// 表示設定を変えて書く。
+#[tauri::command]
+async fn reader_save_settings(
+    window: WebviewWindow,
+    st: St<'_>,
+    sid: u64,
+    patch: SettingsPatch,
+) -> Result<EffectiveSettings, String> {
+    let core = Arc::clone(&st.core);
+    let eff = blocking(move || core.save_settings(sid, &patch).map_err(err)).await?;
+    sync_reader_menu(&st, window.label());
+    Ok(eff)
+}
+
+/// サムネイルの表示を変えた（メニューのチェック）。
+#[tauri::command]
+async fn reader_thumbs(window: WebviewWindow, st: St<'_>, shown: bool) -> Result<(), String> {
+    if let Ok(mut m) = st.thumbs.lock() {
+        m.insert(window.label().to_string(), shown);
+    }
+    sync_reader_menu(&st, window.label());
+    Ok(())
+}
+
+/// 確認用: この窓の WebView を撮る（`TERAVIEWER_SNAPSHOT` のときだけ）。
+#[tauri::command]
+async fn debug_snapshot(window: WebviewWindow, st: St<'_>) -> Result<String, String> {
+    let out = st
+        .core
+        .env
+        .snapshot
+        .clone()
+        .ok_or("TERAVIEWER_SNAPSHOT が無い")?;
+    let (tx, rx) = std::sync::mpsc::channel();
+    snapshot::take(&window, out.clone(), move |r| {
+        let _ = tx.send(r);
+    })?;
+    blocking(move || {
+        rx.recv_timeout(std::time::Duration::from_secs(20))
+            .map_err(err)?
+            .map(|()| out.display().to_string())
+    })
+    .await
+}
+
+/// 画面からの計測の行（`TERAVIEWER_MEASURE` のときだけ出す）。`{malloc}` は malloc の統計（MB）に置き換える。
 #[tauri::command]
 async fn report(st: St<'_>, line: String) -> Result<(), String> {
-    st.measure(&line);
+    if line.contains("{malloc}") {
+        let (used, alloc) = tv_mac::malloc_stats();
+        let m = format!(
+            "malloc_used_mb={:.1} malloc_alloc_mb={:.1}",
+            used as f64 / 1048576.0,
+            alloc as f64 / 1048576.0
+        );
+        st.measure(&line.replace("{malloc}", &m));
+    } else {
+        st.measure(&line);
+    }
     Ok(())
 }
 
@@ -209,6 +315,74 @@ fn sync_menu(st: &Shared) {
         && let Some(m) = g.as_ref()
     {
         m.sync(&s);
+    }
+    let focused = st.focused.lock().ok().and_then(|g| g.clone());
+    if let Some(label) = focused {
+        sync_reader_menu(st, &label);
+    }
+}
+
+/// 読書の窓のメニューのチェックを、窓 `label` の状態に合わせる。
+fn sync_reader_menu(st: &Shared, label: &str) {
+    let Some(row) = label
+        .strip_prefix("reader-")
+        .and_then(|r| r.parse::<i64>().ok())
+    else {
+        return;
+    };
+    let sess = st.core.reader.session_by_row(row);
+    let thumbs = st
+        .thumbs
+        .lock()
+        .ok()
+        .and_then(|m| m.get(label).copied())
+        .unwrap_or(false);
+    let ms = match &sess {
+        Some(s) => {
+            let e = s.effective();
+            ReaderMenuState {
+                layout: e.layout,
+                rtl: e.direction == tv_core::record::ReadingDirection::Rtl,
+                cover_single: e.cover_single,
+                crop: e.crop,
+                thumbs,
+                enabled: true,
+            }
+        }
+        None => ReaderMenuState {
+            layout: None,
+            rtl: true,
+            cover_single: true,
+            crop: false,
+            thumbs: false,
+            enabled: false,
+        },
+    };
+    let theme = st.core.state.get().theme;
+    if let Ok(g) = st.menus.lock()
+        && let Some(m) = g.as_ref()
+    {
+        m.reader_checks.sync(&ms, theme);
+    }
+}
+
+/// 前面の窓に合わせてメニューを切り替える（読書の窓は「表示」「移動」が違う）。
+fn on_focus(app: &AppHandle, st: &Shared, label: &str) {
+    if let Ok(mut f) = st.focused.lock() {
+        *f = Some(label.to_string());
+    }
+    let reader = label.starts_with("reader-");
+    if let Ok(mut g) = st.menus.lock()
+        && let Some(m) = g.as_mut()
+        && m.active_reader != reader
+    {
+        let set = if reader { &m.reader } else { &m.library };
+        if set.activate(app).is_ok() {
+            m.active_reader = reader;
+        }
+    }
+    if reader {
+        sync_reader_menu(st, label);
     }
 }
 
@@ -425,6 +599,9 @@ fn open_library_window(app: &AppHandle, st: &Arc<Shared>) -> tauri::Result<Webvi
         tauri::WindowEvent::CloseRequested { .. } => {
             let _ = st2.core.state.flush();
         }
+        tauri::WindowEvent::Focused(true) => {
+            on_focus(w2.app_handle(), &st2, w2.label());
+        }
         _ => {}
     });
     Ok(win)
@@ -451,28 +628,120 @@ fn remember_geometry(w: &WebviewWindow, st: &Shared) {
 
 async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), String> {
     let label = format!("reader-{row}");
-    let core = Arc::clone(&st.core);
-    let info: ReaderInfo = blocking(move || core.open_book(row).map_err(err)).await?;
-    let _ = app.emit("library-changed", ());
     if let Some(w) = app.get_webview_window(&label) {
+        let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
         return Ok(());
     }
-    let extra = serde_json::to_value(&info).map_err(err)?;
+    st.measure(&format!("reader_open_start row={row}"));
+    let core = Arc::clone(&st.core);
+    let boot: ReaderBoot = blocking(move || core.open_reader(row).map_err(err)).await?;
+    st.measure(&format!(
+        "reader_session row={row} pages={} sid={:?}",
+        boot.page_count, boot.sid
+    ));
+    let _ = app.emit("library-changed", ());
+    let extra = serde_json::to_value(&boot).map_err(err)?;
+    let env = &st.core.env;
+    let (w, h) = match (env.win_w, env.win_h) {
+        (Some(w), Some(h)) => (w.max(400.0), h.max(300.0)),
+        _ => (900.0, 1000.0),
+    };
     let mut b = WebviewWindowBuilder::new(app, &label, WebviewUrl::App("reader.html".into()))
-        .title(&info.title)
-        .inner_size(760.0, 900.0)
+        .title(&boot.info.title)
+        .inner_size(w, h)
         .min_inner_size(400.0, 300.0)
-        .focused(!st.core.env.background)
+        .focused(!env.background)
         .initialization_script(boot_script(&st, "reader", extra));
+    if let (Some(x), Some(y)) = (env.win_x, env.win_y) {
+        b = b.position(x + 40.0, y + 40.0);
+    }
     #[cfg(target_os = "macos")]
     {
-        b = b.title_bar_style(tauri::TitleBarStyle::Overlay);
+        b = b
+            .title_bar_style(tauri::TitleBarStyle::Overlay)
+            .hidden_title(true)
+            .traffic_light_position(LogicalPosition::new(14.0, 20.0));
     }
-    b.build().map_err(err)?;
+    let win = b.build().map_err(err)?;
     st.measure(&format!("reader_opened row={row}"));
+    let sid = boot.sid;
+    let st2 = Arc::clone(&st);
+    let w2 = win.clone();
+    win.on_window_event(move |ev| match ev {
+        tauri::WindowEvent::Destroyed => {
+            if let Some(sid) = sid {
+                st2.core.reader.close_session(sid);
+            }
+            if let Ok(mut m) = st2.thumbs.lock() {
+                m.remove(w2.label());
+            }
+        }
+        tauri::WindowEvent::Focused(true) => {
+            on_focus(w2.app_handle(), &st2, w2.label());
+        }
+        tauri::WindowEvent::Resized(_) => {
+            let fs = w2.is_fullscreen().unwrap_or(false);
+            let _ = w2.emit_to(w2.label(), "fullscreen", fs);
+        }
+        _ => {}
+    });
+    if let Some(sid) = sid {
+        // 全ページの寸法を裏で読み、終わったら画面に知らせる（見開きの組み合わせを決め直す）
+        let st3 = Arc::clone(&st);
+        let w3 = win.clone();
+        let _ = std::thread::Builder::new()
+            .name("tv-probe".into())
+            .spawn(move || {
+                let t = Instant::now();
+                if let Some(s) = st3.core.reader.session(sid) {
+                    s.probe_all();
+                    if s.probed() {
+                        st3.measure(&format!(
+                            "reader_probed sid={sid} pages={} probe_ms={:.1}",
+                            s.page_count(),
+                            t.elapsed().as_secs_f64() * 1000.0
+                        ));
+                        let _ = w3.emit_to(w3.label(), "reader-dims", sid);
+                    }
+                }
+            });
+        start_autoflip(&st, &win);
+    }
+    if !env.background {
+        on_focus(app, &st, &label);
+    }
     Ok(())
+}
+
+/// 確認・計測用: アプリ内のタイマーで読書の窓に「次のページ」を送る（`TERAVIEWER_AUTOFLIP=<回数>`。
+/// 合成のキー・マウスの操作は送らない）。
+fn start_autoflip(st: &Arc<Shared>, win: &WebviewWindow) {
+    let env = &st.core.env;
+    if env.autoflip == 0 {
+        return;
+    }
+    let (n, delay, interval) = (
+        env.autoflip,
+        env.autoflip_delay_ms,
+        env.autoflip_interval_ms,
+    );
+    let w = win.clone();
+    let st2 = Arc::clone(st);
+    let _ = std::thread::Builder::new()
+        .name("tv-autoflip".into())
+        .spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(u64::from(delay)));
+            st2.measure(&format!("autoflip_start n={n} interval_ms={interval}"));
+            for i in 0..n {
+                let _ = w.emit_to(w.label(), "autoflip", i);
+                if interval > 0 {
+                    std::thread::sleep(std::time::Duration::from_millis(u64::from(interval)));
+                }
+            }
+            let _ = w.emit_to(w.label(), "autoflip-end", n);
+        });
 }
 
 fn show_settings(app: &AppHandle, st: &Arc<Shared>) -> tauri::Result<()> {
@@ -481,7 +750,7 @@ fn show_settings(app: &AppHandle, st: &Arc<Shared>) -> tauri::Result<()> {
         let _ = w.set_focus();
         return Ok(());
     }
-    WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
+    let win = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
         .title(st.strings.t("settings.title"))
         .inner_size(520.0, 300.0)
         .resizable(false)
@@ -491,6 +760,13 @@ fn show_settings(app: &AppHandle, st: &Arc<Shared>) -> tauri::Result<()> {
         .center()
         .initialization_script(boot_script(st, "settings", serde_json::Value::Null))
         .build()?;
+    let st2 = Arc::clone(st);
+    let w2 = win.clone();
+    win.on_window_event(move |ev| {
+        if let tauri::WindowEvent::Focused(true) = ev {
+            on_focus(w2.app_handle(), &st2, w2.label());
+        }
+    });
     Ok(())
 }
 
@@ -527,6 +803,15 @@ fn on_menu(app: &AppHandle, id: &str) {
                 apply_theme_change(app, &st, t);
                 return;
             }
+            if id.starts_with(ids::READER_PREFIX) {
+                // 読書の窓の項目は前面の読書の窓の画面が処理する
+                let focused = st.focused.lock().ok().and_then(|g| g.clone());
+                if let Some(label) = focused.filter(|l| l.starts_with("reader-")) {
+                    let _ = app.emit_to(label.as_str(), "menu", id);
+                    sync_reader_menu(&st, &label);
+                }
+                return;
+            }
             // 残り（開く・外す・検索・表示モード・並べ方・サイドバー）はライブラリの窓の画面が処理する
             if let Ok(w) = open_library_window(app, &st) {
                 let _ = w.emit_to(LIBRARY, "menu", id);
@@ -560,10 +845,14 @@ pub fn run() {
         core: Arc::clone(&core),
         strings,
         menu: Mutex::new(None),
+        menus: Mutex::new(None),
+        focused: Mutex::new(None),
+        thumbs: Mutex::new(std::collections::HashMap::new()),
     });
     shared.measure("rust_main");
 
     let covers = core.covers.clone();
+    let reader = core.reader.clone();
     let st_setup = Arc::clone(&shared);
     #[allow(unused_mut)]
     let mut builder = tauri::Builder::default()
@@ -592,6 +881,52 @@ pub fn run() {
                 }),
             );
         })
+        // 読書の窓のページの画像: UI のスレッドでは列に積むだけ（reader.rs）
+        .register_asynchronous_uri_scheme_protocol("tvpage", move |_ctx, req, responder| {
+            let uri = req.uri();
+            reader.request(
+                uri.path(),
+                uri.query(),
+                Box::new(move |r: PageResponse| {
+                    let status = StatusCode::from_u16(r.status())
+                        .unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+                    let mut b = Response::builder()
+                        .status(status)
+                        .header("Access-Control-Allow-Origin", "*")
+                        .header(
+                            "Access-Control-Expose-Headers",
+                            "X-Render-Ms, X-Encode-Ms, X-Wait-Ms, X-Content-W, X-Content-H, X-Full",
+                        )
+                        .header("Cache-Control", "no-store");
+                    let body = match r {
+                        PageResponse::Image {
+                            mime,
+                            body,
+                            render_ms,
+                            encode_ms,
+                            wait_ms,
+                            content,
+                            full,
+                        } => {
+                            b = b
+                                .header("Content-Type", mime)
+                                .header("X-Content-W", content.0.to_string())
+                                .header("X-Content-H", content.1.to_string())
+                                .header("X-Full", if full { "1" } else { "0" })
+                                .header("X-Render-Ms", format!("{render_ms:.1}"))
+                                .header("X-Encode-Ms", format!("{encode_ms:.1}"))
+                                .header("X-Wait-Ms", format!("{wait_ms:.1}"));
+                            body
+                        }
+                        PageResponse::Failed(m) => m.into_bytes(),
+                        _ => Vec::new(),
+                    };
+                    if let Ok(resp) = b.body(body) {
+                        responder.respond(resp);
+                    }
+                }),
+            );
+        })
         .invoke_handler(tauri::generate_handler![
             list_books,
             folders,
@@ -605,6 +940,12 @@ pub fn run() {
             save_ui,
             set_theme,
             open_settings,
+            reader_layout,
+            reader_dims,
+            reader_save_position,
+            reader_save_settings,
+            reader_thumbs,
+            debug_snapshot,
             report
         ])
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
@@ -620,10 +961,19 @@ pub fn run() {
             st.measure("setup");
             let handle = app.handle().clone();
             let ui = st.core.env.apply(&st.core.state.get());
-            let (menu, checks) = menu::build(&handle, &st.strings, &ui)?;
-            app.set_menu(menu)?;
+            let (library_menu, checks) = menu::build(&handle, &st.strings, &ui)?;
+            library_menu.activate(&handle)?;
+            let (reader_menu, reader_checks) = menu::build_reader(&handle, &st.strings, ui.theme)?;
             if let Ok(mut g) = st.menu.lock() {
                 *g = Some(checks);
+            }
+            if let Ok(mut g) = st.menus.lock() {
+                *g = Some(Menus {
+                    library: library_menu,
+                    reader: reader_menu,
+                    reader_checks,
+                    active_reader: false,
+                });
             }
             handle.set_theme(tauri_theme(ui.theme));
             open_library_window(&handle, &st)?;

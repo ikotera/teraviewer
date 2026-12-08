@@ -13,9 +13,9 @@
         "default-src": "'self'",
         "script-src": "'self'",
         "style-src": "'self' 'unsafe-inline'",
-        "img-src": "'self' tvcover: http://tvcover.localhost data:",
+        "img-src": "'self' tvcover: http://tvcover.localhost tvpage: http://tvpage.localhost data:",
         "font-src": "'self'",
-        "connect-src": "ipc: http://ipc.localhost"
+        "connect-src": "ipc: http://ipc.localhost tvpage: http://tvpage.localhost"
       }
     }
   },

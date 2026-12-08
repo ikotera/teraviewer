@@ -2247,6 +2247,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-image-io"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32b0446e98cf4a784cc7a0177715ff317eeaa8463841c616cfc78aa4f953c4ea"
+dependencies = [
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+]
+
+[[package]]
 name = "objc2-io-surface"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3859,21 +3869,27 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tv-app"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
+ "block2",
  "jpeg-encoder",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "objc2-web-kit",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",
  "tv-core",
+ "tv-mac",
  "tv-pdf",
 ]
 
 [[package]]
 name = "tv-cli"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "tv-core",
  "tv-pdf",
@@ -3881,7 +3897,7 @@ dependencies = [
 
 [[package]]
 name = "tv-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "image",
  "jpeg-decoder",
@@ -3898,8 +3914,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tv-mac"
+version = "0.8.0"
+dependencies = [
+ "objc2-core-foundation",
+ "objc2-core-graphics",
+ "objc2-image-io",
+ "tv-core",
+]
+
+[[package]]
 name = "tv-pdf"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "pdfium-render",
  "tv-core",

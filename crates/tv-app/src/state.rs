@@ -402,6 +402,33 @@ pub struct EnvOverrides {
     pub no_scan: bool,
     /// 表記の言語（`TERAVIEWER_LANG`）。
     pub lang: Option<String>,
+    /// 読書の窓で自動でめくる回数（`TERAVIEWER_AUTOFLIP`。アプリ内のタイマー。0 なら無し）。
+    pub autoflip: u32,
+    /// 自動でめくり始めるまでの時間（`TERAVIEWER_AUTOFLIP_DELAY_MS`、既定 15000。無操作の計測の後に始める）。
+    pub autoflip_delay_ms: u32,
+    /// 自動でめくる間隔（`TERAVIEWER_AUTOFLIP_INTERVAL_MS`、既定 150）。
+    pub autoflip_interval_ms: u32,
+    /// 読書の窓の画像の渡し方（`TERAVIEWER_WIRE=rgba|bmp|png|jpeg`。計測で比べる用。既定は画面の既定）。
+    pub wire: Option<String>,
+    /// 読書の窓の並べ方の上書き（`TERAVIEWER_LAYOUT=single|spread|continuous|auto`。確認用）。
+    pub layout: Option<String>,
+    /// 読書の窓の余白の削除の上書き（`TERAVIEWER_CROP=1|0`。確認用）。
+    pub crop: Option<bool>,
+    /// 読書の窓でサムネイルを出す（`TERAVIEWER_THUMBS=1`。確認用）。
+    pub thumbs: bool,
+    /// 読書の窓の拡大（`TERAVIEWER_ZOOM=fit|width|actual|<倍率>`。確認用）。
+    pub zoom: Option<String>,
+    /// 読書の窓を全画面の見た目で出す（`TERAVIEWER_FULLSCREEN_UI=1`。確認用。窓は全画面にしない）。
+    pub fullscreen_ui: bool,
+    /// 読書の窓の最初のページを描いた後に WebView を撮る先（`TERAVIEWER_SNAPSHOT=<出力.png>`。確認用）。
+    #[serde(skip)]
+    pub snapshot: Option<PathBuf>,
+    /// 撮るまでの待ち（`TERAVIEWER_SNAPSHOT_DELAY_MS`、既定 1500）。
+    pub snapshot_delay_ms: u32,
+    /// 撮る前にめくる回数（`TERAVIEWER_SNAPSHOT_STEPS`。確認用）。
+    pub snapshot_steps: u32,
+    /// 読書の窓で最初に出すページ（`TERAVIEWER_PAGE=<0 始まり>`。読書位置より優先。確認・計測用）。
+    pub page: Option<usize>,
 }
 
 impl EnvOverrides {
@@ -461,6 +488,27 @@ impl EnvOverrides {
             settings: flag("TERAVIEWER_SETTINGS"),
             no_scan: flag("TERAVIEWER_NO_SCAN"),
             lang: s("TERAVIEWER_LANG"),
+            autoflip: num("TERAVIEWER_AUTOFLIP").map_or(0, |v| v.clamp(0.0, 100_000.0) as u32),
+            autoflip_delay_ms: num("TERAVIEWER_AUTOFLIP_DELAY_MS")
+                .map_or(15_000, |v| v.clamp(0.0, 600_000.0) as u32),
+            autoflip_interval_ms: num("TERAVIEWER_AUTOFLIP_INTERVAL_MS")
+                .map_or(150, |v| v.clamp(0.0, 60_000.0) as u32),
+            wire: s("TERAVIEWER_WIRE")
+                .filter(|v| matches!(v.as_str(), "rgba" | "bmp" | "png" | "jpeg")),
+            layout: s("TERAVIEWER_LAYOUT")
+                .filter(|v| matches!(v.as_str(), "single" | "spread" | "continuous" | "auto")),
+            crop: s("TERAVIEWER_CROP").map(|v| v != "0" && v != "false"),
+            thumbs: flag("TERAVIEWER_THUMBS"),
+            zoom: s("TERAVIEWER_ZOOM"),
+            fullscreen_ui: flag("TERAVIEWER_FULLSCREEN_UI"),
+            snapshot: s("TERAVIEWER_SNAPSHOT").map(PathBuf::from),
+            snapshot_delay_ms: num("TERAVIEWER_SNAPSHOT_DELAY_MS")
+                .map_or(1500, |v| v.clamp(0.0, 60_000.0) as u32),
+            snapshot_steps: num("TERAVIEWER_SNAPSHOT_STEPS")
+                .map_or(0, |v| v.clamp(0.0, 10_000.0) as u32),
+            page: num("TERAVIEWER_PAGE")
+                .filter(|v| *v >= 0.0)
+                .map(|v| v as usize),
         }
     }
 
@@ -684,6 +732,9 @@ mod tests {
             EnvOverrides {
                 autoscroll_delay_ms: 1000,
                 autoscroll_px: 12,
+                autoflip_delay_ms: 15_000,
+                autoflip_interval_ms: 150,
+                snapshot_delay_ms: 1500,
                 ..Default::default()
             }
         );

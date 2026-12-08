@@ -16,6 +16,8 @@
 //! - [`library`] — ライブラリ（SQLite）: フォルダ・走査・一覧・読書の記録
 //! - [`sync`] — 同期ファイル（`.teraviewer/sync/<端末 ID>.json`）の形式・読み書き・併合
 //! - [`device`] — 端末 ID
+//! - [`view`] — 画像・PDF の表示の決まりごと（見開きの組み合わせ・開きの向き・拡大の解像度・先読みの範囲）
+//! - [`pages`] — 「ページの画像を返すもの」（画像の本。S8 で PDF も）と余白を除いた描画
 //!
 //! PDF は PDFium を実行時に読み込むため別のクレート（`tv-pdf`）にした（PLAN §8.9）。
 
@@ -33,10 +35,12 @@ pub mod img;
 pub mod inspect;
 pub mod library;
 pub mod natord;
+pub mod pages;
 pub mod record;
 pub mod storage;
 pub mod sync;
 pub mod textsearch;
+pub mod view;
 
 #[cfg(test)]
 mod testutil;

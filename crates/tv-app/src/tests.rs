@@ -379,3 +379,349 @@ fn ui_state_is_kept_in_data_dir() {
 fn version_comes_from_workspace() {
     assert_eq!(crate::VERSION, tv_core::VERSION);
 }
+
+// ---------------------------------------------------------------- S6: 読書の窓（画像の本）
+
+use crate::core::SettingsPatch;
+use crate::reader::{self, PageResponse, ReaderService, compute_layout, parse_request};
+use tv_core::pages::{PageSource, WireFormat};
+use tv_core::record::{Locator, PageLayout, ReadingDirection};
+
+fn row_of(core: &AppCore, title: &str) -> i64 {
+    core.list_books(&q("all", SortKey::Title, false, None))
+        .unwrap()
+        .books
+        .into_iter()
+        .find(|b| b.title == title)
+        .unwrap()
+        .row
+}
+
+#[test]
+fn open_reader_makes_session_for_image_books_only() {
+    let t = Tmp::new("reader-open");
+    let core = core_with_books(&t);
+    let row = row_of(&core, "漫画 第10巻");
+    let boot = core.open_reader(row).unwrap();
+    let sid = boot.sid.expect("画像の本は窓の本を作る");
+    assert_eq!((boot.page_count, boot.start_page), (3, 0));
+    // 最初のページの近くの寸法は先に読んである
+    assert_eq!(boot.dims, vec![Some((60, 90)); 3]);
+    let s = boot.settings.unwrap();
+    assert_eq!(s.layout, None, "既定は自動");
+    assert_eq!(s.direction, ReadingDirection::Rtl);
+    assert!(s.cover_single && !s.crop);
+    assert!(core.reader.session(sid).is_some());
+    // PDF（S8 まで仮の画面）は窓の本を作らない
+    let pdf = row_of(&core, "資料");
+    assert_eq!(core.open_reader(pdf).unwrap().sid, None);
+    // 壊れた本は理由を返す（窓は開ける）
+    let bad = row_of(&core, "壊れた本");
+    let b = core.open_reader(bad).unwrap();
+    assert!(b.sid.is_some() || b.error.is_some());
+    core.reader.close_session(sid);
+    assert!(core.reader.session(sid).is_none());
+}
+
+#[test]
+fn layout_follows_settings_and_window_shape() {
+    let t = Tmp::new("reader-layout");
+    let core = core_with_books(&t);
+    let row = row_of(&core, "漫画 第10巻");
+    let sid = core.open_reader(row).unwrap().sid.unwrap();
+    // 自動・横長の窓 → 見開き。表紙は単独、右開きなら画面の左に次のページ
+    let l = core.reader_layout(sid, 1400.0, 900.0, 9 << 20).unwrap();
+    assert_eq!(l.layout, "spread");
+    assert_eq!(l.spreads, vec![vec![0], vec![1, 2]]);
+    assert_eq!(l.visual, vec![vec![0], vec![2, 1]]);
+    assert_eq!((l.arrow_left, l.arrow_right), (1, -1));
+    // 自動・縦長の窓 → 単ページ
+    let l = core.reader_layout(sid, 700.0, 900.0, 9 << 20).unwrap();
+    assert_eq!((l.layout, l.spreads.len()), ("single", 3));
+    // 左開き・表紙を単独にしない・見開きに固定
+    let eff = core
+        .save_settings(
+            sid,
+            &SettingsPatch {
+                layout: Some("spread".into()),
+                direction: Some("ltr".into()),
+                cover_single: Some(false),
+                crop: Some(true),
+            },
+        )
+        .unwrap();
+    assert_eq!(eff.layout, Some(PageLayout::Spread));
+    assert!(eff.crop);
+    let l = core.reader_layout(sid, 700.0, 900.0, 9 << 20).unwrap();
+    assert_eq!(l.spreads, vec![vec![0, 1], vec![2]]);
+    assert_eq!(l.visual, vec![vec![0, 1], vec![2]]);
+    assert_eq!((l.arrow_left, l.arrow_right), (-1, 1));
+    // 本ごとに保存され、開き直すと戻る
+    core.reader.close_session(sid);
+    let b = core.open_reader(row).unwrap();
+    let s = b.settings.unwrap();
+    assert_eq!(
+        (s.layout, s.direction, s.cover_single, s.crop),
+        (Some(PageLayout::Spread), ReadingDirection::Ltr, false, true)
+    );
+    // 自動に戻せる・知らない値は断る
+    let sid = b.sid.unwrap();
+    let eff = core
+        .save_settings(
+            sid,
+            &SettingsPatch {
+                layout: Some("auto".into()),
+                ..SettingsPatch::default()
+            },
+        )
+        .unwrap();
+    assert_eq!(eff.layout, None);
+    assert!(
+        core.save_settings(
+            sid,
+            &SettingsPatch {
+                direction: Some("up".into()),
+                ..SettingsPatch::default()
+            }
+        )
+        .is_err()
+    );
+    // 連続スクロールは 1 ページずつ
+    let l = compute_layout(
+        &[Some((60, 90)); 5],
+        reader::EffectiveSettings {
+            layout: Some(PageLayout::Continuous),
+            direction: ReadingDirection::Rtl,
+            cover_single: true,
+            crop: false,
+        },
+        1400.0,
+        900.0,
+        1 << 20,
+        true,
+    );
+    assert_eq!((l.layout, l.spreads.len()), ("continuous", 5));
+}
+
+#[test]
+fn reading_position_is_saved_and_restored() {
+    let t = Tmp::new("reader-pos");
+    let core = core_with_books(&t);
+    let row = row_of(&core, "漫画 第10巻");
+    let b = core.open_reader(row).unwrap();
+    let sid = b.sid.unwrap();
+    core.save_position(sid, 2, 0.25).unwrap();
+    // 範囲の外は最後のページに丸める
+    core.save_position(sid, 99, 0.0).unwrap();
+    core.save_position(sid, 2, 0.25).unwrap();
+    core.reader.close_session(sid);
+    let b2 = core.open_reader(row).unwrap();
+    assert_eq!((b2.start_page, b2.start_y), (2, 0.25));
+    // ライブラリの一覧の進み具合（最後のページで 100%）
+    let p = core
+        .list_books(&q("all", SortKey::Title, false, None))
+        .unwrap()
+        .books
+        .into_iter()
+        .find(|x| x.row == row)
+        .unwrap()
+        .progress;
+    assert_eq!(p, Some(1.0));
+    let id = tv_core::bookid::BookId::parse(&b2.info.id).unwrap();
+    let lib = tv_core::library::Library::open(&t.0.join("data")).unwrap();
+    assert!(matches!(
+        lib.position(&id).unwrap().unwrap().locator,
+        Locator::Page { page: 2, .. }
+    ));
+}
+
+#[test]
+fn page_requests_are_parsed_strictly() {
+    let r = parse_request(
+        "/3/7",
+        Some("w=800&h=1200&crop=1&fmt=bmp&pri=thumb&cur=5&lo=4&hi=9&seq=12"),
+    )
+    .unwrap();
+    assert_eq!((r.sid, r.page, r.w, r.h), (3, 7, 800, 1200));
+    assert!(r.crop && r.thumb);
+    assert_eq!(r.fmt, WireFormat::Bmp);
+    assert_eq!((r.cur, r.lo, r.hi, r.seq), (5, 4, 9, 12));
+    // 既定: RGBA・今＝そのページ
+    let r = parse_request("/3/7", Some("w=10&h=10")).unwrap();
+    assert_eq!(
+        (r.fmt, r.cur, r.lo, r.hi, r.crop),
+        (WireFormat::Rgba, 7, 7, 7, false)
+    );
+    // 枠は 1〜16384 に丸める
+    let r = parse_request("/1/0", Some("w=0&h=999999")).unwrap();
+    assert_eq!((r.w, r.h), (1, reader::MAX_BOX));
+    for (p, q) in [
+        ("/1", Some("w=1&h=1")),
+        ("/1/2/3", Some("w=1&h=1")),
+        ("/x/2", Some("w=1&h=1")),
+        ("/1/-2", Some("w=1&h=1")),
+        ("/1/2", Some("h=1")),
+        ("/1/2", Some("w=1&h=1&fmt=gif")),
+        ("/../2", Some("w=1&h=1")),
+        ("/1/2", None),
+    ] {
+        assert!(parse_request(p, q).is_none(), "{p} {q:?}");
+    }
+}
+
+#[test]
+fn page_requests_return_scaled_images() {
+    let t = Tmp::new("reader-req");
+    let core = core_with_books(&t);
+    let row = row_of(&core, "漫画 第10巻");
+    let sid = core.open_reader(row).unwrap().sid.unwrap();
+    let r = core
+        .reader
+        .answer_now(&format!("/{sid}/1"), Some("w=30&h=40&fmt=rgba"));
+    let PageResponse::Image {
+        body,
+        mime,
+        content,
+        full,
+        ..
+    } = r
+    else {
+        panic!("{r:?}");
+    };
+    assert_eq!(mime, "application/octet-stream");
+    assert_eq!(&body[..4], b"TVPG");
+    let w = u32::from_le_bytes(body[4..8].try_into().unwrap());
+    let h = u32::from_le_bytes(body[8..12].try_into().unwrap());
+    // 60×90 の元を、枠（30×40 を刻み 64 に切り上げた 64×64）に収める
+    assert!(h == 64 && (42..=43).contains(&w), "{w}×{h}");
+    assert_eq!(body.len(), 16 + (w * h * 4) as usize);
+    assert_eq!(content, (60, 90));
+    assert!(!full, "もっと大きく描ける");
+    // 大きな枠でも元より大きくしない
+    let r = core
+        .reader
+        .answer_now(&format!("/{sid}/1"), Some("w=3000&h=3000&fmt=jpeg"));
+    let PageResponse::Image { mime, full, .. } = r else {
+        panic!("{r:?}");
+    };
+    assert_eq!(mime, "image/jpeg");
+    assert!(full);
+    assert_eq!(
+        core.reader
+            .answer_now(&format!("/{sid}/9"), Some("w=30&h=40"))
+            .status(),
+        404
+    );
+    assert_eq!(
+        core.reader.answer_now("/999/0", Some("w=30&h=40")).status(),
+        404
+    );
+    assert_eq!(core.reader.answer_now("/x", None).status(), 400);
+}
+
+/// テスト用: 描くのに時間がかかり、描いた順を覚える本。
+struct SlowSource {
+    n: usize,
+    order: Arc<Mutex<Vec<usize>>>,
+}
+
+impl PageSource for SlowSource {
+    fn page_count(&self) -> usize {
+        self.n
+    }
+    fn page_size(&self, _i: usize) -> tv_core::Result<(u32, u32)> {
+        Ok((10, 10))
+    }
+    fn render(&self, i: usize, _w: u32, _h: u32) -> tv_core::Result<tv_core::img::DecodedImage> {
+        self.order.lock().unwrap().push(i);
+        std::thread::sleep(Duration::from_millis(40));
+        Ok(tv_core::img::DecodedImage {
+            width: 10,
+            height: 10,
+            rgba: vec![9; 400],
+            source_width: 10,
+            source_height: 10,
+        })
+    }
+}
+
+#[test]
+fn queue_serves_nearest_first_and_drops_stale_requests() {
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let svc = ReaderService::with_workers(1);
+    let src = Arc::new(SlowSource {
+        n: 100,
+        order: Arc::clone(&order),
+    });
+    let id = tv_core::bookid::BookId::parse("q1-00000000000000000000000000000001").unwrap();
+    let sess = svc.open_session(1, id, src, Default::default(), 0);
+    let (tx, rx) = mpsc::channel::<(usize, u16)>();
+    let ask = |page: usize, cur: usize, lo: usize, hi: usize, seq: u64, thumb: bool| {
+        let tx = tx.clone();
+        svc.request(
+            &format!("/{}/{page}", sess.id),
+            Some(&format!(
+                "w=10&h=10&cur={cur}&lo={lo}&hi={hi}&seq={seq}{}",
+                if thumb { "&pri=thumb" } else { "" }
+            )),
+            Box::new(move |r: PageResponse| {
+                let _ = tx.send((page, r.status()));
+            }),
+        );
+    };
+    // 0 を描いている間に、サムネイル・先（9・1・5）・前を積む
+    ask(0, 0, 0, 10, 1, false);
+    std::thread::sleep(Duration::from_millis(10));
+    ask(30, 30, 25, 35, 2, true);
+    ask(9, 4, 0, 10, 3, false);
+    ask(1, 4, 0, 10, 4, false);
+    ask(5, 4, 0, 10, 5, false);
+    ask(3, 4, 0, 10, 6, false);
+    let got: Vec<(usize, u16)> = (0..6)
+        .map(|_| rx.recv_timeout(Duration::from_secs(10)).unwrap())
+        .collect();
+    // 今（4）に近い順で先を優先（5 → 3 → 1 → 9）、本のページの後にサムネイル
+    assert_eq!(*order.lock().unwrap(), vec![0, 5, 3, 1, 9, 30]);
+    assert!(got.iter().all(|(_, s)| *s == 200), "{got:?}");
+
+    // キーの連打: 先へ飛んだら、範囲の外の古い要求は描かずに 409
+    order.lock().unwrap().clear();
+    ask(10, 10, 10, 14, 10, false);
+    std::thread::sleep(Duration::from_millis(10));
+    for (k, p) in [11usize, 12, 13, 14].into_iter().enumerate() {
+        ask(p, 10, 10, 14, 11 + k as u64, false);
+    }
+    ask(60, 60, 60, 62, 20, false);
+    ask(61, 60, 60, 62, 21, false);
+    let got: Vec<(usize, u16)> = (0..7)
+        .map(|_| rx.recv_timeout(Duration::from_secs(10)).unwrap())
+        .collect();
+    let stale: Vec<usize> = got
+        .iter()
+        .filter(|(_, s)| *s == 409)
+        .map(|(p, _)| *p)
+        .collect();
+    assert_eq!(stale.len(), 4, "{got:?}");
+    assert_eq!(
+        *order.lock().unwrap(),
+        vec![10, 60, 61],
+        "最後の要求を先に描く"
+    );
+    // 窓を閉じたら残りは 404
+    svc.close_session(sess.id);
+    ask(62, 60, 60, 62, 30, false);
+    assert_eq!(rx.recv_timeout(Duration::from_secs(5)).unwrap(), (62, 404));
+}
+
+#[test]
+fn probing_all_pages_fills_dims() {
+    let t = Tmp::new("reader-probe");
+    let core = core_with_books(&t);
+    let row = row_of(&core, "漫画 第10巻");
+    let sid = core.open_reader(row).unwrap().sid.unwrap();
+    let s = core.reader.session(sid).unwrap();
+    s.probe_all();
+    assert!(s.probed());
+    assert!(s.dims().iter().all(Option::is_some));
+    assert_eq!(core.reader.session_by_row(row).unwrap().id, sid);
+}
