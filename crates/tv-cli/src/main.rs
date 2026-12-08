@@ -2,13 +2,16 @@
 //!
 //! ```text
 //! tv --version
-//! tv info <パス>                                   種類・ページ数・各ページの名前と寸法
+//! tv info <パス>                                   種類・ページ数・各ページの名前と寸法（EPUB なら題名・著者・書字方向等）
 //! tv page <パス> <番号> -o <出力.png> [--width N] [--height N] [--crop]
 //! tv flip <パス> [--width N] [--height N] [--count N] [--interval-ms N]
+//! tv toc <epub>                                    目次・ページ番号の一覧・ランドマーク
+//! tv text <epub> [--chapter N]                     本文の文字（ルビを除く）
+//! tv search <epub> <語> [--max N]                  本文の検索（NFKC・大文字小文字を同一視）
+//! tv cover <epub> -o <出力>                        表紙の画像をそのまま書き出す
 //! ```
 //!
 //! 番号は 1 始まり。環境変数 `TERAVIEWER_MEASURE=1` で、時間の内訳を標準エラーに出す。
-//! `toc`・`text`・`cover` は S2 以降で足す（PLAN §8.2）。
 
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,6 +21,7 @@ use std::time::{Duration, Instant};
 use tv_core::book::{self, Container, Limits};
 use tv_core::cache::{CacheOptions, PageCache};
 use tv_core::crop::{CropOptions, detect_content};
+use tv_core::epub::{self, Epub, TocEntry};
 use tv_core::img::{self, DecodeOptions};
 
 const USAGE: &str = "使い方:
@@ -25,7 +29,11 @@ const USAGE: &str = "使い方:
   tv info <パス>
   tv page <パス> <番号> -o <出力.png> [--width N] [--height N] [--crop]
   tv flip <パス> [--width N] [--height N] [--count N] [--interval-ms N]
-番号は 1 始まり。<パス> は画像・フォルダ・zip（cbz）・rar（cbr）。";
+  tv toc <epub>
+  tv text <epub> [--chapter N]
+  tv search <epub> <語> [--max N]
+  tv cover <epub> -o <出力>
+番号は 1 始まり。<パス> は画像・フォルダ・zip（cbz）・rar（cbr）・EPUB（zip か展開済みのフォルダ）。";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -37,6 +45,10 @@ fn main() -> ExitCode {
         Some("info") => cmd_info(&args[1..]),
         Some("page") => cmd_page(&args[1..]),
         Some("flip") => cmd_flip(&args[1..]),
+        Some("toc") => cmd_toc(&args[1..]),
+        Some("text") => cmd_text(&args[1..]),
+        Some("search") => cmd_search(&args[1..]),
+        Some("cover") => cmd_cover(&args[1..]),
         Some("--help" | "-h") => {
             println!("{USAGE}");
             Ok(())
@@ -82,6 +94,8 @@ struct Args {
     count: Option<usize>,
     interval_ms: Option<u64>,
     crop: bool,
+    chapter: Option<usize>,
+    max: Option<usize>,
 }
 
 fn parse(args: &[String]) -> CliResult<Args> {
@@ -108,6 +122,16 @@ fn parse(args: &[String]) -> CliResult<Args> {
             }
             "--interval-ms" => a.interval_ms = Some(num("--interval-ms", it.next())?),
             "--crop" => a.crop = true,
+            "--chapter" => {
+                let n = usize::try_from(num("--chapter", it.next())?).unwrap_or(usize::MAX);
+                if n == 0 {
+                    return Err(CliError::Usage("--chapter は 1 以上".into()));
+                }
+                a.chapter = Some(n);
+            }
+            "--max" => {
+                a.max = Some(usize::try_from(num("--max", it.next())?).unwrap_or(usize::MAX))
+            }
             other if other.starts_with('-') && other.len() > 1 => {
                 return Err(CliError::Usage(format!("知らないオプション: {other}")));
             }
@@ -137,6 +161,9 @@ fn cmd_info(args: &[String]) -> CliResult<()> {
     let [path] = a.positional.as_slice() else {
         return Err(CliError::Usage("tv info <パス>".into()));
     };
+    if epub::is_epub_local(Path::new(path)) {
+        return epub_info(path);
+    }
     let t0 = Instant::now();
     let mut b = open(path)?;
     let opened = t0.elapsed();
@@ -297,6 +324,275 @@ fn cmd_flip(args: &[String]) -> CliResult<()> {
         pct(1.0),
         max_cached as f64 / (1024.0 * 1024.0),
         total.as_secs_f64()
+    );
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// EPUB
+
+fn open_epub(path: &str) -> CliResult<(Epub, Duration)> {
+    let t0 = Instant::now();
+    let e = Epub::open_local(Path::new(path))?;
+    Ok((e, t0.elapsed()))
+}
+
+fn epub_info(path: &str) -> CliResult<()> {
+    let (e, opened) = open_epub(path)?;
+    let md = e.metadata();
+    let none = || "（なし）".to_string();
+    let linear = e.spine().iter().filter(|s| s.linear).count();
+    let nav = e.navigation();
+    let nav_src = match nav.source {
+        epub::NavSource::Nav => "EPUB 3 の nav",
+        epub::NavSource::Ncx => "EPUB 2 の NCX",
+        epub::NavSource::None => "なし",
+    };
+    let layout = if e.is_fixed_layout() {
+        format!(
+            "固定レイアウト（pre-paginated、見開き {:?}）",
+            e.rendition().spread
+        )
+    } else {
+        "リフロー（固定レイアウトではない）".to_string()
+    };
+    println!("種類: EPUB");
+    println!(
+        "EPUB の版: {}",
+        if e.version().is_empty() {
+            "?"
+        } else {
+            e.version()
+        }
+    );
+    println!("題名: {}", md.title.clone().unwrap_or_else(none));
+    println!(
+        "著者: {}",
+        if md.creators.is_empty() {
+            none()
+        } else {
+            md.creators.join("、")
+        }
+    );
+    println!(
+        "言語: {}",
+        if md.languages.is_empty() {
+            none()
+        } else {
+            md.languages.join("、")
+        }
+    );
+    println!(
+        "識別子: {}",
+        md.unique_identifier.clone().unwrap_or_else(none)
+    );
+    println!("書字方向: {}", e.direction().describe());
+    println!("レイアウト: {layout}");
+    println!("章数（spine）: {}（linear {linear}）", e.spine().len());
+    println!(
+        "目次: {} 項目（{nav_src}）、ページ番号の一覧 {}、ランドマーク {}",
+        TocEntry::count(&nav.toc),
+        nav.page_list.len(),
+        nav.landmarks.len()
+    );
+    match e.cover() {
+        Some(c) => println!(
+            "表紙: {}（{}）",
+            c.path.clone().unwrap_or_else(|| c.href.clone()),
+            c.media_type
+        ),
+        None => println!("表紙: なし"),
+    }
+    let obf = &e.encryption().obfuscated;
+    if !obf.is_empty() {
+        println!("難読化されたフォント: {} 個", obf.len());
+    }
+    for w in e.warnings() {
+        println!("注意: {w}");
+    }
+    if measuring() {
+        eprintln!("measure: open_ms={:.1}", ms(opened));
+    }
+    Ok(())
+}
+
+fn print_toc(entries: &[TocEntry], depth: usize, out: &mut impl Write) -> bool {
+    for t in entries {
+        let place = match &t.target {
+            Some(tg) => {
+                let spine = tg
+                    .spine_index
+                    .map_or_else(|| "spine 外".to_string(), |i| format!("章 {}", i + 1));
+                let frag = tg
+                    .fragment
+                    .as_deref()
+                    .map(|f| format!("#{f}"))
+                    .unwrap_or_default();
+                format!("（{spine}: {}{frag}）", tg.path)
+            }
+            None => match &t.href {
+                Some(h) => format!("（{h}）"),
+                None => String::new(),
+            },
+        };
+        let kind = t
+            .kind
+            .as_deref()
+            .map(|k| format!("[{k}] "))
+            .unwrap_or_default();
+        if writeln!(out, "{}{kind}{}{place}", "  ".repeat(depth), t.label).is_err() {
+            return false;
+        }
+        if !print_toc(&t.children, depth + 1, out) {
+            return false;
+        }
+    }
+    true
+}
+
+fn cmd_toc(args: &[String]) -> CliResult<()> {
+    let a = parse(args)?;
+    let [path] = a.positional.as_slice() else {
+        return Err(CliError::Usage("tv toc <epub>".into()));
+    };
+    let (e, _) = open_epub(path)?;
+    let nav = e.navigation();
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(out, "目次（{} 項目）:", TocEntry::count(&nav.toc));
+    if !print_toc(&nav.toc, 1, &mut out) {
+        return Ok(());
+    }
+    if !nav.page_list.is_empty() {
+        let _ = writeln!(out, "ページ番号の一覧（{} 項目）:", nav.page_list.len());
+        if !print_toc(&nav.page_list, 1, &mut out) {
+            return Ok(());
+        }
+    }
+    if !nav.landmarks.is_empty() {
+        let _ = writeln!(out, "ランドマーク（{} 項目）:", nav.landmarks.len());
+        print_toc(&nav.landmarks, 1, &mut out);
+    }
+    Ok(())
+}
+
+fn cmd_text(args: &[String]) -> CliResult<()> {
+    let a = parse(args)?;
+    let [path] = a.positional.as_slice() else {
+        return Err(CliError::Usage("tv text <epub> [--chapter N]".into()));
+    };
+    let (e, opened) = open_epub(path)?;
+    let t0 = Instant::now();
+    let range = match a.chapter {
+        Some(n) => (n - 1)..n,
+        None => 0..e.spine().len(),
+    };
+    let mut out = std::io::stdout().lock();
+    let mut chars = 0usize;
+    for i in range {
+        let c = e.chapter_text(i)?;
+        chars += c.char_len;
+        if a.chapter.is_none()
+            && writeln!(out, "=== 章 {}（{}、{} 字） ===", i + 1, c.path, c.char_len).is_err()
+        {
+            return Ok(());
+        }
+        if writeln!(out, "{}", c.text).is_err() {
+            return Ok(());
+        }
+    }
+    if measuring() {
+        eprintln!(
+            "measure: open_ms={:.1} extract_ms={:.1} chars={chars}",
+            ms(opened),
+            ms(t0.elapsed())
+        );
+    }
+    Ok(())
+}
+
+fn cmd_search(args: &[String]) -> CliResult<()> {
+    let a = parse(args)?;
+    let [path, query] = a.positional.as_slice() else {
+        return Err(CliError::Usage("tv search <epub> <語> [--max N]".into()));
+    };
+    let (e, opened) = open_epub(path)?;
+    let t0 = Instant::now();
+    let idx = e.text_index();
+    let t_index = t0.elapsed();
+    let max = a.max.unwrap_or(100);
+    let hits = idx.search(query, max, 12);
+    let t_search = t0.elapsed() - t_index;
+    let mut out = std::io::stdout().lock();
+    let _ = writeln!(
+        out,
+        "「{query}」: {} 件{}（{} 章・{} 字から）",
+        hits.len(),
+        if hits.len() >= max {
+            "以上（--max で打ち切り）"
+        } else {
+            ""
+        },
+        idx.chapters.len(),
+        idx.char_len()
+    );
+    for h in &hits {
+        let id = h
+            .anchor
+            .as_ref()
+            .and_then(|a| a.id.as_deref())
+            .map(|i| format!(" #{i}"))
+            .unwrap_or_default();
+        if writeln!(
+            out,
+            "  章 {} の {} 字目{id}: …{}【{}】{}…",
+            h.spine_index + 1,
+            h.char_offset + 1,
+            h.before,
+            h.matched,
+            h.after
+        )
+        .is_err()
+        {
+            return Ok(());
+        }
+    }
+    for (i, err) in &idx.errors {
+        let _ = writeln!(out, "  （章 {} は読めなかった: {err}）", i + 1);
+    }
+    if measuring() {
+        eprintln!(
+            "measure: open_ms={:.1} index_ms={:.1} search_ms={:.2} chars={}",
+            ms(opened),
+            ms(t_index),
+            ms(t_search),
+            idx.char_len()
+        );
+    }
+    Ok(())
+}
+
+fn cmd_cover(args: &[String]) -> CliResult<()> {
+    let a = parse(args)?;
+    let [path] = a.positional.as_slice() else {
+        return Err(CliError::Usage("tv cover <epub> -o <出力>".into()));
+    };
+    let Some(out) = a.output.clone() else {
+        return Err(CliError::Usage("-o <出力> が要る".into()));
+    };
+    let (e, _) = open_epub(path)?;
+    let Some(r) = e.read_cover()? else {
+        return Err(CliError::Core(tv_core::Error::NotFound(
+            "表紙の画像".into(),
+        )));
+    };
+    // 書くのは利用者が -o で指定した出力のファイルだけ（本のファイルには書かない）
+    std::fs::write(&out, &r.data).map_err(|e| CliError::Core(tv_core::Error::from(e)))?;
+    println!(
+        "表紙（{}、{}、{} バイト）を {} に書いた",
+        r.path,
+        r.mime,
+        r.data.len(),
+        out.display()
     );
     Ok(())
 }
