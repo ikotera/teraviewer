@@ -9,13 +9,14 @@
 <link rel="stylesheet" href="epub.css">
 </head>
 <body>
-<!-- 画像の本（S6。参照アプリ: プレビュー）。PDF は S8 まで下の仮の画面 -->
+<!-- 画像の本（S6）と PDF（S8）。参照アプリ: プレビュー。PDF だけの部品（検索欄・戻る・サイドバーの切り替え）は ui/pdf.js が出す -->
 <div id="viewer" hidden>
   <header id="toolbar" data-tauri-drag-region>
     <div class="tb-left" data-tauri-drag-region>
       <button id="btn-thumbs" class="tb-btn" type="button" data-t-title="reader.tb.thumbs" aria-label="thumbs">
         <svg viewBox="0 0 18 16" aria-hidden="true"><rect x="1" y="2" width="16" height="12" rx="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M6.5 2v12" stroke="currentColor" stroke-width="1.3"/><path d="M2.8 5h2M2.8 7.5h2M2.8 10h2" stroke="currentColor" stroke-width="1.1" stroke-linecap="round"/></svg>
       </button>
+      <button id="btn-back" class="tb-btn wide" type="button" hidden data-t="pdf.back" data-t-title="pdf.tb.back"></button>
     </div>
     <div class="tb-title" data-tauri-drag-region>
       <h1 id="title" data-tauri-drag-region></h1>
@@ -48,19 +49,56 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="7" cy="7" r="4.6" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10.4 10.4l3.4 3.4M4.8 7h4.4M7 4.8v4.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
       </button>
     </div>
+    <input id="pdf-search" type="search" hidden data-t-placeholder="pdf.searchPlaceholder" data-t-title="pdf.tb.search" autocomplete="off" spellcheck="false">
   </header>
   <div id="body">
-    <aside id="thumbs" hidden tabindex="-1"><div id="thumbs-spacer"></div></aside>
+    <aside id="side" hidden>
+      <div id="side-head" hidden>
+        <div class="seg side-seg" role="tablist">
+          <button id="side-thumbs" type="button" data-t="pdf.side.thumbs" data-t-title="reader.tb.thumbs"></button>
+          <button id="side-toc" type="button" data-t="pdf.side.toc" data-t-title="pdf.tb.toc"></button>
+          <button id="side-hits" type="button" hidden data-t="pdf.side.hits"></button>
+        </div>
+        <div id="side-head-note"></div>
+        <div id="side-progress" hidden></div>
+      </div>
+      <div id="thumbs" hidden tabindex="-1"><div id="thumbs-spacer"></div></div>
+      <div id="side-list" hidden tabindex="-1"></div>
+    </aside>
     <div id="scroller" tabindex="0">
       <div id="sheet"></div>
       <div id="msg" hidden></div>
     </div>
+    <div id="ann-pop" class="popover" hidden role="tooltip">
+      <div class="ann-head"><span id="ann-kind"></span><span id="ann-meta"></span></div>
+      <div id="ann-body"></div>
+    </div>
+    <div id="toast" hidden></div>
   </div>
   <footer id="pagebar">
     <input id="slider" type="range" min="1" max="1" step="1" value="1" data-t-title="reader.slider">
     <span id="pageno"></span>
+    <input id="pageinput" type="text" hidden autocomplete="off" spellcheck="false" data-t-placeholder="pdf.goto.placeholder" data-t-title="pdf.goto.title">
     <span id="version" class="version"></span>
   </footer>
+  <!-- 選んだ PDF の文字（画面の外。OS の「コピー」に渡すための DOM の選択） -->
+  <div id="selbuf" aria-hidden="true"></div>
+</div>
+
+<!-- パスワード付きの PDF（S8）。パスワードは保存しない -->
+<div id="pwpanel" hidden>
+  <div class="bar" data-tauri-drag-region></div>
+  <div class="page">
+    <form id="pwform" class="card" autocomplete="off">
+      <svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+      <h1 id="pw-title"></h1>
+      <p class="hint" data-t="pdf.pw.hint"></p>
+      <input id="pw" type="password" autocomplete="off" data-t-placeholder="pdf.pw.placeholder">
+      <div id="pw-err" class="err" hidden data-t="pdf.pw.wrong"></div>
+      <div class="actions"><button type="submit" class="primary" data-t="pdf.pw.open"></button></div>
+    </form>
+  </div>
+  <div class="ph-version" id="pw-version"></div>
 </div>
 
 <!-- EPUB（S7。参照アプリ: ブック）。本文は章ごとの iframe（ui/epub.js） -->
@@ -183,6 +221,8 @@
 <script src="common.js"></script>
 <script src="epub-core.js"></script>
 <script src="epub.js"></script>
+<script src="pdf-core.js"></script>
+<script src="pdf.js"></script>
 <script src="reader.js"></script>
 </body>
 </html>

@@ -76,6 +76,20 @@ pub mod ids {
     pub const R_FIRST: &str = "r-first";
     /// 最後のページ。
     pub const R_LAST: &str = "r-last";
+    /// PDF: 本の中を検索（⌘F。S8）。
+    pub const R_FIND: &str = "r-find";
+    /// PDF: 次を検索（⌘G）。
+    pub const R_FIND_NEXT: &str = "r-find-next";
+    /// PDF: 前を検索（⇧⌘G）。
+    pub const R_FIND_PREV: &str = "r-find-prev";
+    /// PDF: 目次（⌥⌘3。サイドバーをサムネールと切り替える）。
+    pub const R_TOC: &str = "r-toc";
+    /// PDF: 注釈を表示。
+    pub const R_ANNOTS: &str = "r-annots";
+    /// PDF: ページへ移動（⌥⌘G）。
+    pub const R_GOTO: &str = "r-goto";
+    /// PDF: 戻る（リンクで移る前の位置。⌘[）。
+    pub const R_BACK: &str = "r-back";
     /// EPUB: 縦書き・横書き・本の指定（`r-e-wm-<vertical|horizontal|auto>`。S7）。
     pub const E_WM_PREFIX: &str = "r-e-wm-";
     /// EPUB: 本文の配色（`r-e-theme-<auto|light|sepia|dark>`）。
@@ -117,8 +131,14 @@ pub struct ReaderMenuState {
     pub crop: bool,
     /// サムネイルを出しているか。
     pub thumbs: bool,
-    /// 画像の本か（EPUB・PDF の仮の画面では項目を使えなくする）。
+    /// 画像の本か PDF か（仮の画面では項目を使えなくする）。
     pub enabled: bool,
+    /// PDF か（S8。検索・目次・注釈・ページへ移動・戻るを使えるようにする）。
+    pub pdf: bool,
+    /// 目次を出しているか（PDF）。
+    pub toc: bool,
+    /// 注釈を描いているか（PDF）。
+    pub annots: bool,
 }
 
 /// チェックの付く項目（状態が変わったら付け直す）。
@@ -370,6 +390,9 @@ pub struct ReaderChecks<R: Runtime> {
     thumbs: CheckMenuItem<R>,
     themes: Vec<(ThemeMode, CheckMenuItem<R>)>,
     others: Vec<tauri::menu::MenuItem<R>>,
+    toc: CheckMenuItem<R>,
+    annots: CheckMenuItem<R>,
+    pdf_items: Vec<tauri::menu::MenuItem<R>>,
 }
 
 impl<R: Runtime> ReaderChecks<R> {
@@ -389,6 +412,14 @@ impl<R: Runtime> ReaderChecks<R> {
         }
         for i in &self.others {
             let _ = i.set_enabled(st.enabled);
+        }
+        let _ = self.toc.set_checked(st.pdf && st.toc);
+        let _ = self.annots.set_checked(st.annots);
+        for i in [&self.toc, &self.annots] {
+            let _ = i.set_enabled(st.pdf);
+        }
+        for i in &self.pdf_items {
+            let _ = i.set_enabled(st.pdf);
         }
         for (t, item) in &self.themes {
             let _ = item.set_checked(*t == theme);
@@ -768,6 +799,29 @@ pub fn build_reader<R: Runtime>(
             Some(&s.t("menu.file.close")),
         )?)
         .build()?;
+    let mk = |id: &str, key: &str, acc: Option<&str>| -> tauri::Result<tauri::menu::MenuItem<R>> {
+        let mut b = MenuItemBuilder::with_id(id, s.t(key));
+        if let Some(a) = acc {
+            b = b.accelerator(a);
+        }
+        b.build(app)
+    };
+    // PDF だけで使う項目（S8。画像の本では使えなくする）。並びはプレビューの「編集 ▸ 検索」「表示」「移動」
+    let find = mk(ids::R_FIND, "menu.edit.find", Some("CmdOrCtrl+F"))?;
+    let find_next = mk(ids::R_FIND_NEXT, "menu.pdf.findNext", Some("CmdOrCtrl+G"))?;
+    let find_prev = mk(
+        ids::R_FIND_PREV,
+        "menu.pdf.findPrev",
+        Some("Shift+CmdOrCtrl+G"),
+    )?;
+    let goto = mk(ids::R_GOTO, "menu.pdf.goto", Some("Alt+CmdOrCtrl+G"))?;
+    let back = mk(ids::R_BACK, "menu.epub.back", Some("CmdOrCtrl+["))?;
+    let toc = CheckMenuItemBuilder::with_id(ids::R_TOC, s.t("menu.epub.toc"))
+        .accelerator("Alt+CmdOrCtrl+3")
+        .build(app)?;
+    let annots = CheckMenuItemBuilder::with_id(ids::R_ANNOTS, s.t("menu.pdf.annots"))
+        .checked(true)
+        .build(app)?;
     let edit = SubmenuBuilder::new(app, s.t("menu.edit"))
         .item(&PredefinedMenuItem::undo(
             app,
@@ -791,6 +845,10 @@ pub fn build_reader<R: Runtime>(
             app,
             Some(&s.t("menu.edit.selectAll")),
         )?)
+        .separator()
+        .item(&find)
+        .item(&find_next)
+        .item(&find_prev)
         .build()?;
 
     let mut layouts = Vec::new();
@@ -862,6 +920,8 @@ pub fn build_reader<R: Runtime>(
         .item(&zoom_out)
         .separator()
         .item(&thumbs)
+        .item(&toc)
+        .item(&annots)
         .item(&theme_menu)
         .separator()
         .item(&PredefinedMenuItem::fullscreen(
@@ -879,6 +939,9 @@ pub fn build_reader<R: Runtime>(
         .separator()
         .item(&first)
         .item(&last)
+        .separator()
+        .item(&goto)
+        .item(&back)
         .build()?;
     let window = SubmenuBuilder::new(app, s.t("menu.window"))
         .item(&PredefinedMenuItem::minimize(
@@ -923,6 +986,9 @@ pub fn build_reader<R: Runtime>(
                 first,
                 last,
             ],
+            toc,
+            annots,
+            pdf_items: vec![find, find_next, find_prev, goto, back],
         },
     ))
 }

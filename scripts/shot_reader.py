@@ -73,7 +73,7 @@ finally:
     lines = open(log, errors="ignore").read().splitlines()
     os.remove(log)
 for l in lines:
-    if l.startswith("TV_MEASURE") and any(k in l for k in ("reader_", "snapshot", "js_error", "contrast", "epub_")):
+    if l.startswith("TV_MEASURE") and any(k in l for k in ("reader_", "snapshot", "js_error", "contrast", "epub_", "pdf_")):
         print(l)
 print("OK" if ok else "FAILED", a.out)
 sys.exit(0 if ok else 1)

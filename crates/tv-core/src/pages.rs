@@ -25,6 +25,23 @@ pub trait PageSource: Send + Sync {
     fn page_size(&self, index: usize) -> Result<(u32, u32)>;
     /// ページを `max_w`×`max_h`（装置の画素）に収まる大きさで描く（元より大きくはしない）。
     fn render(&self, index: usize, max_w: u32, max_h: u32) -> Result<DecodedImage>;
+
+    /// 余白を自分で検出する（S8。PDF は小さく描いて検出する）。`None` なら [`render_page`] が描いた画像で検出する。
+    fn detect_crop(&self, _index: usize) -> Option<Result<Option<FracRect>>> {
+        None
+    }
+
+    /// ページ全体を `full_w`×`full_h` で描いたときの `region`（画素）だけを描く（S8。PDF は範囲だけを描け、
+    /// ページ全体の大きさの画素を持たずに済む）。`None` なら全体を描いてから切り抜く。
+    fn render_region(
+        &self,
+        _index: usize,
+        _full_w: u32,
+        _full_h: u32,
+        _region: Rect,
+    ) -> Option<Result<DecodedImage>> {
+        None
+    }
 }
 
 /// OS の復号（tv-core で復号しない形式に使う）。引数は画像のバイト列と、収める大きさ。
@@ -236,7 +253,29 @@ pub fn render_page(
         };
         return src.render(index, w, h);
     }
-    let known = memo.get(index);
+    let mut known = memo.get(index);
+    // 自分で余白を検出できるもの（PDF）は、先に検出して覚える
+    if known.is_none()
+        && let Some(r) = src.detect_crop(index)
+    {
+        let f = r?;
+        memo.put(index, f);
+        known = Some(f);
+    }
+    // 中身の範囲だけを描けるもの（PDF）は、切り抜いた後が枠に収まる倍率で、その範囲だけを描く
+    if let Some(Some(f)) = known {
+        let big = (
+            (f64::from(box_px.0) / f.w.max(0.05)).ceil() as u32,
+            (f64::from(box_px.1) / f.h.max(0.05)).ceil() as u32,
+        );
+        let (w, h) = match size {
+            Some(s) => decode_size(s, big, MAX_DECODE_PIXELS),
+            None => big,
+        };
+        if let Some(r) = src.render_region(index, w, h, f.to_rect(w, h)) {
+            return r;
+        }
+    }
     // 中身の割合（分かっていればそれ、無ければ仮に大きめ）で、全体を描く枠を広げる
     let (fw, fh) = match known {
         Some(Some(f)) => (f.w.max(0.05), f.h.max(0.05)),
@@ -456,6 +495,82 @@ mod tests {
             b.height
         );
         assert!(b.height > a.height);
+        Ok(())
+    }
+
+    /// 余白の検出と範囲の描画を自分で行う本（S8 の PDF の形）。描いた範囲を覚える。
+    struct Vector {
+        regions: Mutex<Vec<(u32, u32, Rect)>>,
+    }
+
+    impl PageSource for Vector {
+        fn page_count(&self) -> usize {
+            1
+        }
+        fn page_size(&self, _index: usize) -> Result<(u32, u32)> {
+            Ok((8000, 12000))
+        }
+        fn render(&self, _index: usize, w: u32, h: u32) -> Result<DecodedImage> {
+            Ok(DecodedImage {
+                width: w,
+                height: h,
+                rgba: vec![255; w as usize * h as usize * 4],
+                source_width: 8000,
+                source_height: 12000,
+            })
+        }
+        fn detect_crop(&self, _index: usize) -> Option<Result<Option<FracRect>>> {
+            Some(Ok(Some(FracRect {
+                x: 0.25,
+                y: 0.25,
+                w: 0.5,
+                h: 0.5,
+            })))
+        }
+        fn render_region(
+            &self,
+            _index: usize,
+            full_w: u32,
+            full_h: u32,
+            region: Rect,
+        ) -> Option<Result<DecodedImage>> {
+            self.regions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push((full_w, full_h, region));
+            Some(Ok(DecodedImage {
+                width: region.width,
+                height: region.height,
+                rgba: vec![0; region.width as usize * region.height as usize * 4],
+                source_width: 8000,
+                source_height: 12000,
+            }))
+        }
+    }
+
+    #[test]
+    fn vector_sources_detect_and_render_only_the_content() -> Result<()> {
+        let v = Vector {
+            regions: Mutex::new(Vec::new()),
+        };
+        let memo = CropMemo::default();
+        let img = render_page(&v, 0, (400, 600), true, &memo)?;
+        // 1 回目から検出を使い、中身（半分）が枠を埋める大きさで、その範囲だけを描く
+        assert!(memo.get(0).flatten().is_some());
+        let r = v.regions.lock().unwrap_or_else(PoisonError::into_inner)[0];
+        assert!(r.0 >= 800 && r.1 >= 1200, "{r:?}");
+        assert_eq!((img.width, img.height), (r.2.width, r.2.height));
+        assert!(img.height >= 600 && img.height <= 664, "{}", img.height);
+        // 余白を切らないときは全体を描く（範囲の描画は使わない）
+        let full = render_page(&v, 0, (400, 600), false, &memo)?;
+        assert_eq!(full.height, 640);
+        assert_eq!(
+            v.regions
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .len(),
+            1
+        );
         Ok(())
     }
 

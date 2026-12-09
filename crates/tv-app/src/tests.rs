@@ -412,9 +412,10 @@ fn open_reader_makes_session_for_image_books_only() {
     assert_eq!(s.direction, ReadingDirection::Rtl);
     assert!(s.cover_single && !s.crop);
     assert!(core.reader.session(sid).is_some());
-    // PDF（S8 まで仮の画面）は窓の本を作らない
+    // PDF の形をしていない PDF は窓の本を作らず、理由を返す（本物の PDF は pdf_tests.rs）
     let pdf = row_of(&core, "資料");
-    assert_eq!(core.open_reader(pdf).unwrap().sid, None);
+    let b = core.open_reader(pdf).unwrap();
+    assert!(b.sid.is_none() && b.error.is_some(), "{:?}", b.error);
     // 壊れた本は理由を返す（窓は開ける）
     let bad = row_of(&core, "壊れた本");
     let b = core.open_reader(bad).unwrap();

@@ -63,11 +63,36 @@
   color: var(--text2); font-size: 13px; pointer-events: none;
 }
 
-/* サムネール（プレビューのサイドバー） */
-#thumbs {
-  width: 170px; flex: none; overflow-y: auto; overflow-x: hidden; position: relative;
-  background: var(--sidebar-bg); border-right: 1px solid var(--sep); outline: none;
+/* サイドバー（プレビューと同じく、サムネール・目次（PDF）・検索の結果（PDF）を切り替える） */
+#side {
+  width: 170px; flex: none; display: flex; flex-direction: column; min-height: 0;
+  background: var(--sidebar-bg); border-right: 1px solid var(--sep);
 }
+#side[hidden] { display: none; }
+body.is-pdf #side { width: 230px; }
+#side-head { flex: none; padding: 8px 10px 4px; }
+#side-head[hidden] { display: none; }
+.side-seg { justify-content: stretch; }
+.side-seg button { flex: 1; font-size: 11px; color: var(--text); }
+.side-seg button[hidden] { display: none; }
+#side-head-note { font-size: 11px; font-weight: 700; color: var(--text2); padding: 8px 4px 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#side-head-note:empty { display: none; }
+#side-progress { font-size: 11px; color: var(--text2); padding: 0 4px 2px; font-variant-numeric: tabular-nums; }
+#side-progress[hidden] { display: none; }
+#side-list { flex: 1; overflow-y: auto; outline: none; padding: 2px 0 12px; }
+#side-list[hidden] { display: none; }
+.side-empty { padding: 12px 14px; font-size: 12px; color: var(--text2); }
+.toc-item { display: flex; gap: 8px; align-items: baseline; padding: 5px 10px 5px 14px; font-size: 12.5px; color: var(--text); border-radius: 6px; margin: 0 6px; line-height: 1.35; cursor: default; }
+.toc-item .toc-label { flex: 1; min-width: 0; }
+.toc-item .toc-page { flex: none; font-size: 11px; color: var(--text2); font-variant-numeric: tabular-nums; }
+.toc-item.heading { color: var(--text2); }
+.toc-item:hover { background: var(--hover); }
+.toc-item.cur { background: var(--sel-bg); color: var(--sel-text); font-weight: 600; }
+.toc-item.cur .toc-page { color: var(--sel-text); }
+#thumbs {
+  flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; position: relative; outline: none;
+}
+#thumbs[hidden] { display: none; }
 #thumbs-spacer { position: relative; width: 100%; }
 .th {
   position: absolute; left: 0; right: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end;
@@ -97,13 +122,59 @@ body.fs #toolbar, body.fs #pagebar {
 body.fs #toolbar { top: 0; padding-left: 12px; }
 body.fs #pagebar { bottom: 0; }
 body.fs.peek #toolbar, body.fs.peek #pagebar { opacity: 0.97; pointer-events: auto; }
-body.fs #thumbs { display: none; }
+body.fs #side { display: none; }
 @media (prefers-reduced-motion: reduce) {
   body.fs #toolbar, body.fs #pagebar { transition: none; }
 }
 body.fs-instant #toolbar, body.fs-instant #pagebar { transition: none; }
 
-/* ---------------------------------------------------------------- 仮の画面（EPUB・PDF。S7・S8 まで） */
+/* ---------------------------------------------------------------- PDF（S8）: 検索欄・重ねる層・注釈の内容・ページへ移動 */
+#pdf-search {
+  width: 170px; height: 24px; border-radius: 6px; border: 1px solid var(--sep); background: var(--field-bg);
+  color: var(--text); padding: 0 8px; font-size: 12px; outline: none;
+}
+#pdf-search[hidden] { display: none; }
+#pdf-search:focus { border-color: var(--sel-bg); box-shadow: 0 0 0 3px rgba(0, 98, 214, 0.25); }
+#ovl { position: absolute; left: 0; top: 0; width: 0; height: 0; pointer-events: none; z-index: 3; }
+.po { position: absolute; pointer-events: none; }
+.hl-sel, .hl-hit { position: absolute; border-radius: 1px; }
+.hl-sel { background: rgba(0, 98, 214, 0.32); mix-blend-mode: multiply; }
+.hl-hit { background: rgba(255, 213, 74, 0.55); mix-blend-mode: multiply; }
+.hl-hit.cur { background: rgba(255, 149, 0, 0.6); box-shadow: 0 0 0 1.5px rgba(255, 149, 0, 0.95); }
+#ann-pop { max-height: 45%; overflow: auto; padding: 10px 12px; font-size: 13px; line-height: 1.55; }
+#ann-pop[hidden] { display: none; }
+.ann-head { display: flex; gap: 10px; align-items: baseline; margin-bottom: 4px; }
+#ann-kind { font-weight: 700; font-size: 12px; }
+#ann-meta { font-size: 11px; color: var(--text2); }
+#ann-body { white-space: pre-wrap; word-break: break-word; -webkit-user-select: text; user-select: text; }
+#toast {
+  position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 30;
+  background: rgba(40, 40, 44, 0.92); color: #fff; font-size: 12px; padding: 6px 12px; border-radius: 8px;
+}
+#toast[hidden] { display: none; }
+body.is-pdf #pageno { cursor: text; }
+#pageinput { width: 84px; height: 22px; font-size: 12px; text-align: right; border-radius: 5px; border: 1px solid var(--sel-bg); background: var(--bg); color: var(--text); padding: 0 6px; outline: none; }
+#pageinput[hidden] { display: none; }
+#pageno[hidden] { display: none; }
+#selbuf { position: fixed; left: -10000px; top: 0; width: 1px; height: 1px; overflow: hidden; white-space: pre; -webkit-user-select: text; user-select: text; }
+
+/* パスワード付きの PDF */
+#pwpanel { display: flex; flex-direction: column; height: 100vh; }
+#pwpanel[hidden] { display: none; }
+#pwpanel .bar { height: 52px; flex: none; border-bottom: 1px solid var(--sep); }
+#pwpanel .page { flex: 1; display: flex; align-items: center; justify-content: center; padding: 32px; }
+#pwpanel .card { width: 360px; display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; }
+#pwpanel .lock { width: 40px; height: 40px; color: var(--text2); }
+#pwpanel h1 { font-size: 15px; margin: 4px 0 0; }
+#pwpanel .hint { font-size: 12px; color: var(--text2); margin: 0; }
+#pw { width: 240px; height: 26px; border-radius: 6px; border: 1px solid var(--sep); background: var(--field-bg); color: var(--text); padding: 0 8px; font-size: 13px; outline: none; }
+#pw:focus { border-color: var(--sel-bg); box-shadow: 0 0 0 3px rgba(0, 98, 214, 0.25); }
+#pwpanel .err { font-size: 12px; color: #c4271c; }
+#pwpanel .err[hidden] { display: none; }
+#pwpanel .primary { background: var(--sel-bg); color: var(--sel-text); border: 0; border-radius: 6px; height: 26px; padding: 0 18px; font-size: 13px; }
+@media (prefers-color-scheme: dark) { #pwpanel .err { color: #ff6b5e; } .hl-sel, .hl-hit { mix-blend-mode: normal; } }
+
+/* ---------------------------------------------------------------- 仮の画面（開けなかった本） */
 #placeholder { display: flex; flex-direction: column; height: 100vh; }
 #placeholder[hidden] { display: none; }
 #placeholder .bar { height: 52px; flex: none; border-bottom: 1px solid var(--sep); }
