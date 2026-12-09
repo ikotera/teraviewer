@@ -1215,6 +1215,7 @@ function startEpub() {
     $('e-remain').textContent = right;
     $('e-chapter').textContent = chapterLabel(E.c);
     if (E.side === 'toc') markTocCurrent();
+    renderNav();
   }
   const geomKey = () => { if (!E.geom) return ''; const tp = T(); return `${E.geom.pageW}x${E.geom.pageH}|${E.geom.mode}|${tp.size}|${tp.font}|${tp.line}|${tp.margin}|${E.settings.writing_mode}|${E.prefs.book_css}`; };
 
@@ -1962,7 +1963,23 @@ function startEpub() {
     const tip = t(v ? 'epub.tb.wmVertical' : 'epub.tb.wmHorizontal');
     b.title = tip;
     b.setAttribute('aria-label', tip);
+    renderNav();
   }
+
+  // ページを進む／戻る（S8b。R-059）: 左右のアイコンは ← → のキーと同じ（右開きは ← が次）。見開きは 1 組ずつ。
+  // リフローの本は見開きの組み合わせをずらす意味が無く、固定レイアウトの組み合わせは本の指定（Rust）に従うので、
+  // 1 ページずつのアイコンは置かない（docs/steps/S8b.md）
+  function renderNav() {
+    const L = rtl() ? 1 : -1;
+    const sp = !!(E.geom && E.geom.spread);
+    for (const [id, d] of [['e-nav-l', L], ['e-nav-r', -L]]) {
+      const b = $(id);
+      const s = t(sp ? (d > 0 ? 'reader.nav.nextSpread' : 'reader.nav.prevSpread') : (d > 0 ? 'reader.nav.next' : 'reader.nav.prev'));
+      if (b.title !== s) { b.title = s; b.setAttribute('aria-label', s); }
+    }
+  }
+  $('e-nav-l').addEventListener('click', () => step(rtl() ? 1 : -1));
+  $('e-nav-r').addEventListener('click', () => step(rtl() ? -1 : 1));
   for (const k of ['continuous', 'single', 'spread', 'auto']) $('e-lay-' + k).addEventListener('click', () => setBookSettings({ layout: k }));
   for (const b of document.querySelectorAll('#etoolbar button')) b.addEventListener('mouseup', () => setTimeout(() => { if ($('e-prefs').hidden) stage.focus({ preventScroll: true }); }, 0));
 

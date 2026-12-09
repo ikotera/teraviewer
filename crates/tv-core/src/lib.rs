@@ -21,6 +21,7 @@
 //!
 //! PDF は PDFium を実行時に読み込むため別のクレート（`tv-pdf`）にした（PLAN §8.9）。
 
+pub mod archive;
 pub mod book;
 pub mod bookid;
 pub mod cache;

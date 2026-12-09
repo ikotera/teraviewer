@@ -128,7 +128,10 @@ fn schema_is_versioned_and_migrations_apply_in_order() -> Result<()> {
     assert_eq!(lib.schema_version()?, MIGRATIONS.len() as u32);
     drop(lib);
     // 開き直しても移行は当て直さない
-    assert_eq!(Library::open(dir.path())?.schema_version()?, 1);
+    assert_eq!(
+        Library::open(dir.path())?.schema_version()?,
+        MIGRATIONS.len() as u32
+    );
 
     // 版を上げる移行の仕組み（仮の移行で確かめる）
     let mut conn = Connection::open(dir.path().join("t.sqlite3"))?;
@@ -725,5 +728,134 @@ fn entries_by_row_and_book_id_and_cover_peek() -> Result<()> {
     let broken = all.iter().find(|b| b.rel_path == "broken.cbz").unwrap();
     cache.get_or_create(&broken.book_id, || Ok(None))?;
     assert_eq!(cache.peek(&broken.book_id), Some(CoverState::NoCover));
+    Ok(())
+}
+
+/// 書庫の中の EPUB・PDF（S8b。R-060）: 画像の無い書庫は中の本だけ、画像のある書庫は書庫と中の本の両方を本にする。
+/// 書籍 ID は外にある同じ EPUB と同じ。差分の走査・項目が消えたとき・前の版のデータベースからの移行。
+#[test]
+fn books_inside_archives_are_listed_with_the_same_ids() -> Result<()> {
+    let dir = TempDir::new("lib-members")?;
+    let books = dir.path().join("books");
+    std::fs::create_dir_all(&books)?;
+    let e1 = epub("書庫の本 1", "著者A");
+    let e2 = epub("書庫の本 2", "著者B");
+    std::fs::write(
+        books.join("only-epubs.zip"),
+        zip(&[("vol1.epub", &e1), ("sub/vol2.epub", &e2)], true),
+    )?;
+    let img = jpeg(64, 96, 3);
+    std::fs::write(
+        books.join("mixed.cbz"),
+        zip(&[("001.jpg", &img), ("extra/bonus.epub", &e1)], false),
+    )?;
+    std::fs::write(books.join("same.epub"), &e1)?;
+    let data = dir.path().join("data");
+    let lib = Library::open(&data)?;
+    lib.add_folder(&books)?;
+    let cache = ExtractCache::for_data_dir(&data);
+    let opts = ScanOptions {
+        extract: Some(&cache),
+        ..ScanOptions::default()
+    };
+    let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
+    // vol1・vol2・mixed.cbz・bonus・same.epub（画像の無い only-epubs.zip そのものは本にしない）
+    assert_eq!((r.found, r.added), (5, 5), "{r:?}");
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let all = lib.books(&BookQuery::default())?;
+    let by_rel: HashMap<&str, &BookEntry> = all.iter().map(|b| (b.rel_path.as_str(), b)).collect();
+    assert!(!by_rel.contains_key("only-epubs.zip"));
+    let v1 = by_rel["only-epubs.zip//vol1.epub"];
+    assert_eq!(v1.title, "書庫の本 1");
+    assert_eq!(v1.format, BookFormat::Epub);
+    assert_eq!(v1.member.as_deref(), Some("vol1.epub"));
+    assert_eq!(
+        v1.path,
+        std::fs::canonicalize(&books)?.join("only-epubs.zip")
+    );
+    assert_eq!(v1.size, e1.len() as u64);
+    assert_eq!(by_rel["only-epubs.zip//sub/vol2.epub"].title, "書庫の本 2");
+    assert_eq!(by_rel["mixed.cbz"].format, BookFormat::Zip);
+    assert_eq!(by_rel["mixed.cbz"].pages, Some(1));
+    assert_eq!(by_rel["mixed.cbz"].member, None);
+    // 中身が同じ EPUB は、外にあっても書庫の中にあっても同じ書籍 ID（読書位置を共有する）
+    assert_eq!(v1.book_id, by_rel["same.epub"].book_id);
+    assert_eq!(by_rel["mixed.cbz//extra/bonus.epub"].book_id, v1.book_id);
+    // 小さい本はメモリで読み、一時領域には書かない。本のフォルダには何も増えない（PLAN §4.1）
+    assert_eq!(cache.total_bytes(), 0);
+    assert_eq!(std::fs::read_dir(&books)?.count(), 3);
+    // 変わらなければ読み直さない
+    let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!(
+        (r.found, r.added, r.updated, r.unchanged, r.missing),
+        (5, 0, 0, 5, 0),
+        "{r:?}"
+    );
+    // 書庫を作り直して vol2 を外すと、vol2 は「見つからない」、vol1 は同じ行のまま
+    let row1 = v1.row;
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    std::fs::write(
+        books.join("only-epubs.zip"),
+        zip(&[("vol1.epub", &e1)], true),
+    )?;
+    let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!((r.updated, r.missing), (1, 1), "{r:?}");
+    let all = lib.books(&BookQuery::default())?;
+    let by_rel: HashMap<&str, &BookEntry> = all.iter().map(|b| (b.rel_path.as_str(), b)).collect();
+    assert_eq!(by_rel["only-epubs.zip//vol1.epub"].row, row1);
+    assert!(by_rel["only-epubs.zip//sub/vol2.epub"].missing);
+    // 大きい本（ここでは上限を小さくして）は一時領域に取り出して読む
+    let small = ScanOptions {
+        extract: Some(&cache),
+        members: MemberLimits {
+            in_memory_bytes: 64,
+            ..MemberLimits::default()
+        },
+        ..ScanOptions::default()
+    };
+    std::fs::write(books.join("big.zip"), zip(&[("big.epub", &e2)], true))?;
+    let r = lib.scan(&small, &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!(r.added, 1, "{r:?}");
+    assert!(cache.total_bytes() >= e2.len() as u64);
+    assert!(cache.dir().starts_with(&data));
+    Ok(())
+}
+
+/// 前の版（v0.11）で読んだ zip・rar は、移行で 1 回だけ読み直し、中の EPUB を見つける。
+#[test]
+fn migration_rereads_archives_once() -> Result<()> {
+    let dir = TempDir::new("lib-members-mig")?;
+    let books = dir.path().join("books");
+    std::fs::create_dir_all(&books)?;
+    let e1 = epub("移行の本", "著者");
+    std::fs::write(books.join("pack.zip"), zip(&[("a.epub", &e1)], true))?;
+    let data = dir.path().join("data");
+    {
+        // 版 1 のデータベースで、書庫を「画像の無い壊れた本」として持っていた状態を作る
+        std::fs::create_dir_all(&data)?;
+        let mut conn = Connection::open(data.join(DB_FILE))?;
+        migrate(&mut conn, &MIGRATIONS[..1])?;
+        conn.execute(
+            "INSERT INTO folders (path, added_at) VALUES (?1, 1)",
+            params![std::fs::canonicalize(&books)?.to_str().unwrap()],
+        )?;
+        let mtime = system_time_ms(std::fs::metadata(books.join("pack.zip"))?.modified()?);
+        let size = std::fs::metadata(books.join("pack.zip"))?.len() as i64;
+        conn.execute(
+            "INSERT INTO books (folder_id, rel_path, rel_key, book_id, quick_id, kind, title, size, mtime, added_at, error)
+             VALUES (1, 'pack.zip', 'pack.zip', 'q1-00000000000000000000000000000000', 'q1-00000000000000000000000000000000', 'zip', 'pack', ?1, ?2, 1, '空')",
+            params![size, mtime],
+        )?;
+    }
+    let lib = Library::open(&data)?;
+    assert_eq!(lib.schema_version()?, MIGRATIONS.len() as u32);
+    let r = scan(&lib);
+    assert_eq!((r.found, r.added), (1, 1), "{r:?}");
+    let all = lib.books(&BookQuery::default())?;
+    assert_eq!(all.len(), 1, "書庫の行は消え、中の本だけ: {all:?}");
+    assert_eq!(all[0].rel_path, "pack.zip//a.epub");
+    assert_eq!(all[0].title, "移行の本");
+    let r = scan(&lib);
+    assert_eq!((r.found, r.unchanged), (1, 1), "{r:?}");
     Ok(())
 }

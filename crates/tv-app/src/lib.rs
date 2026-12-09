@@ -242,10 +242,11 @@ async fn reader_layout(
     width: f64,
     height: f64,
     page_bytes: usize,
+    align: Option<usize>,
 ) -> Result<LayoutDto, String> {
     let core = Arc::clone(&st.core);
     blocking(move || {
-        core.reader_layout(sid, width, height, page_bytes)
+        core.reader_layout(sid, width, height, page_bytes, align)
             .map_err(core_error)
     })
     .await

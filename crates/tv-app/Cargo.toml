@@ -42,6 +42,8 @@ objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std"
 [dev-dependencies]
 # テストの中で本（画像の束）を作る。tv-core が既に使っている版（新しいクレートは増えない）
 jpeg-encoder = "0.7.1"
+# S8b: 書庫の中の EPUB・PDF の試験で zip を作る。tv-core が既に使っている版（新しいクレートは増えない）
+zip = { version = "9.9", default-features = false }
 
 [lints]
 workspace = true

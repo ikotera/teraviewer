@@ -183,8 +183,11 @@ fn run(
                 return;
             }
         };
+        // 書庫の中の大きな EPUB・PDF を取り出す一時領域（S8b。R-060）
+        let extract = tv_core::archive::ExtractCache::for_data_dir(data_dir);
         let opts = ScanOptions {
             pdf: pdf.map(|h| h as &dyn PdfHandler),
+            extract: Some(&extract),
             ..ScanOptions::default()
         };
         let mut last: Option<Instant> = None;

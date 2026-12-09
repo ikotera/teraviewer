@@ -14,7 +14,6 @@ use tv_core::bookid::BookId;
 use tv_core::cover::{COVER_SIZE, CoverCache, CoverState, DEFAULT_MAX_BYTES};
 use tv_core::inspect::{self, PdfHandler};
 use tv_core::library::Library;
-use tv_core::storage::{LocalStorage, Storage};
 
 /// 表紙の要求への答え。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -221,8 +220,14 @@ fn answer(inner: &Inner, lib: &mut Option<Library>, uri_path: &str) -> CoverResp
     }
     let pdf: Option<&dyn PdfHandler> = inner.pdf.as_deref().map(|h| h as &dyn PdfHandler);
     let st = inner.cache.get_or_create(&id, || {
-        let (s, rel) = LocalStorage::for_path(&entry.path)?;
-        let s: Arc<dyn Storage> = Arc::new(s);
+        // 書庫の中の本（S8b。R-060）は取り出してから（大きければ一時領域）
+        let extract = tv_core::archive::ExtractCache::for_data_dir(&inner.data_dir);
+        let (s, rel) = tv_core::archive::open_book_at(
+            &entry.path,
+            entry.member.as_deref(),
+            tv_core::archive::MemberLimits::default(),
+            Some(&extract),
+        )?;
         inspect::cover_image(s, &rel, entry.format, COVER_SIZE, pdf)
     });
     match st {

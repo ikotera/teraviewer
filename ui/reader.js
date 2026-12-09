@@ -66,6 +66,8 @@ function startViewer() {
     si: 0, // 今の組み合わせ（ページ送りのモード）
     page: B.start_page || 0, // 今のページ（連続スクロールでも）
     zoom: { mode: 'fit', factor: 1 },
+    preFill: null, // 窓いっぱいにする前の拡大（S8b。もう一度押すと戻す）
+    align: null, // 見開きで組み合わせの始めにするページ（S8b。R-059 の 1 ページ送り。窓を閉じると忘れる）
     thumbs: false,
     side: null, // サイドバー: null・'thumbs'・'toc'・'search'（目次と検索は PDF）
     lastSide: 'thumbs',
@@ -102,15 +104,39 @@ function startViewer() {
     return d ? d : DEFAULT_DIMS;
   }
 
+  /** 余白の削除のときの白いパッド（S8b。R-058）: 中身の幅・高さに対する割合 [左右, 上下]（余白を切らないときは 0） */
+  function padFrac() {
+    const c = S.settings;
+    if (!c.crop || !c.crop_pad) return [0, 0];
+    return [Math.max(0, c.crop_pad.x || 0), Math.max(0, c.crop_pad.y || 0)];
+  }
+  /** 並べるときの 1 ページの大きさ（中身＋パッド） */
+  function boxDims(p) {
+    const [w, h] = contentDims(p);
+    const [fx, fy] = padFrac();
+    return [w * (1 + 2 * fx), h * (1 + 2 * fy)];
+  }
+
+  // 窓いっぱい（S8b。R-056）: 連続スクロールは窓の幅（'fill'）、ページは 1〜2 ページの全体を窓に（'fit'）
+  const fillMode = () => (isCont() ? 'fill' : 'fit');
+  const isFilled = () => S.zoom.mode === fillMode() || (!isCont() && S.zoom.mode === 'fill');
+
   function pageBytesEstimate() {
     const [vw, vh] = viewSize();
     const h = vh * dpr();
-    return Math.round(Math.min(vw * dpr(), h * 0.72) * h * 4);
+    const base = Math.min(vw * dpr(), h * 0.72) * h * 4;
+    // 連続スクロールで窓の幅いっぱい（R-056）・幅に合わせるときは 1 ページが大きい（縦長のページを幅 0.7 と見積もる）。
+    // 先読みの範囲を予算（48 MiB）から決め直すため
+    if (S.L && isCont() && (S.zoom.mode === 'fill' || S.zoom.mode === 'width')) {
+      const w = vw * dpr();
+      return Math.round(Math.max(base, w * (w / 0.7) * 4));
+    }
+    return Math.round(base);
   }
 
   async function relayout() {
     const [vw, vh] = viewSize();
-    S.L = await invoke('reader_layout', { sid: S.sid, width: vw, height: vh, pageBytes: pageBytesEstimate() });
+    S.L = await invoke('reader_layout', { sid: S.sid, width: vw, height: vh, pageBytes: pageBytesEstimate(), align: S.align });
     S.si = spreadOf(S.page);
     renderToolbar();
   }
@@ -128,7 +154,7 @@ function startViewer() {
   /** 見開き・単ページの 1 組の配置（CSS の画素）。高さを揃えて横に並べる */
   function spreadGeom(si) {
     const pages = S.L.visual[si] || [];
-    const ds = pages.map(contentDims);
+    const ds = pages.map(boxDims);
     const aspects = ds.map(([w, h]) => w / Math.max(1, h));
     const A = aspects.reduce((s, a) => s + a, 0) || 0.7;
     const [vw, vh] = viewSize();
@@ -149,15 +175,18 @@ function startViewer() {
   let CG = null;
   function contGeom() {
     const [vw, vh] = viewSize();
-    const pad = 12, gap = 10;
+    // 窓いっぱい（R-056）は左右の余白なしで窓の幅に。ページの間は 4 px（白い背景でも影で境が分かる）
+    const fill = S.zoom.mode === 'fill';
+    const pad = fill ? 0 : 12, gap = fill ? 4 : 10;
     const xs = [], ys = [], ws = [], hs = [];
     let y = pad, maxW = 0;
     for (let p = 0; p < S.n; p++) {
-      const [w, h] = contentDims(p);
+      const [w, h] = boxDims(p);
       const a = w / Math.max(1, h);
       const fit = Math.min(vw - 2 * pad, (vh - 2 * pad) * a);
       let pw;
       switch (S.zoom.mode) {
+        case 'fill': pw = vw; break;
         case 'width': pw = vw - 2 * pad; break;
         case 'actual': pw = w / unit(); break;
         case 'custom': pw = fit * S.zoom.factor; break;
@@ -171,7 +200,7 @@ function startViewer() {
     }
     const sheetW = Math.max(vw, maxW + 2 * pad);
     for (let p = 0; p < S.n; p++) xs.push((sheetW - ws[p]) / 2);
-    CG = { xs, ys, ws, hs, sheetW, sheetH: y - gap + pad };
+    CG = { xs, ys, ws, hs, sheetW, sheetH: y - gap + pad, pad };
     return CG;
   }
 
@@ -190,8 +219,12 @@ function startViewer() {
   function windowBounds() {
     if (!S.L) return [S.page, S.page];
     if (isCont()) {
-      const lo = Math.max(0, S.page - 2);
-      return [lo, Math.min(S.n - 1, S.page + 2 + S.L.ahead * 2)];
+      // 見えている範囲（上下に半画面の余裕）＋先読み（予算から決めた数）。窓いっぱい（R-056）では 1 ページが
+      // 大きい（4K のページで 1 枚 33 MB）ので、先 1・前 0〜1 に絞られる（S8b の計測。docs/measurements.md）
+      const vis = visibleRange();
+      const a = vis.length ? Math.min(vis[0], S.page) : S.page;
+      const b = vis.length ? Math.max(vis[vis.length - 1], S.page) : S.page;
+      return [Math.max(0, a - Math.max(1, S.L.behind)), Math.min(S.n - 1, b + Math.max(1, S.L.ahead))];
     }
     const sp = S.L.spreads;
     const a = Math.max(0, S.si - S.L.behind), b = Math.min(sp.length - 1, S.si + S.L.ahead);
@@ -206,6 +239,10 @@ function startViewer() {
 
   function request(p, cssW, cssH) {
     if (p < 0 || p >= S.n || errors.has(p)) return;
+    // パッドの分を除いた中身の大きさで描く（R-058）
+    const [fx, fy] = padFrac();
+    cssW /= 1 + 2 * fx;
+    cssH /= 1 + 2 * fy;
     const w = Math.max(16, Math.ceil(cssW * dpr()));
     const h = Math.max(16, Math.ceil(cssH * dpr()));
     if (goodEnough(p, w, h)) return;
@@ -269,7 +306,7 @@ function startViewer() {
 
   function onArrive(p, aspectChanged) {
     if (isCont()) {
-      if (aspectChanged) { const anchor = anchorOf(); contGeom(); layoutSheetCont(); restoreAnchor(anchor); }
+      if (aspectChanged) { const anchor = anchorOf(); relayCont(); restoreAnchor(anchor); }
       drawCont();
       return;
     }
@@ -321,7 +358,10 @@ function startViewer() {
   }
 
   function paint(cv, p, cssX, cssY, cssW, cssH) {
-    placed.set(p, { x: cssX, y: cssY, w: cssW, h: cssH });
+    // パッド（R-058）は枠の内側に白く足す。PDF の文字・リンクの位置合わせ（placed）は中身の範囲
+    const [fx, fy] = padFrac();
+    const iw = cssW / (1 + 2 * fx), ih = cssH / (1 + 2 * fy);
+    placed.set(p, { x: cssX + iw * fx, y: cssY + ih * fy, w: iw, h: ih });
     cv.style.left = cssX + 'px';
     cv.style.top = cssY + 'px';
     cv.style.width = cssW + 'px';
@@ -333,11 +373,13 @@ function startViewer() {
       cv.classList.add('blank');
       return false;
     }
-    const id = `${p}|${c.w}x${c.h}|${c.crop}`;
+    const id = `${p}|${c.w}x${c.h}|${c.crop}|${fx},${fy}`;
     if (cv.dataset.b !== id) {
-      if (cv.width !== c.w || cv.height !== c.h) { cv.width = c.w; cv.height = c.h; }
+      const pw = Math.round(c.w * (1 + 2 * fx)), ph = Math.round(c.h * (1 + 2 * fy));
+      if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
       const ctx = cv.getContext('2d', { alpha: false });
-      ctx.drawImage(c.bmp, 0, 0);
+      if (fx || fy) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, pw, ph); }
+      ctx.drawImage(c.bmp, Math.round(c.w * fx), Math.round(c.h * fy));
       cv.dataset.b = id;
       cv.dataset.p = String(p);
     }
@@ -397,9 +439,20 @@ function startViewer() {
   // ------------------------------------------------------------ 描画（連続スクロール）
 
   const contPool = new Map(); // page → canvas
+  const contSpare = []; // 使い回す canvas（見えなくなったページの分）
   function layoutSheetCont() {
     sheet.style.width = CG.sheetW + 'px';
     sheet.style.height = CG.sheetH + 'px';
+  }
+  /** 連続スクロールの配置を計算して当てる。窓いっぱいで、縦のスクロールバー（常に表示の設定）が出て窓の幅が
+   *  減ったら、減った幅でもう一度（横にはみ出さない。R-056） */
+  function relayCont() {
+    contGeom();
+    layoutSheetCont();
+    if (S.zoom.mode === 'fill' && scroller.clientWidth < CG.sheetW - 0.5) {
+      contGeom();
+      layoutSheetCont();
+    }
   }
 
   function visibleRange() {
@@ -416,15 +469,26 @@ function startViewer() {
     const vis = visibleRange();
     const set = new Set(vis);
     placed.clear();
-    for (const [p, cv] of contPool) if (!set.has(p)) { cv.width = 1; cv.height = 1; cv.remove(); contPool.delete(p); }
+    // 見えなくなったページの canvas は使い回す（窓いっぱいの大きなページで、canvas の作り直しのたびに数十 MB の
+    // 描画の領域を取り直すと、速いスクロールで WebContent のメモリが膨らんだ。S8b の計測）
+    for (const [p, cv] of contPool) {
+      if (set.has(p)) continue;
+      contPool.delete(p);
+      if (contSpare.length < 3) { cv.hidden = true; cv.dataset.p = ''; cv.dataset.b = ''; contSpare.push(cv); }
+      else { cv.width = 1; cv.height = 1; cv.remove(); }
+    }
     for (const p of vis) {
       let cv = contPool.get(p);
-      if (!cv) { cv = document.createElement('canvas'); cv.className = 'pg'; sheet.appendChild(cv); contPool.set(p, cv); }
+      if (!cv) {
+        cv = contSpare.pop();
+        if (!cv) { cv = document.createElement('canvas'); cv.className = 'pg'; sheet.appendChild(cv); }
+        contPool.set(p, cv);
+      }
       paint(cv, p, CG.xs[p], CG.ys[p], CG.ws[p], CG.hs[p]);
       request(p, CG.ws[p], CG.hs[p]);
     }
     if (H.placed) H.placed(placed);
-    const g = { H: CG.hs[S.page], srcH: contentDims(S.page)[1] };
+    const g = { H: CG.hs[S.page], srcH: boxDims(S.page)[1] };
     updateZoomLabel(g);
     if (!S.firstShown && cache.has(S.page)) {
       S.firstShown = true;
@@ -462,18 +526,19 @@ function startViewer() {
     if (isCont()) {
       for (const c of pagePool) c.hidden = true;
       const a = anchorOf();
-      contGeom();
-      layoutSheetCont();
+      relayCont();
       if (a) restoreAnchor(a); else scroller.scrollTop = CG.ys[S.page];
       drawCont();
     } else {
-      for (const [, cv] of contPool) cv.remove();
+      for (const [, cv] of contPool) { cv.width = 1; cv.height = 1; cv.remove(); }
       contPool.clear();
+      for (const cv of contSpare.splice(0)) { cv.width = 1; cv.height = 1; cv.remove(); }
       CG = null;
       drawCurrent();
     }
     prefetch();
     updateIndicators();
+    syncFillButton();
   }
 
   /** 組み合わせ si へ（ページ送り）。画像が揃っていればこの場で描いて true */
@@ -497,7 +562,7 @@ function startViewer() {
     p = Math.max(0, Math.min(S.n - 1, p));
     if (isCont()) {
       S.page = p;
-      scroller.scrollTop = CG.ys[p] - 12;
+      scroller.scrollTop = CG.ys[p] - CG.pad;
       onContScroll();
       return cache.has(p);
     }
@@ -523,6 +588,7 @@ function startViewer() {
     if (H.moved) H.moved();
     $('pageno').textContent = text;
     $('tb-page').textContent = text;
+    renderNav();
     if (document.activeElement !== slider) slider.value = String(S.page + 1);
   }
 
@@ -548,21 +614,21 @@ function startViewer() {
   function fitH() {
     if (isCont()) {
       const [vw, vh] = viewSize();
-      const [w, h] = contentDims(S.page);
+      const [w, h] = boxDims(S.page);
       const a = w / Math.max(1, h);
       return Math.min(vw - 24, (vh - 24) * a) / a;
     }
     return spreadGeom(S.si).fitH;
   }
 
-  function setZoom(mode, factor, anchor) {
+  function setZoom(mode, factor, anchor, opts) {
     const vw = scroller.clientWidth, vh = scroller.clientHeight;
     const ax = anchor ? anchor[0] : vw / 2, ay = anchor ? anchor[1] : vh / 2;
     const oldW = sheet.offsetWidth || 1, oldH = sheet.offsetHeight || 1;
     const rx = (scroller.scrollLeft + ax) / oldW, ry = (scroller.scrollTop + ay) / oldH;
     S.zoom = { mode, factor: Math.max(0.1, Math.min(16, factor || 1)) };
     if (isCont()) {
-      contGeom(); layoutSheetCont();
+      relayCont();
       scroller.scrollTop = ry * CG.sheetH - ay;
       scroller.scrollLeft = rx * CG.sheetW - ax;
       drawCont();
@@ -573,8 +639,144 @@ function startViewer() {
     }
     clearTimeout(zoomTimer);
     zoomTimer = setTimeout(prefetch, 120); // 拡大に合う解像度で描き直す（止まってから）
+    // ほかの拡大（⌘+／⌘-／⌘0／ピンチ・連続スクロールの ⌘9）を選んだら、窓いっぱいは切れる（本ごとの設定も切る）
+    if (!(opts && opts.keepFill) && S.settings.fill && !isFilled()) persistFill(false);
+    syncFillButton();
   }
   let zoomTimer = null;
+
+  // ------------------------------------------------------------ 窓いっぱい（S8b。R-056）
+
+  async function persistFill(on) {
+    try {
+      S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { fill: on } });
+    } catch (e) { report(`js_error fill ${e}`); }
+    syncFillButton();
+  }
+  function syncFillButton() {
+    const b = $('btn-fill');
+    const on = !!S.L && isFilled();
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const tip = on ? t('reader.tb.fillOn')
+      : t(isCont() ? 'reader.tb.fillOffContinuous' : (S.L && S.L.layout === 'spread' ? 'reader.tb.fillOffSpread' : 'reader.tb.fillOffPage'));
+    b.title = tip;
+  }
+  function toggleFill() {
+    if (!S.L) return;
+    if (isFilled()) {
+      // 前の拡大へ戻す（無ければ、連続スクロールは 1 ページの全体、ページは実際のサイズ）
+      const back = S.preFill && S.preFill.mode !== fillMode() && S.preFill.mode !== 'fill' ? S.preFill
+        : (isCont() ? { mode: 'fit', factor: 1 } : { mode: 'actual', factor: 1 });
+      S.preFill = null;
+      setZoom(back.mode, back.factor, null, { keepFill: true });
+      persistFill(false);
+    } else {
+      S.preFill = { ...S.zoom };
+      setZoom(fillMode(), 1, null, { keepFill: true });
+      persistFill(true);
+    }
+    // 1 ページの大きさが変わるので、先読みの範囲を決め直す
+    relayout().then(() => prefetch()).catch(() => {});
+  }
+  /** 並べ方が変わったとき: 窓いっぱいなら新しい並べ方の窓いっぱいに */
+  function applyFillForLayout() {
+    if (S.settings.fill) S.zoom = { mode: fillMode(), factor: 1 };
+    else if (S.zoom.mode === 'fill' && !isCont()) S.zoom = { mode: 'fit', factor: 1 };
+  }
+  $('btn-fill').addEventListener('click', toggleFill);
+
+  // ------------------------------------------------------------ ページを進む／戻る（S8b。R-059）
+
+  /** 1 ページ送り: 見開きでは組み合わせを 1 ページずらす（Rust の spreads_aligned）。ほかは 1 ページ */
+  async function stepOne(d) {
+    if (!S.L) return;
+    if (S.L.layout !== 'spread') { step(d); return; }
+    const cur = S.L.spreads[S.si] || [S.page];
+    const target = cur[0] + d;
+    if (target < 0 || target >= S.n) return;
+    S.align = target;
+    S.page = target;
+    await relayout();
+    const si = spreadOf(target);
+    S.si = -1;
+    goSpread(si);
+  }
+  function canGo(d, one) {
+    if (!S.L) return false;
+    if (isCont()) return S.page + d >= 0 && S.page + d < S.n;
+    if (one && S.L.layout === 'spread') { const f = (S.L.spreads[S.si] || [S.page])[0] + d; return f >= 0 && f < S.n; }
+    return S.si + d >= 0 && S.si + d < S.L.spreads.length;
+  }
+  function renderNav() {
+    if (!S.L) return;
+    const spread = S.L.layout === 'spread';
+    const left = S.L.arrow_left, right = S.L.arrow_right; // 読む順で進む量（右開きは ← が次）
+    const tip = (d, one) => t(spread ? (one ? (d > 0 ? 'reader.nav.next1' : 'reader.nav.prev1') : (d > 0 ? 'reader.nav.next2' : 'reader.nav.prev2'))
+      : (d > 0 ? 'reader.nav.next' : 'reader.nav.prev'));
+    for (const [id, d, one] of [['nav-l2', left, false], ['nav-l1', left, true], ['nav-r1', right, true], ['nav-r2', right, false]]) {
+      const b = $(id);
+      if (!one) b.hidden = !spread;
+      const s = tip(d, one);
+      if (b.title !== s) { b.title = s; b.setAttribute('aria-label', s); }
+      b.disabled = !canGo(d, one);
+    }
+  }
+  $('nav-l2').addEventListener('click', () => step(S.L.arrow_left));
+  $('nav-r2').addEventListener('click', () => step(S.L.arrow_right));
+  $('nav-l1').addEventListener('click', () => stepOne(S.L.arrow_left));
+  $('nav-r1').addEventListener('click', () => stepOne(S.L.arrow_right));
+
+  // ------------------------------------------------------------ クロップのパッド（S8b。R-058）
+
+  const padPop = $('pad-pop');
+  function renderPad() {
+    const b = $('btn-pad');
+    b.hidden = !S.settings.crop;
+    const p = S.settings.crop_pad || { x: 0, y: 0 };
+    b.classList.toggle('on', !padPop.hidden || !!(p.x || p.y));
+    const x = Math.round((p.x || 0) * 1000) / 10, y = Math.round((p.y || 0) * 1000) / 10;
+    if (document.activeElement !== $('pad-x')) $('pad-x').value = String(x);
+    if (document.activeElement !== $('pad-y')) $('pad-y').value = String(y);
+    $('pad-x-val').textContent = fmt('reader.pad.value', { percent: x });
+    $('pad-y-val').textContent = fmt('reader.pad.value', { percent: y });
+    if (!S.settings.crop && !padPop.hidden) togglePad(false);
+  }
+  function togglePad(open) {
+    const b = $('btn-pad');
+    open = open != null ? open : padPop.hidden;
+    if (open) {
+      const br = b.getBoundingClientRect(), body = $('body').getBoundingClientRect();
+      padPop.style.left = Math.max(8, Math.min(body.width - 244, br.left - body.left - 100)) + 'px';
+    }
+    padPop.hidden = !open;
+    b.setAttribute('aria-expanded', open ? 'true' : 'false');
+    renderPad();
+  }
+  let padRaf = 0;
+  function padLive() {
+    const x = Number($('pad-x').value) / 100, y = Number($('pad-y').value) / 100;
+    S.settings = { ...S.settings, crop_pad: { x, y } };
+    renderPad();
+    if (!padRaf) padRaf = requestAnimationFrameOrNow(() => { padRaf = 0; render(); }) || 1;
+  }
+  async function padSave() {
+    const x = Number($('pad-x').value) / 100, y = Number($('pad-y').value) / 100;
+    try {
+      S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { crop_pad: { x, y } } });
+    } catch (e) { report(`js_error crop_pad ${e}`); }
+    renderPad();
+    render();
+  }
+  $('btn-pad').addEventListener('click', () => togglePad());
+  for (const id of ['pad-x', 'pad-y']) {
+    $(id).addEventListener('input', padLive);
+    $(id).addEventListener('change', padSave);
+  }
+  $('pad-reset').addEventListener('click', () => { $('pad-x').value = '0'; $('pad-y').value = '0'; padLive(); padSave(); });
+  document.addEventListener('mousedown', (e) => {
+    if (!padPop.hidden && !padPop.contains(e.target) && !$('btn-pad').contains(e.target)) togglePad(false);
+  }, true);
 
   function zoomBy(mult, anchor) {
     const f = currentH() / Math.max(1, fitH());
@@ -653,6 +855,7 @@ function startViewer() {
 
   document.addEventListener('keydown', (e) => {
     if (!S.L) return;
+    if (e.key === 'Escape' && !padPop.hidden) { e.preventDefault(); togglePad(false); scroller.focus({ preventScroll: true }); return; }
     if (H.key && H.key(e)) return;
     if (e.target === slider && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
     if (e.target && e.target !== slider && /^(input|textarea)$/i.test(e.target.localName)) return;
@@ -702,6 +905,10 @@ function startViewer() {
       errors.clear();
     }
     await relayout();
+    if (patch.layout != null) {
+      applyFillForLayout();
+      if (S.settings.fill && isCont()) await relayout(); // 先読みの範囲（1 ページの大きさ）を決め直す
+    }
     render();
   }
 
@@ -713,6 +920,9 @@ function startViewer() {
     slider.dir = S.settings.direction === 'rtl' ? 'rtl' : 'ltr';
     $('btn-crop').classList.toggle('on', !!S.settings.crop);
     $('btn-thumbs').classList.toggle('on', !!S.side);
+    renderPad();
+    renderNav();
+    syncFillButton();
   }
 
   for (const k of ['continuous', 'single', 'spread', 'auto']) {
@@ -735,7 +945,7 @@ function startViewer() {
     if (id.startsWith('r-layout-')) setSettings({ layout: id.slice(9) });
     else if (id === 'r-dir-rtl') setSettings({ direction: 'rtl' });
     else if (id === 'r-dir-ltr') setSettings({ direction: 'ltr' });
-    else if (id === 'r-cover') setSettings({ cover_single: !S.settings.cover_single });
+    else if (id === 'r-cover') { S.align = null; setSettings({ cover_single: !S.settings.cover_single }); }
     else if (id === 'r-crop') setSettings({ crop: !S.settings.crop });
     else if (id === 'r-zoom-actual') setZoom('actual', 1);
     else if (id === 'r-zoom-fit') setZoom('fit', 1);
@@ -919,22 +1129,95 @@ function startViewer() {
   };
   if (PDF) startPdf(V);
 
+  // ------------------------------------------------------------ 画面の中の確認（S8b。TERAVIEWER_READER=uitest=1）
+  // 合成の OS のキー・マウスは送らず、ツールバーのボタンの click と関数を画面の中で呼び、並べ方の数で確かめる
+
+  async function uiTest() {
+    const out = {};
+    const settle = async (ms) => {
+      const t0 = performance.now();
+      while (S.pending && performance.now() - t0 < 5000) await sleep(30);
+      await sleep(ms || 80);
+    };
+    const click = (id) => $(id).click();
+    try {
+      // 1. 連続スクロール: 窓の幅いっぱい（R-056）
+      await setSettings({ layout: 'continuous' }); await settle(300);
+      if (isFilled()) { toggleFill(); await sleep(250); }
+      const offW = CG.ws[S.page];
+      click('btn-fill'); await sleep(350);
+      const vw = viewSize()[0];
+      out.contFill = { on: isFilled(), pageW: Math.round(CG.ws[S.page]), viewW: vw, offW: Math.round(offW), saved: !!S.settings.fill, pressed: $('btn-fill').getAttribute('aria-pressed') };
+      out.contFill.ok = out.contFill.on && Math.abs(CG.ws[S.page] - vw) < 1 && offW < vw - 1 && out.contFill.saved;
+      // ⌘+ と同じ拡大を選ぶと窓いっぱいは切れ、本ごとの設定も切れる
+      zoomBy(1.25); await sleep(350);
+      out.zoomOff = { on: isFilled(), saved: !!S.settings.fill };
+      out.zoomOff.ok = !out.zoomOff.on && !out.zoomOff.saved;
+      // 2. 見開き: 2 ページの全体が窓に収まる
+      await setSettings({ layout: 'spread' }); await settle(300);
+      if (!isFilled()) { click('btn-fill'); await sleep(300); }
+      const g = spreadGeom(S.si); const [w2, h2] = viewSize();
+      out.spreadFill = { on: isFilled(), H: Math.round(g.H), totalW: Math.round(g.totalW), view: [w2, h2] };
+      out.spreadFill.ok = isFilled() && g.H <= h2 + 1 && g.totalW <= w2 + 1 && (Math.abs(g.H - h2) < 1 || Math.abs(g.totalW - w2) < 1);
+      // 3. 進む／戻る（R-059）: 2 ページ・1 ページ（組み合わせを 1 ページずらす）
+      goPage(0); await settle(200);
+      const fwdLeft = S.L.arrow_left > 0;
+      const fwd1 = fwdLeft ? 'nav-l1' : 'nav-r1', fwd2 = fwdLeft ? 'nav-l2' : 'nav-r2', back1 = fwdLeft ? 'nav-r1' : 'nav-l1';
+      const s0 = [...S.L.spreads[S.si]];
+      click(fwd2); await settle(200); const s1 = [...S.L.spreads[S.si]];
+      click(fwd1); await sleep(400); await settle(200); const s2 = [...S.L.spreads[S.si]];
+      click(back1); await sleep(400); await settle(200); const s3 = [...S.L.spreads[S.si]];
+      out.nav = { s0, s1, s2, s3, dir: S.settings.direction, fwd1, tipFwd1: $(fwd1).title, tipFwd2: $(fwd2).title };
+      out.nav.ok = s1[0] === s0[s0.length - 1] + 1 && s2[0] === s1[0] + 1 && s3[0] === s2[0] - 1 && !$('nav-l2').hidden;
+      await setSettings({ layout: 'single' }); await settle(200);
+      const p0 = S.page; click(fwd1); await settle(200);
+      out.navSingle = { hidden2: $('nav-l2').hidden && $('nav-r2').hidden, moved: S.page - p0 };
+      out.navSingle.ok = out.navSingle.hidden2 && out.navSingle.moved === 1;
+      // 4. クロップのパッド（R-058）: 中身の周りに白い枠。PDF の位置合わせは中身の範囲
+      await setSettings({ crop: true }); await settle(500);
+      togglePad(true);
+      $('pad-x').value = '10'; $('pad-y').value = '5';
+      $('pad-x').dispatchEvent(new Event('input')); $('pad-x').dispatchEvent(new Event('change'));
+      await sleep(500); await settle(200);
+      const pl = placed.get(S.page); const cv = pagePool[0];
+      const box = { w: parseFloat(cv.style.width), h: parseFloat(cv.style.height) };
+      out.pad = { inner: pl && [Math.round(pl.w), Math.round(pl.h)], box: [Math.round(box.w), Math.round(box.h)], saved: S.settings.crop_pad, popOpen: !padPop.hidden };
+      out.pad.ok = !!pl && Math.abs(pl.w * 1.2 - box.w) < 1.5 && Math.abs(pl.h * 1.1 - box.h) < 1.5 && Math.abs(S.settings.crop_pad.x - 0.1) < 1e-9;
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      out.padClose = { ok: padPop.hidden };
+    } catch (e) {
+      out.error = { ok: false, message: String(e) };
+    }
+    out.ok = Object.values(out).every((v) => v && v.ok);
+    report('reader_uitest ' + JSON.stringify(out));
+  }
+
   // ------------------------------------------------------------ 開始
 
   (async () => {
     report(`reader_dom_ready sid=${S.sid} pages=${S.n} visibility=${document.visibilityState}`);
+    const RX = parseDebug(env.reader); // 確認用（TERAVIEWER_READER。S8b）
     if (env.layout && env.layout !== (S.settings.layout || 'auto')) {
       S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { layout: env.layout } });
     }
     if (env.crop != null && env.crop !== S.settings.crop) {
       S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { crop: env.crop } });
     }
+    if (RX.pad) {
+      const [x, y] = RX.pad.split(':').map((v) => Number(v) / 100);
+      S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { crop_pad: { x: x || 0, y: y || 0 } } });
+    }
+    if (RX.fill != null) S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { fill: RX.fill === '1' } });
     if (env.zoom) {
       const z = env.zoom;
       if (z === 'fit' || z === 'width' || z === 'actual') S.zoom = { mode: z, factor: 1 };
       else if (!isNaN(parseFloat(z))) S.zoom = { mode: 'custom', factor: parseFloat(z) };
     }
     await relayout();
+    if (S.settings.fill && !env.zoom) {
+      S.zoom = { mode: fillMode(), factor: 1 };
+      if (isCont()) await relayout(); // 先読みの範囲を窓いっぱいの 1 ページの大きさで決め直す
+    }
     S.si = spreadOf(S.page);
     S.page = isCont() ? S.page : S.L.spreads[S.si][0];
     M.startPos = isCont() ? S.page : S.si;
@@ -943,12 +1226,16 @@ function startViewer() {
     render();
     if (isCont() && B.start_y && CG) scroller.scrollTop = CG.ys[S.page] + B.start_y * CG.hs[S.page];
     scroller.focus({ preventScroll: true });
+    if (RX.padpop) togglePad(true);
     if (env.contrast) {
       await sleep(1500);
       report('contrast_reader ' + JSON.stringify(checkContrast(['#title', '#tb-page', '#pageno', '.version', '#btn-dir', '#zoom-pct', '.th .num',
+        '.pad-title', '.pad-label', '.pad-val', '.pad-note', '#pad-reset',
         '#btn-back', '.side-seg button', '#side-head-note', '#side-progress', '.toc-label', '.toc-page', '.hit-ch', '.hit-tx', '#ann-kind', '#ann-meta', '#ann-body'])));
     }
     if (env.snapshot_steps) for (let i = 0; i < env.snapshot_steps; i++) step(1);
+    if (RX.shift) { const k = Number(RX.shift) || 0; for (let i = 0; i < Math.abs(k); i++) await stepOne(k > 0 ? 1 : -1); }
+    if (RX.uitest) await uiTest();
     if (env.snapshot_delay_ms != null && TV.env.snapshot_delay_ms > 0 && TV.env.measure) {
       // 確認用（TERAVIEWER_SNAPSHOT）: 描き終わるのを待って撮る。Rust が env の撮る先を持つ
       const t0 = performance.now();

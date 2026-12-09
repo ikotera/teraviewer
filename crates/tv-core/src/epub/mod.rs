@@ -289,9 +289,18 @@ pub fn is_epub(storage: &dyn Storage, path: &str) -> bool {
     if !head.starts_with(b"PK\x03\x04") {
         return false;
     }
-    if head
-        .windows(28)
-        .any(|w| w == b"mimetypeapplication/epub+zip")
+    // 最初の項目（局所ヘッダー）の名前が `mimetype` で、中身が `application/epub+zip` か（OCF の決まり）。
+    // 先頭の 128 バイトのどこかにあるかで見ると、EPUB を無圧縮で最初に入れた zip（S8b。書庫の中の EPUB）を
+    // EPUB と取り違える
+    let u16_at = |i: usize| {
+        head.get(i..i + 2)
+            .map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])))
+    };
+    if let (Some(n), Some(x)) = (u16_at(26), u16_at(28))
+        && head.get(30..30 + n) == Some(&b"mimetype"[..])
+        && head
+            .get(30 + n + x..)
+            .is_some_and(|d| d.starts_with(b"application/epub+zip"))
     {
         return true;
     }

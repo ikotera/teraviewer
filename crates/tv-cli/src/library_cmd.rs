@@ -22,7 +22,6 @@
 
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
@@ -34,7 +33,7 @@ use tv_core::library::{BookQuery, BookSort, Library, ScanOptions, ScanPhase, def
 use tv_core::record::{
     BookSettings, HighlightAnchor, Locator, PageLayout, ReadingDirection, WritingModeOverride,
 };
-use tv_core::storage::{LocalStorage, Storage};
+use tv_core::storage::LocalStorage;
 use tv_core::sync::Change;
 
 use crate::{CliError, CliResult, measuring, ms};
@@ -275,8 +274,10 @@ fn lib_scan(args: &[String]) -> CliResult<()> {
     }
     let handler = pdf_handler();
     let pdf: Option<&dyn PdfHandler> = handler.as_ref().map(|h| h as &dyn PdfHandler);
+    let extract = tv_core::archive::ExtractCache::for_data_dir(lib.data_dir());
     let opts = ScanOptions {
         pdf,
+        extract: Some(&extract),
         ..ScanOptions::default()
     };
     let quiet = o.flag("--quiet");
@@ -315,8 +316,13 @@ fn lib_scan(args: &[String]) -> CliResult<()> {
             let was_cached = cache.get(&b.book_id).is_some();
             let tb = Instant::now();
             let st = cache.get_or_create(&b.book_id, || {
-                let (s, rel) = LocalStorage::for_path(&b.path)?;
-                let s: Arc<dyn Storage> = Arc::new(s);
+                // 書庫の中の本（S8b）は取り出してから
+                let (s, rel) = tv_core::archive::open_book_at(
+                    &b.path,
+                    b.member.as_deref(),
+                    tv_core::archive::MemberLimits::default(),
+                    Some(&extract),
+                )?;
                 inspect::cover_image(s, &rel, b.format, COVER_SIZE, pdf)
             });
             if !was_cached {
