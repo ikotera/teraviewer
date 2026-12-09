@@ -30,10 +30,11 @@ function showPlaceholder() {
   $('ph-kind').textContent = t('kind.' + B.kind);
   $('ph-pages').textContent = B.pages != null ? String(B.pages) : '—';
   $('ph-path').textContent = B.path || '';
-  $('ph-opened').textContent = B.opened ? new Intl.DateTimeFormat(TV.lang || 'ja', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(B.opened)) : '—';
+  $('ph-opened').textContent = B.opened ? new Intl.DateTimeFormat(UI_LOCALE, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(B.opened)) : '—';
   $('ph-version').textContent = fmt('app.version', { version: TV.version });
   if (B.error) $('ph-note').textContent = fmt('reader.openError', { message: B.error });
   afterNextPaint().then(() => report(`reader_first_paint row=${B.row} placeholder=1`));
+  captureWindowSnapshot();
   if (TV.env && TV.env.contrast) {
     sleep(500).then(() => report('contrast_reader ' + JSON.stringify(checkContrast(['h1', '.author', '.note', 'dt', 'dd', '.ph-version']))));
   }

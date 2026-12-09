@@ -1,5 +1,5 @@
 <!doctype html>
-<html>
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <meta name="color-scheme" content="light dark">
@@ -12,8 +12,6 @@
   .label { text-align: right; padding-top: 1px; }
   .radios label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
   .radios input { margin: 0; accent-color: var(--sel-bg); }
-  .sub { color: var(--text2); font-size: 11px; margin-top: 4px; }
-  select { border: 0; border-radius: 6px; background: var(--field-bg); height: 24px; padding: 0 6px; }
   .path { word-break: break-all; font-size: 12px; -webkit-user-select: text; user-select: text; }
 </style>
 </head>
@@ -21,11 +19,6 @@
 <div class="grid">
   <div class="label" data-t="settings.appearance"></div>
   <div class="radios" id="themes"></div>
-  <div class="label" data-t="settings.language"></div>
-  <div>
-    <select id="lang" disabled></select>
-    <div class="sub" data-t="settings.languageNote"></div>
-  </div>
   <div class="label" data-t="settings.dataDir"></div>
   <div class="path" id="data-dir"></div>
 </div>

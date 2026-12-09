@@ -178,7 +178,7 @@ function startEpub() {
       this.iframe.src = this.url;
       await loaded;
       const d = this.doc;
-      if (!d || !d.documentElement) throw new Error('文書を読めない');
+      if (!d || !d.documentElement) throw new Error(t('epub.docError'));
       // 本の文字の大きさ（利用者の倍率の基準）
       this.baseFont = parseFloat(getComputedStyle(d.documentElement).fontSize) || 16;
       this.hookEvents();
@@ -874,7 +874,7 @@ function startEpub() {
       const last = Math.min(pages, E.p + (E.geom.spread ? 2 : 1));
       left = fmt('epub.pageInChapter', { page: last > E.p + 1 ? `${E.p + 1}–${last}` : String(E.p + 1), count: pages });
       const remain = Math.max(0, pages - last);
-      right = remain > 0 ? fmt('epub.remain', { count: remain }) : t('epub.lastPageOfChapter');
+      right = remain > 0 ? fmt(remain === 1 ? 'epub.remainOne' : 'epub.remain', { count: formatNumber(remain) }) : t('epub.lastPageOfChapter');
     } else {
       left = t('reader.loading');
     }
@@ -894,7 +894,7 @@ function startEpub() {
     el.hidden = !E.prefs.clock;
     if (!E.prefs.clock) return;
     const now = new Date();
-    el.textContent = new Intl.DateTimeFormat(TV.lang || 'ja', { hour: '2-digit', minute: '2-digit' }).format(now);
+    el.textContent = new Intl.DateTimeFormat(UI_LOCALE, { hour: '2-digit', minute: '2-digit' }).format(now);
     const ms = 60000 - (now.getSeconds() * 1000 + now.getMilliseconds()) + 30;
     clockTimer = setTimeout(updateClock, ms);
   }
@@ -1222,7 +1222,7 @@ function startEpub() {
   function renderHits() {
     const list = $('e-side-list');
     list.textContent = '';
-    $('e-side-head').textContent = E.query ? fmt(E.hitsTruncated ? 'epub.hitsMore' : 'epub.hits', { count: E.hits.length, query: E.query }) : t('epub.search');
+    $('e-side-head').textContent = E.query ? fmt(E.hitsTruncated ? 'epub.hitsMore' : E.hits.length === 1 ? 'epub.hitsOne' : 'epub.hits', { count: formatNumber(E.hits.length), query: E.query }) : t('epub.search');
     E.hits.forEach((h, i) => {
       const el = document.createElement('div');
       el.className = 'hit';

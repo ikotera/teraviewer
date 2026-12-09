@@ -178,7 +178,7 @@ fn run(
             Err(e) => {
                 finish();
                 emit(ScanEvent::Failed {
-                    message: e.to_string(),
+                    message: crate::strings::core_error(e),
                 });
                 return;
             }
@@ -219,7 +219,7 @@ fn run(
             ),
             Err(e) => (
                 ScanEvent::Failed {
-                    message: e.to_string(),
+                    message: crate::strings::core_error(e),
                 },
                 true,
             ),

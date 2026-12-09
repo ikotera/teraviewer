@@ -183,8 +183,6 @@ pub struct UiState {
     pub section: String,
     /// サイドバーを隠している。
     pub sidebar_hidden: bool,
-    /// 表記の言語（無ければ既定。PLAN §9.2 Q10）。
-    pub lang: Option<String>,
     /// EPUB の本文の表示の好み（S7。全部の本に共通。ブックと同じく本ごとには持たない）。
     pub reader: ReaderPrefs,
 }
@@ -258,7 +256,6 @@ impl Default for UiState {
             reverse: false,
             section: "all".into(),
             sidebar_hidden: false,
-            lang: None,
             reader: ReaderPrefs::default(),
         }
     }
@@ -290,7 +287,6 @@ impl UiState {
         field!(reverse);
         field!(section);
         field!(sidebar_hidden);
-        field!(lang);
         field!(reader);
         out.reader = out.reader.sanitized();
         if !is_valid_section(&out.section) {
@@ -406,7 +402,7 @@ fn write_state(inner: &StoreInner) -> std::io::Result<()> {
         .state
         .lock()
         .map(|g| g.clone())
-        .map_err(|_| std::io::Error::other("状態の鍵が壊れた"))?;
+        .map_err(|_| std::io::Error::other("State lock is poisoned"))?;
     let json = serde_json::to_string(&s).map_err(std::io::Error::other)?;
     if let Some(dir) = inner.path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -463,8 +459,6 @@ pub struct EnvOverrides {
     pub settings: bool,
     /// 起動の走査をしない（`TERAVIEWER_NO_SCAN=1`）。
     pub no_scan: bool,
-    /// 表記の言語（`TERAVIEWER_LANG`）。
-    pub lang: Option<String>,
     /// 読書の窓で自動でめくる回数（`TERAVIEWER_AUTOFLIP`。アプリ内のタイマー。0 なら無し）。
     pub autoflip: u32,
     /// 自動でめくり始めるまでの時間（`TERAVIEWER_AUTOFLIP_DELAY_MS`、既定 15000。無操作の計測の後に始める）。
@@ -556,7 +550,6 @@ impl EnvOverrides {
                 .map(|v| v as usize),
             settings: flag("TERAVIEWER_SETTINGS"),
             no_scan: flag("TERAVIEWER_NO_SCAN"),
-            lang: s("TERAVIEWER_LANG"),
             autoflip: num("TERAVIEWER_AUTOFLIP").map_or(0, |v| v.clamp(0.0, 100_000.0) as u32),
             autoflip_delay_ms: num("TERAVIEWER_AUTOFLIP_DELAY_MS")
                 .map_or(15_000, |v| v.clamp(0.0, 600_000.0) as u32),
@@ -601,9 +594,6 @@ impl EnvOverrides {
         if let Some(r) = self.reverse {
             out.reverse = r;
         }
-        if self.lang.is_some() {
-            out.lang = self.lang.clone();
-        }
         out
     }
 }
@@ -621,6 +611,14 @@ mod tests {
         ));
         std::fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn legacy_language_does_not_affect_other_settings() {
+        let state = UiState::from_json(r#"{"lang":"ja","view":"list","theme":"dark"}"#);
+        assert!(matches!(state.view, ViewMode::List));
+        assert!(matches!(state.theme, ThemeMode::Dark));
+        assert!(serde_json::to_value(state).unwrap().get("lang").is_none());
     }
 
     #[test]

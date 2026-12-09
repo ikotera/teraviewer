@@ -34,7 +34,7 @@ ap.add_argument("--wait", default="1.5")
 a = ap.parse_args()
 
 root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-strings = {k: v for k, v in json.load(open(os.path.join(root, "ui/strings/ja.json"), encoding="utf-8")).items()
+strings = {k: v for k, v in json.load(open(os.path.join(root, "ui/strings/en.json"), encoding="utf-8")).items()
            if not k.startswith("_")}
 if a.version is None:
     import re
@@ -55,14 +55,13 @@ folders = [dict(id=f[0], name=os.path.basename(f[1]), path=f[1], missing=not os.
            for f in db.execute("SELECT id, path FROM folders ORDER BY id")]
 
 state = dict(format=1, window=None, view="grid", theme=a.appearance, sort="title", reverse=False, section="all",
-             sidebar_hidden=False, lang=None)
+             sidebar_hidden=False)
 for kv in a.state:
     k, v = kv.split("=", 1)
     state[k] = {"true": True, "false": False}.get(v, v)
 env = dict(view=None, theme=None, section=None, select=None, search=None, sort=None, reverse=None, measure=True,
            measure_start_ms=None, autoscroll=0, autoscroll_delay_ms=1000, autoscroll_px=12, contrast=False,
-           background=True, win_w=None, win_h=None, win_x=None, win_y=None, open=None, settings=False, no_scan=True,
-           lang=None)
+           background=True, win_w=None, win_h=None, win_x=None, win_y=None, open=None, settings=False, no_scan=True)
 for kv in a.env:
     k, v = kv.split("=", 1)
     env[k] = int(v) if v.isdigit() else {"true": True, "false": False}.get(v, v)
@@ -73,7 +72,7 @@ if kind == "reader":
     b = sorted(books, key=lambda x: x["title"])[a.reader_index]
     extra = dict(row=b["row"], id=b["id"], title=b["title"], authors=b["authors"], kind=b["kind"], pages=b["pages"],
                  path=b["path"], opened=int(time.time() * 1000))
-boot = dict(kind=kind, version=a.version, lang="ja", strings=strings, state=state, env=env, data_dir=a.data, extra=extra)
+boot = dict(kind=kind, version=a.version, strings=strings, state=state, env=env, data_dir=a.data, extra=extra)
 with tempfile.TemporaryDirectory() as td:
     bp, mp = os.path.join(td, "boot.json"), os.path.join(td, "mock.json")
     json.dump(boot, open(bp, "w", encoding="utf-8"), ensure_ascii=False)

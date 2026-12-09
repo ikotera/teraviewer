@@ -1,4 +1,4 @@
-// 設定の窓（外観・表記の言語・データの場所）
+// 設定の窓（外観・データの場所）
 'use strict';
 (function () {
   applyStrings(document);
@@ -21,12 +21,8 @@
     current = ev.payload;
     for (const r of box.querySelectorAll('input')) r.checked = r.value === current;
   });
-  const lang = document.getElementById('lang');
-  const o = document.createElement('option');
-  o.value = TV.lang;
-  o.textContent = t('lang.' + TV.lang);
-  lang.appendChild(o);
   document.getElementById('data-dir').textContent = TV.data_dir || '';
   document.title = t('settings.title');
   report('settings_ready');
+  if (TV.env.settings) captureWindowSnapshot();
 })();

@@ -42,7 +42,7 @@ mod imp {
             let ptr = pw.inner().cast::<WKWebView>();
             if ptr.is_null() {
                 if let Some(d) = done.lock().ok().and_then(|mut g| g.take()) {
-                    d(Err("WebView が無い".into()));
+                    d(Err("WebView unavailable".into()));
                 }
                 return;
             }
@@ -67,7 +67,7 @@ mod imp {
     }
 
     fn write_png(tiff: Option<Vec<u8>>, out: &std::path::Path) -> Result<(), String> {
-        let tiff = tiff.ok_or("撮れなかった（NSImage が無い）")?;
+        let tiff = tiff.ok_or("Snapshot failed: no NSImage")?;
         let tmp = out.with_extension("tiff");
         std::fs::write(&tmp, tiff).map_err(|e| e.to_string())?;
         let st = std::process::Command::new("sips")
@@ -96,6 +96,6 @@ mod imp {
         _out: PathBuf,
         _done: Box<dyn FnOnce(Result<(), String>) + Send + 'static>,
     ) -> Result<(), String> {
-        Err("この OS では撮れない".into())
+        Err("Snapshots are unavailable on this operating system".into())
     }
 }

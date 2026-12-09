@@ -154,7 +154,7 @@ impl AppCore {
         let mut g = self
             .device
             .lock()
-            .map_err(|_| Error::Io(std::io::Error::other("端末の鍵が壊れた")))?;
+            .map_err(|_| Error::Io(std::io::Error::other("Device state lock is poisoned")))?;
         if let Some(d) = g.as_ref() {
             return Ok(d.clone());
         }
@@ -198,7 +198,7 @@ impl AppCore {
         let source = match reader::open_image_source(Path::new(&boot.info.path)) {
             Ok(s) => s,
             Err(e) => {
-                boot.error = Some(e.to_string());
+                boot.error = Some(crate::strings::core_error(e));
                 return Ok(boot);
             }
         };
@@ -248,12 +248,12 @@ impl AppCore {
                 return Ok(boot);
             }
             Err(e) => {
-                boot.error = Some(e.to_string());
+                boot.error = Some(crate::strings::core_error(e));
                 return Ok(boot);
             }
         };
         if doc.page_count() == 0 {
-            boot.error = Some(Error::Empty.to_string());
+            boot.error = Some(crate::strings::core_error(Error::Empty));
             return Ok(boot);
         }
         // 同じ本の古い窓の本（パスワードを入れ直した等）は閉じる
@@ -287,7 +287,7 @@ impl AppCore {
     pub fn unlock_pdf(&self, row: i64, password: &str) -> Result<ReaderBoot> {
         let info = self.open_book(row)?;
         if BookFormat::parse(info.kind) != Some(BookFormat::Pdf) {
-            return Err(Error::Unsupported(format!("PDF ではない: {}", info.kind)));
+            return Err(Error::Unsupported(format!("Not a PDF: {}", info.kind)));
         }
         let boot = ReaderBoot {
             info,
@@ -308,7 +308,7 @@ impl AppCore {
     pub fn pdf_book(&self, sid: u64) -> Result<Arc<PdfBook>> {
         self.pdf
             .get(sid)
-            .ok_or_else(|| Error::NotFound(format!("PDF の窓が無い: {sid}")))
+            .ok_or_else(|| Error::NotFound(format!("No PDF session: {sid}")))
     }
 
     /// 読書の窓を閉じた（画像・PDF の窓の本を手放す）。
@@ -325,7 +325,7 @@ impl AppCore {
         let book = match epub::open_epub(Path::new(&boot.info.path)) {
             Ok(b) => b,
             Err(e) => {
-                boot.error = Some(e.to_string());
+                boot.error = Some(crate::strings::core_error(e));
                 return Ok(boot);
             }
         };
@@ -363,7 +363,7 @@ impl AppCore {
     fn epub_session(&self, sid: u64) -> Result<Arc<epub::EpubSession>> {
         self.epub
             .session(sid)
-            .ok_or_else(|| Error::NotFound(format!("EPUB の窓が無い: {sid}")))
+            .ok_or_else(|| Error::NotFound(format!("No EPUB session: {sid}")))
     }
 
     /// EPUB の読書位置を書く（CFI・章・章の中の進み具合。本全体の進み具合は章の大きさの重みで求める）。
@@ -386,7 +386,7 @@ impl AppCore {
         let parsed = tv_core::cfi::Cfi::parse(cfi)?;
         if parsed.spine_index().is_some_and(|i| i != chapter) {
             return Err(Error::Corrupt(format!(
-                "CFI の章（{:?}）と章の番号（{chapter}）が違う",
+                "CFI chapter ({:?}) does not match chapter {chapter}",
                 parsed.spine_index()
             )));
         }
@@ -411,7 +411,7 @@ impl AppCore {
             let mut g = s
                 .settings
                 .lock()
-                .map_err(|_| Error::Io(std::io::Error::other("設定の鍵が壊れた")))?;
+                .map_err(|_| Error::Io(std::io::Error::other("Settings lock is poisoned")))?;
             let mut v = g.clone();
             epub::apply_patch(&mut v, patch)?;
             *g = v.clone();
@@ -443,7 +443,7 @@ impl AppCore {
         let s = self
             .reader
             .session(sid)
-            .ok_or_else(|| Error::NotFound(format!("読書の窓が無い: {sid}")))?;
+            .ok_or_else(|| Error::NotFound(format!("No reader session: {sid}")))?;
         Ok(reader::compute_layout(
             &s.dims(),
             s.effective(),
@@ -459,7 +459,7 @@ impl AppCore {
         let s = self
             .reader
             .session(sid)
-            .ok_or_else(|| Error::NotFound(format!("読書の窓が無い: {sid}")))?;
+            .ok_or_else(|| Error::NotFound(format!("No reader session: {sid}")))?;
         let n = s.page_count();
         let page = page.min(n.saturating_sub(1));
         s.page
@@ -486,26 +486,26 @@ impl AppCore {
         let s = self
             .reader
             .session(sid)
-            .ok_or_else(|| Error::NotFound(format!("読書の窓が無い: {sid}")))?;
+            .ok_or_else(|| Error::NotFound(format!("No reader session: {sid}")))?;
         let values = {
             let mut g = s
                 .settings
                 .lock()
-                .map_err(|_| Error::Io(std::io::Error::other("設定の鍵が壊れた")))?;
+                .map_err(|_| Error::Io(std::io::Error::other("Settings lock is poisoned")))?;
             if let Some(l) = &patch.layout {
                 g.layout = match l.as_str() {
                     "single" => Some(PageLayout::Single),
                     "spread" => Some(PageLayout::Spread),
                     "continuous" => Some(PageLayout::Continuous),
                     "auto" => None,
-                    _ => return Err(Error::Corrupt(format!("知らない並べ方: {l}"))),
+                    _ => return Err(Error::Corrupt(format!("Unknown page layout: {l}"))),
                 };
             }
             if let Some(d) = &patch.direction {
                 g.direction = Some(match d.as_str() {
                     "rtl" => ReadingDirection::Rtl,
                     "ltr" => ReadingDirection::Ltr,
-                    _ => return Err(Error::Corrupt(format!("知らない開き: {d}"))),
+                    _ => return Err(Error::Corrupt(format!("Unknown page direction: {d}"))),
                 });
             }
             if let Some(c) = patch.cover_single {
@@ -529,7 +529,7 @@ impl AppCore {
         let g = self
             .lib
             .lock()
-            .map_err(|_| Error::Io(std::io::Error::other("ライブラリの鍵が壊れた")))?;
+            .map_err(|_| Error::Io(std::io::Error::other("Library lock is poisoned")))?;
         f(&g)
     }
 
@@ -558,7 +558,7 @@ impl AppCore {
         self.with_lib(|l| {
             let e = l
                 .entry_by_row(row)?
-                .ok_or_else(|| Error::NotFound(format!("ライブラリに無い本: {row}")))?;
+                .ok_or_else(|| Error::NotFound(format!("Book not in library: {row}")))?;
             let now = tv_core::fsutil::now_ms();
             l.mark_opened(&e.book_id, now)?;
             Ok(ReaderInfo {

@@ -1,12 +1,14 @@
 // teraviewer の画面の共通部分（文言の辞書・計測・コントラスト比の計算）。バンドラ無しの素の JS。
-// 文言は Rust が初期化スクリプトで渡す辞書（window.__TV__.strings。正本は ui/strings/<言語>.json）から引く。
+// 文言は Rust が初期化スクリプトで渡す辞書（window.__TV__.strings。正本は ui/strings/en.json）から引く。
 'use strict';
 
-const TV = window.__TV__ || { strings: {}, env: {}, state: {}, version: '?', lang: 'ja' };
+const TV = window.__TV__ || { strings: {}, env: {}, state: {}, version: '?' };
 const { invoke, convertFileSrc } = window.__TAURI__.core;
 const { listen } = window.__TAURI__.event;
 
-document.documentElement.lang = TV.lang || 'ja';
+const UI_LOCALE = 'en-US';
+document.documentElement.lang = UI_LOCALE;
+const formatNumber = new Intl.NumberFormat(UI_LOCALE).format;
 
 /** 辞書の文言（無ければキーそのもの。抜けが画面で分かるように） */
 function t(key) {
@@ -25,6 +27,7 @@ function fmt(key, args) {
 function applyStrings(root) {
   for (const e of root.querySelectorAll('[data-t]')) e.textContent = t(e.dataset.t);
   for (const e of root.querySelectorAll('[data-t-title]')) e.title = t(e.dataset.tTitle);
+  for (const e of root.querySelectorAll('[data-t-aria-label]')) e.setAttribute('aria-label', t(e.dataset.tAriaLabel));
   for (const e of root.querySelectorAll('[data-t-placeholder]')) e.placeholder = t(e.dataset.tPlaceholder);
 }
 
@@ -49,6 +52,18 @@ function afterNextPaint() {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// 合成入力を送らず、確認の対象の WebView だけを撮る。通常の起動では何もしない。
+async function captureWindowSnapshot() {
+  if (!(TV.snapshot_enabled && TV.env.snapshot_delay_ms > 0 && TV.env.measure)) return;
+  await sleep(TV.env.snapshot_delay_ms);
+  try {
+    const path = await invoke('debug_snapshot');
+    report(`snapshot_done ok=1 path=${path}`);
+  } catch (e) {
+    report(`snapshot_done ok=0 ${e}`);
+  }
+}
 
 function stats(arr) {
   if (!arr.length) return { n: 0 };
