@@ -20,9 +20,24 @@
 #e-body { flex: 1; min-height: 0; display: flex; position: relative; }
 #e-stage { flex: 1; min-width: 0; position: relative; overflow: hidden; outline: none; background: #fff; }
 #e-views { position: absolute; inset: 0; }
-/* 連続スクロール（S8a。R-049）: 章の iframe を帯に並べて外側をスクロールする。交差する向きは隠して動かさない */
-#e-views.scrolled.h { overflow-x: hidden; overflow-y: auto; }
-#e-views.scrolled.v { overflow-x: auto; overflow-y: hidden; direction: rtl; }
+/* 連続スクロール（S8a。R-049）: 章の iframe を帯に並べて外側を動かす。交差する向きは動かさない。
+   v0.12.1: 外側は overflow: hidden（位置は JS で動かす）。WebKit の非同期のスクロールの層にすると、速く進めたとき
+   通った所の章のタイルを数百 MB 抱えた（docs/steps/v0.12.1.md）。スクロールバーは自前の #e-sbar */
+#e-views.scrolled.h { overflow: hidden; }
+#e-views.scrolled.v { overflow: hidden; direction: rtl; }
+#e-sbar { position: absolute; z-index: 4; opacity: 0; transition: opacity 0.3s; }
+#e-sbar[hidden] { display: none; }
+/* 帯が窓に収まる間も溝の大きさを測れるようにする（次の章を足すと必要になる）。 */
+#e-sbar.none { visibility: hidden; pointer-events: none; }
+#e-sbar.h { top: 2px; bottom: 2px; right: 1px; width: 12px; }
+#e-sbar.v { left: 2px; right: 2px; bottom: 1px; height: 12px; }
+#e-sbar.show, #e-sbar:hover, #e-sbar.drag { opacity: 1; transition: opacity 0.1s; }
+#e-sthumb { position: absolute; border-radius: 6px; background: rgba(0, 0, 0, 0.38); }
+#e-sbar.h #e-sthumb { left: 3px; right: 3px; }
+#e-sbar.v #e-sthumb { top: 3px; bottom: 3px; }
+#e-sbar:hover #e-sthumb, #e-sbar.drag #e-sthumb { background: rgba(0, 0, 0, 0.5); }
+body[data-etheme="dark"] #e-sthumb { background: rgba(255, 255, 255, 0.4); }
+body[data-etheme="dark"] #e-sbar:hover #e-sthumb, body[data-etheme="dark"] #e-sbar.drag #e-sthumb { background: rgba(255, 255, 255, 0.55); }
 #e-strip { position: relative; }
 iframe.eview {
   position: absolute; left: 0; top: 0; border: 0; margin: 0; padding: 0;

@@ -453,6 +453,19 @@ const EpubCore = (() => {
   // ---------------------------------------------------------------- ページ割りの計算
 
   /** 段組みの大きさ（スクロールの大きさ）と 1 ページの大きさからページ数 */
+  /**
+   * 自前のスクロールバーのつまみ（v0.12.1。連続スクロール）。pos: 帯の始めからの位置、vp: 窓の大きさ、total: 帯の長さ、
+   * track: 溝の長さ（いずれも本の流れの向きの CSS 画素）、minLen: つまみの最小の長さ。
+   * 返り値 { start（溝の始めから。縦書きは右から）, len }。スクロールできない（帯が窓に収まる）ときは null
+   */
+  function scrollThumb(pos, vp, total, track, minLen) {
+    if (!(total > vp + 1) || !(track > 0)) return null;
+    const len = Math.min(track, Math.max(minLen || 0, (track * vp) / total));
+    const max = total - vp;
+    const f = Math.max(0, Math.min(1, pos / max));
+    return { start: f * (track - len), len };
+  }
+
   function pageCount(scrollSize, pageSize) {
     if (!(pageSize > 0)) return 1;
     return Math.max(1, Math.ceil(scrollSize / pageSize - 0.02));
@@ -466,6 +479,6 @@ const EpubCore = (() => {
 
   return {
     INERT, sanitize, elementSteps, pointSteps, cfiFromPoint, cfiFromRange, parseCfi, parseCfiEnd, rangeFromCfi,
-    walkText, elementAtSteps, rangeForHit, findText, textOfRange, textAtPoint, pageCount, pageOfOffset, isInert,
+    walkText, elementAtSteps, rangeForHit, findText, textOfRange, textAtPoint, pageCount, pageOfOffset, isInert, scrollThumb,
   };
 })();

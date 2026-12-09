@@ -81,9 +81,12 @@
       <div id="thumbs" hidden tabindex="-1"><div id="thumbs-spacer"></div></div>
       <div id="side-list" hidden tabindex="-1"></div>
     </aside>
-    <div id="scroller" tabindex="0">
-      <div id="sheet"></div>
-      <div id="msg" hidden></div>
+    <div id="stage">
+      <div id="pages"><div id="pages-in"></div></div>
+      <div id="scroller" tabindex="0">
+        <div id="sheet"></div>
+        <div id="msg" hidden></div>
+      </div>
     </div>
     <div id="ann-pop" class="popover" hidden role="tooltip">
       <div class="ann-head"><span id="ann-kind"></span><span id="ann-meta"></span></div>
@@ -265,6 +268,7 @@
 <script src="epub-core.js"></script>
 <script src="epub.js"></script>
 <script src="pdf-core.js"></script>
+<script src="page-core.js"></script>
 <script src="pdf.js"></script>
 <script src="reader.js"></script>
 </body>

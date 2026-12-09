@@ -15,6 +15,8 @@
 //   スクロールする（横書きは下へ、縦書きは左へ）。帯の端に近づいたら次・前の章を足し、遠い章は外す（前の章を
 //   足す・外すときは、その大きさだけスクロールの位置をずらして、見ている所を動かさない）。交差する向きは
 //   スクロールしない（R-049）。ホイールは画面が受けて本の流れの向きの量に変える（ui/wheel.js。R-046）。
+//   v0.12.1: 外側は overflow: hidden にして、位置は JS で動かす（WebKit の非同期のスクロールにすると、速く進めたとき
+//   通った所の章のタイルを数百 MB 抱えた。docs/steps/v0.12.1.md）。スクロールバーは自前（#e-sbar。重ねて出す形）。
 // - ページ割りでは、読んでいる章と前後の章だけ iframe を持ち、離れた章は捨てる（読み終えた章のメモリを返す）。
 // - 文字の設定（書体・大きさ・行間・余白）は、本ごとの上書き → 言語ごとの既定 → アプリの既定の順（S8a。R-054。
 //   docs/steps/S8a.md）。
@@ -572,6 +574,9 @@ function startEpub() {
     viewsEl.classList.add('scrolled');
     viewsEl.classList.toggle('v', vertical());
     viewsEl.classList.toggle('h', !vertical());
+    sbar.el.hidden = false;
+    sbar.el.classList.toggle('v', vertical());
+    sbar.el.classList.toggle('h', !vertical());
   }
   function scTeardown() {
     SC.gen++;
@@ -580,7 +585,71 @@ function startEpub() {
     viewsEl.classList.remove('scrolled', 'v', 'h');
     viewsEl.scrollTop = 0; viewsEl.scrollLeft = 0;
     SC.total = 0;
+    sbar.el.hidden = true;
   }
+
+  // ------------------------------------------------------------ 自前のスクロールバー（v0.12.1）
+  // 本の流れの向きだけ。スクロールしたとき・上に乗せたときに出し、1 秒で消える（macOS の重ねて出すスクロールバー）。
+  // つまみのドラッグで動かし、溝を押すとその向きへ 1 画面進む
+  const sbar = (() => {
+    const el = document.createElement('div');
+    el.id = 'e-sbar';
+    el.hidden = true;
+    const thumb = document.createElement('div');
+    thumb.id = 'e-sthumb';
+    el.appendChild(thumb);
+    $('e-stage').appendChild(el);
+    return { el, thumb, timer: 0, drag: null, len: 0, track: 0 };
+  })();
+  /** つまみの長さと位置を今の位置に合わせる（show: しばらく出す） */
+  function sbarSync(show) {
+    if (!scrolled() || !SC.strip) return;
+    const vp = vpSize(), total = SC.total;
+    const track = vertical() ? sbar.el.clientWidth : sbar.el.clientHeight;
+    const g = EpubCore.scrollThumb(getPos(), vp, total, track, 28);
+    sbar.el.classList.toggle('none', !g);
+    if (!g) return;
+    sbar.len = g.len; sbar.track = track;
+    const t = sbar.thumb.style;
+    if (vertical()) {
+      t.width = g.len + 'px'; t.right = g.start + 'px'; t.height = ''; t.top = '';
+    } else {
+      t.height = g.len + 'px'; t.top = g.start + 'px'; t.width = ''; t.right = '';
+    }
+    if (show) {
+      sbar.el.classList.add('show');
+      clearTimeout(sbar.timer);
+      sbar.timer = setTimeout(() => sbar.el.classList.remove('show'), 1000);
+    }
+  }
+  sbar.thumb.addEventListener('mousedown', (e) => {
+    if (e.button !== 0) return;
+    e.preventDefault(); e.stopPropagation();
+    sbar.drag = { x: e.clientX, y: e.clientY, pos: getPos() };
+    sbar.el.classList.add('drag');
+  });
+  sbar.el.addEventListener('mousedown', (e) => {
+    if (e.button !== 0 || e.target !== sbar.el) return;
+    e.preventDefault(); e.stopPropagation();
+    // 溝を押した: つまみより先なら進む、手前なら戻る（縦書きは右が手前）
+    const r = sbar.thumb.getBoundingClientRect();
+    const fwd = vertical() ? e.clientX < r.left : e.clientY > r.bottom;
+    scStep(fwd ? 1 : -1);
+  });
+  window.addEventListener('mousemove', (e) => {
+    const d = sbar.drag;
+    if (!d) return;
+    const vp = vpSize(), room = Math.max(1, sbar.track - sbar.len);
+    const moved = vertical() ? d.x - e.clientX : e.clientY - d.y; // 縦書きは左へ動かすと先へ
+    SC.anim = null;
+    setPos(d.pos + moved * Math.max(0, SC.total - vp) / room);
+  });
+  window.addEventListener('mouseup', () => {
+    if (!sbar.drag) return;
+    sbar.drag = null;
+    sbar.el.classList.remove('drag');
+    sbarSync(true);
+  });
 
   /** 章の iframe を中身の大きさにする（連続スクロール） */
   function fitView(v) {
@@ -614,6 +683,7 @@ function startEpub() {
       if (vertical()) Object.assign(SC.strip.style, { width: off + 'px', height: '100%' });
       else Object.assign(SC.strip.style, { height: off + 'px', width: '100%' });
     }
+    sbarSync(false);
   }
 
   /** 前に足した・外した分だけ位置をずらす（見ている所を動かさない） */
@@ -757,7 +827,7 @@ function startEpub() {
 
   viewsEl.addEventListener('scroll', () => {
     if (!scrolled() || SC.raf) return;
-    SC.raf = later(() => { SC.raf = 0; scUpdate(); });
+    SC.raf = later(() => { SC.raf = 0; scUpdate(); sbarSync(true); });
   }, { passive: true });
 
   /** 本の流れの向きに d だけ進む（大きな量は短いアニメーションで。R-046） */
@@ -2030,8 +2100,17 @@ function startEpub() {
   // ------------------------------------------------------------ 計測（TERAVIEWER_AUTOFLIP。アプリ内のタイマー）
 
   let flipCount = 0;
+  // iframe の数と面積（CSS 画素の幅×高さの合計、百万）の最大（v0.12.1 の計測）
+  const G = { iframes: 0, mpx: 0, chapters: 0 };
+  function gfxSample() {
+    let n = 0, a = 0;
+    for (const f of document.querySelectorAll('iframe')) { n++; a += (parseFloat(f.style.width) || 0) * (parseFloat(f.style.height) || 0); }
+    G.iframes = Math.max(G.iframes, n); G.mpx = Math.max(G.mpx, +(a / 1e6).toFixed(2));
+    G.chapters = Math.max(G.chapters, scrolled() ? scList().length : E.views.length);
+  }
   listen('autoflip', () => {
     M.flips++;
+    gfxSample();
     const t0 = performance.now();
     const before = `${E.c}:${E.p}`;
     const ok = step(1);
@@ -2056,7 +2135,7 @@ function startEpub() {
       ok: M.flips === ev.payload && E.pendingSteps === 0, pos: { c: E.c, p: E.p }, hits: M.hits, misses: M.misses,
       dom: stats(M.dom), paint: stats(M.paint), missWait: stats(M.missWait), cross: stats(M.cross),
       views: E.views.length, loads: M.loads.length, loadMs: stats(M.loads.map((x) => x.total)),
-      layout: E.geom.spread ? 'spread' : E.geom.mode, wm: E.settings.writing_mode, visibility: document.visibilityState, view: [E.geom.W, E.geom.H],
+      layout: E.geom.spread ? 'spread' : E.geom.mode, wm: E.settings.writing_mode, visibility: document.visibilityState, view: [E.geom.W, E.geom.H], gfx: G,
     }));
   });
 

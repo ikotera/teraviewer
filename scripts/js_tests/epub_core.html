@@ -123,6 +123,13 @@ async function run() {
 
   // ---------------------------------------------------------------- ページ割りの計算
   eq([EpubCore.pageCount(0, 500), EpubCore.pageCount(499, 500), EpubCore.pageCount(500, 500), EpubCore.pageCount(1499, 500), EpubCore.pageCount(10, 0)], [1, 1, 1, 3, 1], 'pageCount');
+  // 自前のスクロールバーのつまみ（v0.12.1）: 窓 500・帯 2000・溝 400 → 長さ 100、位置は 0〜300
+  eq(EpubCore.scrollThumb(0, 500, 2000, 400, 28), { start: 0, len: 100 }, 'scrollThumb 始め');
+  eq(EpubCore.scrollThumb(1500, 500, 2000, 400, 28), { start: 300, len: 100 }, 'scrollThumb 終わり');
+  eq(EpubCore.scrollThumb(750, 500, 2000, 400, 28), { start: 150, len: 100 }, 'scrollThumb 真ん中');
+  eq(EpubCore.scrollThumb(99999, 500, 2000, 400, 28), { start: 300, len: 100 }, 'scrollThumb 範囲の外は端');
+  eq(EpubCore.scrollThumb(0, 500, 500000, 400, 28).len, 28, 'scrollThumb 長い帯では最小の長さ');
+  eq([EpubCore.scrollThumb(0, 500, 500, 400, 28), EpubCore.scrollThumb(0, 500, 2000, 0, 28)], [null, null], 'scrollThumb 帯が窓に収まる・溝なし');
   eq([EpubCore.pageOfOffset(0, 500, 3), EpubCore.pageOfOffset(499, 500, 3), EpubCore.pageOfOffset(500, 500, 3), EpubCore.pageOfOffset(5000, 500, 3), EpubCore.pageOfOffset(-10, 500, 3)], [0, 1, 1, 2, 0], 'pageOfOffset');
 
   // ---------------------------------------------------------------- マウスの位置の単語（S12 の下準備）。実際に描いて測る

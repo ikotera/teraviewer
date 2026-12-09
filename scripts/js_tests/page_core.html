@@ -1,0 +1,75 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>page-core の試験</title></head>
+<body>
+<!-- ui/page-core.js の純粋な関数の試験（v0.12.1）。scripts/run_js_tests.py が画面に出さない WKWebView で開き、結果を受け取る -->
+<script src="../../ui/page-core.js"></script>
+<script>
+'use strict';
+const post = (s) => { try { window.webkit.messageHandlers.tv.postMessage(String(s)); } catch (e) { console.log(s); } };
+let pass = 0, fail = 0;
+function ok(cond, name, extra) {
+  if (cond) pass++; else { fail++; post(`FAIL ${name}${extra !== undefined ? ' ' + JSON.stringify(extra) : ''}`); }
+}
+function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, { got: a, want: b }); }
+const MB = 1048576;
+
+function run() {
+  // ---------------------------------------------------------------- ページの範囲
+  // 高さ 100・間 10 のページが 10 枚（上端 0, 110, 220, …）
+  const ys = [], hs = [];
+  for (let i = 0; i < 10; i++) { ys.push(i * 110); hs.push(100); }
+  eq(PageCore.pagesIn(ys, hs, 0, 100), [0, 0], '1 枚目だけ');
+  eq(PageCore.pagesIn(ys, hs, 50, 150), [0, 1], '境をまたぐ');
+  eq(PageCore.pagesIn(ys, hs, 100, 110), null, 'ページの間だけ（掛かるページなし）');
+  eq(PageCore.pagesIn(ys, hs, -500, 5000), [0, 9], '全部');
+  eq(PageCore.pagesIn(ys, hs, 2000, 3000), null, '下の外');
+  eq(PageCore.pagesIn([], [], 0, 100), null, 'ページなし');
+  eq(PageCore.pagesIn(ys, hs, 10, 10), null, '空の区間');
+  // 窓（高さ 200）が 220 から: 見える 2〜3（220〜420）。下へ進む: 上 50・下 200 の余裕 → 170〜620 → 1〜5
+  eq(PageCore.showRange(ys, hs, 220, 200, 1), [1, 5], '下へ進むときは下に 1 画面の余裕');
+  // 上へ進む: 上 200・下 50 → 20〜470 → 0〜4
+  eq(PageCore.showRange(ys, hs, 220, 200, -1), [0, 4], '上へ進むときは上に 1 画面の余裕');
+  // 止まっている: 上下 100 → 120〜520 → 1〜4
+  eq(PageCore.showRange(ys, hs, 220, 200, 0), [1, 4], '止まっているときは上下に半画面');
+  // 大きなページ（高さ 2000）1 枚目の途中: そのページと次だけ
+  eq(PageCore.showRange([0, 2010, 4020], [2000, 2000, 2000], 500, 700, 1), [0, 0], '大きなページの途中は 1 枚');
+  eq(PageCore.showRange([0, 2010, 4020], [2000, 2000, 2000], 1500, 700, 1), [0, 1], '次のページが 1 画面の内に入る');
+
+  // ---------------------------------------------------------------- 先読みの数
+  eq(PageCore.prefetchCounts(100 * MB, 10 * MB, 4), { ahead: 4, behind: 1 }, '余裕があれば先 4・前 1');
+  eq(PageCore.prefetchCounts(25 * MB, 10 * MB, 4), { ahead: 2, behind: 0 }, '先 2 で使い切る');
+  eq(PageCore.prefetchCounts(35 * MB, 10 * MB, 2), { ahead: 2, behind: 1 }, '先の上限を超える分は前へ');
+  eq(PageCore.prefetchCounts(-5 * MB, 10 * MB, 4), { ahead: 1, behind: 0 }, '予算を超えていても先 1 は読む');
+  eq(PageCore.prefetchCounts(5 * MB, 0, 4), { ahead: 4, behind: 1 }, '大きさが分からない');
+
+  // ---------------------------------------------------------------- 予算を超えた分の ImageBitmap を捨てる順
+  const B = (p, mb, o) => Object.assign({ p, bytes: mb * MB, redundant: false, needed: false }, o || {});
+  eq(PageCore.planEvict(30 * MB, [B(5, 10), B(6, 10)], 5, 80 * MB), [], '予算の中なら捨てない');
+  // 見えている canvas 60・先読み 6〜9 と前 4（各 10）= 110 > 80 → 30 を捨てる: 前 4 → 遠い先 9 → 8
+  eq(PageCore.planEvict(60 * MB, [B(6, 10), B(7, 10), B(8, 10), B(9, 10), B(4, 10)], 5, 80 * MB), [4, 9, 8], '前 → 遠い先の順');
+  // canvas に描き終えた（重複）ものを最初に
+  eq(PageCore.planEvict(60 * MB, [B(5, 10, { redundant: true }), B(6, 10), B(4, 10)], 5, 80 * MB), [5], '重複を最初に');
+  // まだ描いていない見えるページ（needed）は捨てない
+  eq(PageCore.planEvict(70 * MB, [B(5, 30, { needed: true }), B(6, 10)], 5, 80 * MB), [6], '描く前の見えるページは残す');
+  eq(PageCore.planEvict(70 * MB, [B(5, 30, { needed: true })], 5, 80 * MB), [], '捨てられる物が無ければ空');
+  // 重複の中では遠いものから
+  eq(PageCore.planEvict(90 * MB, [B(5, 10, { redundant: true }), B(7, 10, { redundant: true })], 5, 80 * MB), [7, 5], '重複の中は遠い順');
+
+  // ---------------------------------------------------------------- スクロール中の倍率
+  eq(PageCore.lowScale(60 * MB, 80 * MB, 2), 2, '予算に入るなら画面の倍率');
+  eq(PageCore.lowScale(81 * MB, 80 * MB, 2), 1, '予算を超えるなら 1（Retina では面積 1/4）');
+  eq(PageCore.lowScale(1000 * MB, 80 * MB, 2), 1, '大きく超えても 1');
+  eq(PageCore.lowScale(1000 * MB, 80 * MB, 1), 1, '倍率 1 の画面はそのまま');
+  eq(PageCore.lowScale(80 * MB, 80 * MB, 2), 2, 'ちょうど予算なら画面の倍率');
+
+  // ---------------------------------------------------------------- 画素の数（元の画素より大きく描かない）
+  eq(PageCore.pixelsAt(100, 200, 2, 0, 0), 200 * 400, '上限なし（PDF）');
+  eq(PageCore.pixelsAt(1100, 1955, 2, 2160, 3840), 2160 * 3840, '4K の窓いっぱいは元の画素まで');
+  eq(PageCore.pixelsAt(500, 750, 2, 1600, 2400), 1000 * 1500, '元の画素より小さい枠はそのまま');
+  eq(PageCore.pixelsAt(1100, 1955, 1, 2160, 3840), 1100 * 1955, '倍率 1');
+
+  post(`done pass=${pass} fail=${fail}`);
+}
+try { run(); } catch (e) { post(`FAIL exception ${e} ${e.stack}`); post(`done pass=${pass} fail=${fail + 1}`); }
+</script>
+</body></html>
