@@ -48,6 +48,7 @@ use crate::reader::{EffectiveSettings, LayoutDto, PageResponse};
 use crate::scan::ScanEvent;
 use crate::state::{EnvOverrides, Screen, SortKey, ThemeMode, UiState, ViewMode, WindowGeom};
 use crate::strings::Strings;
+use tv_core::record::{Highlight, HighlightAnchor};
 
 /// 版（ワークスペースの `Cargo.toml` が正本）。
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -402,6 +403,59 @@ async fn pdf_anchor(
             .map_err(core_error)
     })
     .await
+}
+
+// ---------------------------------------------------------------- ハイライトとメモ（S9。R-028・R-042）
+
+/// 窓の本のハイライト（`kind` は `epub`・`pdf`）。
+#[tauri::command]
+async fn hl_list(st: St<'_>, kind: String, sid: u64) -> Result<Vec<Highlight>, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || core.highlights(&kind, sid).map_err(core_error)).await
+}
+
+/// ハイライトを足す。
+#[tauri::command]
+async fn hl_add(
+    st: St<'_>,
+    kind: String,
+    sid: u64,
+    anchor: HighlightAnchor,
+    color: String,
+    note: Option<String>,
+    text: Option<String>,
+) -> Result<Highlight, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || {
+        core.add_highlight(&kind, sid, anchor, &color, note.as_deref(), text.as_deref())
+            .map_err(core_error)
+    })
+    .await
+}
+
+/// ハイライトの色・メモを変える（`note` の空文字はメモを消す）。
+#[tauri::command]
+async fn hl_update(
+    st: St<'_>,
+    kind: String,
+    sid: u64,
+    id: String,
+    color: Option<String>,
+    note: Option<String>,
+) -> Result<Highlight, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || {
+        core.update_highlight(&kind, sid, &id, color.as_deref(), note.as_deref())
+            .map_err(core_error)
+    })
+    .await
+}
+
+/// ハイライトを消す（削除の印）。
+#[tauri::command]
+async fn hl_delete(st: St<'_>, kind: String, sid: u64, id: String) -> Result<Highlight, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || core.delete_highlight(&kind, sid, &id).map_err(core_error)).await
 }
 
 /// 注釈を描くかを変える（R-037）。
@@ -1315,7 +1369,7 @@ pub fn run() {
                         .header("Access-Control-Allow-Origin", "*")
                         .header(
                             "Access-Control-Expose-Headers",
-                            "X-Render-Ms, X-Encode-Ms, X-Wait-Ms, X-Content-W, X-Content-H, X-Full, X-Crop",
+                            "X-Render-Ms, X-Adjust-Ms, X-Encode-Ms, X-Wait-Ms, X-Content-W, X-Content-H, X-Full, X-Crop",
                         )
                         .header("Cache-Control", "no-store");
                     let body = match r {
@@ -1323,6 +1377,7 @@ pub fn run() {
                             mime,
                             body,
                             render_ms,
+                            adjust_ms,
                             encode_ms,
                             wait_ms,
                             content,
@@ -1341,6 +1396,7 @@ pub fn run() {
                                 .header("X-Content-H", content.1.to_string())
                                 .header("X-Full", if full { "1" } else { "0" })
                                 .header("X-Render-Ms", format!("{render_ms:.1}"))
+                                .header("X-Adjust-Ms", format!("{adjust_ms:.2}"))
                                 .header("X-Encode-Ms", format!("{encode_ms:.1}"))
                                 .header("X-Wait-Ms", format!("{wait_ms:.1}"));
                             body
@@ -1411,6 +1467,10 @@ pub fn run() {
             pdf_anchor,
             pdf_annotations,
             pdf_unlock,
+            hl_list,
+            hl_add,
+            hl_update,
+            hl_delete,
             epub_save_position,
             epub_save_settings,
             epub_search,

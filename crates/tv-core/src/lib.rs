@@ -18,9 +18,11 @@
 //! - [`device`] — 端末 ID
 //! - [`view`] — 画像・PDF の表示の決まりごと（見開きの組み合わせ・開きの向き・拡大の解像度・先読みの範囲）
 //! - [`pages`] — 「ページの画像を返すもの」（画像の本。S8 で PDF も）と余白を除いた描画
+//! - [`adjust`] — 画像の色調補正とフィルター（S9。縮小して復号した後の RGBA に掛ける）
 //!
 //! PDF は PDFium を実行時に読み込むため別のクレート（`tv-pdf`）にした（PLAN §8.9）。
 
+pub mod adjust;
 pub mod archive;
 pub mod book;
 pub mod bookid;
