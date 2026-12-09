@@ -569,9 +569,10 @@ async fn report(st: St<'_>, line: String) -> Result<(), String> {
 
 fn sync_menu(st: &Shared) {
     let s = st.core.state.get();
-    if let Ok(g) = st.menu.lock()
-        && let Some(m) = g.as_ref()
-    {
+    // ロックを持ったままメニューを触らない（メニューの更新は主スレッドの完了を待つので、
+    // 主スレッドが同じロックを待つとデッドロックする。v0.10.2）。
+    let checks = st.menu.lock().ok().and_then(|g| g.as_ref().cloned());
+    if let Some(m) = checks {
         m.sync(&s);
     }
     let focused = st.focused.lock().ok().and_then(|g| g.clone());
@@ -610,10 +611,14 @@ fn sync_reader_menu(st: &Shared, label: &str) {
             toc: thumbs,
         };
         let theme = st.core.state.get().theme;
-        if let Ok(g) = st.menus.lock()
-            && let Some(m) = g.as_ref()
-        {
-            m.epub_checks.sync(&ms, theme);
+        // ロックを外してからメニューを触る（sync_menu の注を参照）。
+        let checks = st
+            .menus
+            .lock()
+            .ok()
+            .and_then(|g| g.as_ref().map(|m| m.epub_checks.clone()));
+        if let Some(c) = checks {
+            c.sync(&ms, theme);
         }
         return;
     }
@@ -647,10 +652,13 @@ fn sync_reader_menu(st: &Shared, label: &str) {
         },
     };
     let theme = st.core.state.get().theme;
-    if let Ok(g) = st.menus.lock()
-        && let Some(m) = g.as_ref()
-    {
-        m.reader_checks.sync(&ms, theme);
+    let checks = st
+        .menus
+        .lock()
+        .ok()
+        .and_then(|g| g.as_ref().map(|m| m.reader_checks.clone()));
+    if let Some(c) = checks {
+        c.sync(&ms, theme);
     }
 }
 
