@@ -507,6 +507,82 @@ async fn reader_prefs(
     Ok(p)
 }
 
+/// 言語ごとの既定の文字の設定を書く（S8a。R-054。`lang` は `ja`・`en`、`prefs` が `None` なら消す）。
+/// 変えた後の両方の既定を全部の窓に知らせる（`reader-lang-defaults`）。
+#[tauri::command]
+async fn reader_lang_default(
+    app: AppHandle,
+    st: St<'_>,
+    lang: String,
+    prefs: Option<state::TextPrefs>,
+) -> Result<LangDefaults, String> {
+    if let Some(p) = &prefs {
+        p.validate().map_err(core_error)?;
+    }
+    let prefs = prefs.filter(|p| !p.is_empty());
+    match lang.as_str() {
+        "ja" => st.core.state.update(|s| s.reader_ja = prefs),
+        "en" => st.core.state.update(|s| s.reader_en = prefs),
+        _ => return Err(unexpected(lang)),
+    }
+    let s = st.core.state.get();
+    let out = LangDefaults {
+        ja: s.reader_ja,
+        en: s.reader_en,
+    };
+    let _ = app.emit("reader-lang-defaults", &out);
+    Ok(out)
+}
+
+/// 言語ごとの既定の文字の設定（S8a）。
+#[derive(Debug, Clone, Serialize)]
+struct LangDefaults {
+    ja: Option<state::TextPrefs>,
+    en: Option<state::TextPrefs>,
+}
+
+/// OS のフォントのファミリー（S8a。R-048。画面に渡す形）。
+#[derive(Debug, Clone, Serialize)]
+struct FontDto {
+    /// ファミリー名。
+    name: String,
+    /// 日本語の文字を持つか（分からなければ `None`）。
+    ja: Option<bool>,
+}
+
+/// OS のフォントの一覧（最初の 1 回だけ Core Text に聞いて、アプリが終わるまで覚える）。
+static SYSTEM_FONTS: OnceLock<Vec<FontDto>> = OnceLock::new();
+
+/// OS に入っているフォントのファミリーの一覧（S8a。R-048。裏のスレッドで作る）。
+#[tauri::command]
+async fn system_fonts(st: St<'_>) -> Result<Vec<FontDto>, String> {
+    let st2 = Arc::clone(&st);
+    blocking(move || {
+        let t = Instant::now();
+        let first = SYSTEM_FONTS.get().is_none();
+        let v = SYSTEM_FONTS.get_or_init(|| {
+            tv_mac::font_families()
+                .into_iter()
+                // CSS の文字列に入れられない名前（引用符等を含む）は出さない
+                .filter(|f| tv_core::record::is_valid_font(&format!("f:{}", f.name)))
+                .map(|f| FontDto {
+                    name: f.name,
+                    ja: f.japanese,
+                })
+                .collect()
+        });
+        if first {
+            st2.measure(&format!(
+                "system_fonts families={} ms={:.1}",
+                v.len(),
+                t.elapsed().as_secs_f64() * 1000.0
+            ));
+        }
+        Ok(v.clone())
+    })
+    .await
+}
+
 /// 外部のリンクを既定のブラウザー等で開く（S7。R-021。`http:`・`https:`・`mailto:` だけ）。
 #[tauri::command]
 async fn open_external(url: String) -> Result<(), String> {
@@ -1338,6 +1414,8 @@ pub fn run() {
             epub_save_settings,
             epub_search,
             reader_prefs,
+            reader_lang_default,
+            system_fonts,
             open_external,
             debug_snapshot,
             report

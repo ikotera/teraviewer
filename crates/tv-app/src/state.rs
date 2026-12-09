@@ -11,6 +11,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
+pub use tv_core::record::TextPrefs;
 
 /// 状態のファイルの名前（データの場所の中）。
 pub const STATE_FILE: &str = "app-state.json";
@@ -183,22 +184,29 @@ pub struct UiState {
     pub section: String,
     /// サイドバーを隠している。
     pub sidebar_hidden: bool,
-    /// EPUB の本文の表示の好み（S7。全部の本に共通。ブックと同じく本ごとには持たない）。
+    /// EPUB の本文の表示の好み（S7。配色・時計・本の CSS・ルビのコピーは全部の本に共通。書体・大きさ・行間・
+    /// 余白はアプリの既定で、S8a から言語ごとの既定・本ごとの上書きが優先する。docs/steps/S8a.md）。
     pub reader: ReaderPrefs,
+    /// 日本語の本の既定の文字の設定（S8a。R-054。「Save as Default for Japanese Books」で書く）。
+    pub reader_ja: Option<TextPrefs>,
+    /// 英語とその他の言語の本の既定の文字の設定（同上）。
+    pub reader_en: Option<TextPrefs>,
 }
 
 /// EPUB の本文の表示の好み（S7。R-010・R-018・R-022・R-023・R-025・R-027）。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ReaderPrefs {
-    /// 書体: `book`（本の指定）・`mincho`・`gothic`。
+    /// 書体: `book`（本の指定）・`mincho`・`gothic`・`f:<OS のフォントのファミリー名>`（S8a）。
     pub font: String,
     /// 文字の大きさ（本の指定に対する百分率。50〜300）。
     pub size: u32,
-    /// 行間（0 は本の指定。1.2〜2.5）。
+    /// 行間（0 は本の指定。1.0〜2.5。S8a でスライダーにした）。
     pub line: f64,
-    /// 余白: `s`・`m`・`l`。
-    pub margin: String,
+    /// 余白（左右の CSS の画素。上下は 8 を足す。0〜160。S8a でスライダーにした。S7 の `s`・`m`・`l` は
+    /// 20・40・72 として読む）。
+    #[serde(deserialize_with = "de_margin")]
+    pub margin: f64,
     /// 本文の配色: `auto`（アプリの外観に合わせる）・`light`・`sepia`・`dark`。
     pub theme: String,
     /// 本の CSS を使う（R-022）。
@@ -209,13 +217,45 @@ pub struct ReaderPrefs {
     pub copy_ruby: bool,
 }
 
+/// 余白の既定（左右の CSS の画素。S7 の「標準」）。
+pub const DEFAULT_MARGIN: f64 = 40.0;
+
+/// 余白を数（S8a）か S7 の名前（`s`・`m`・`l`）から読む。
+fn de_margin<'de, D: serde::Deserializer<'de>>(d: D) -> Result<f64, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(match &v {
+        serde_json::Value::Number(n) => n
+            .as_f64()
+            .filter(|x| x.is_finite())
+            .unwrap_or(DEFAULT_MARGIN),
+        serde_json::Value::String(s) => match s.as_str() {
+            "s" => 20.0,
+            "l" => 72.0,
+            _ => DEFAULT_MARGIN,
+        },
+        _ => DEFAULT_MARGIN,
+    })
+}
+
+impl ReaderPrefs {
+    /// アプリの既定の文字の設定（書体・大きさ・行間・余白。言語ごとの既定・本ごとの上書きの下の段）。
+    pub fn text(&self) -> TextPrefs {
+        TextPrefs {
+            font: Some(self.font.clone()),
+            size: Some(self.size),
+            line: Some(self.line),
+            margin: Some(self.margin),
+        }
+    }
+}
+
 impl Default for ReaderPrefs {
     fn default() -> Self {
         Self {
             font: "book".into(),
             size: 100,
             line: 0.0,
-            margin: "m".into(),
+            margin: DEFAULT_MARGIN,
             theme: "auto".into(),
             book_css: true,
             clock: false,
@@ -228,14 +268,14 @@ impl ReaderPrefs {
     /// 外から来た値を確かめ、範囲の外・知らない値は既定に戻す。
     pub fn sanitized(mut self) -> Self {
         let d = Self::default();
-        if !matches!(self.font.as_str(), "book" | "mincho" | "gothic") {
+        if !tv_core::record::is_valid_font(&self.font) {
             self.font = d.font;
         }
         self.size = self.size.clamp(50, 300);
-        if !(self.line == 0.0 || (1.2..=2.5).contains(&self.line)) {
+        if !(self.line == 0.0 || (1.0..=2.5).contains(&self.line)) {
             self.line = d.line;
         }
-        if !matches!(self.margin.as_str(), "s" | "m" | "l") {
+        if !(0.0..=160.0).contains(&self.margin) {
             self.margin = d.margin;
         }
         if !matches!(self.theme.as_str(), "auto" | "light" | "sepia" | "dark") {
@@ -257,6 +297,8 @@ impl Default for UiState {
             section: "all".into(),
             sidebar_hidden: false,
             reader: ReaderPrefs::default(),
+            reader_ja: None,
+            reader_en: None,
         }
     }
 }
@@ -288,7 +330,17 @@ impl UiState {
         field!(section);
         field!(sidebar_hidden);
         field!(reader);
+        field!(reader_ja);
+        field!(reader_en);
         out.reader = out.reader.sanitized();
+        out.reader_ja = out
+            .reader_ja
+            .map(TextPrefs::sanitized)
+            .filter(|t| !t.is_empty());
+        out.reader_en = out
+            .reader_en
+            .map(TextPrefs::sanitized)
+            .filter(|t| !t.is_empty());
         if !is_valid_section(&out.section) {
             out.section = "all".into();
         }

@@ -20,6 +20,7 @@ PLAN.md から移した（2026-12-09、PLAN.md が 60 KB を超えたため。wo
 | GUI | **採用（S5）** `tauri` 2.13.0（MIT/Apache-2.0。`custom-protocol` で ui/ を実行ファイルに埋め込み、開発用のサーバーを使わない）＋ `tauri-build` 2.8.0。tauri-cli・npm は使わず、`.app` は `scripts/bundle.sh` で組み立てる（Info.plist の版は Cargo.toml から）。S0 の試作と同じ 2.13 系 |
 | フォルダの選択画面 | **採用（S5）** `tauri-plugin-dialog` 2.9.0（MIT/Apache-2.0。中で `rfd` 0.18 が NSOpenPanel を開く）。Rust 側からだけ呼び、画面の JS には API の権限を与えない。tauri-plugin-fs 2.8.0 も一緒に入る（使っていない） |
 | 画像の復号（macOS） | **採用（S6）** ImageIO（`objc2-image-io` 0.3.2 と、Tauri が既に使う `objc2-core-graphics`・`objc2-core-foundation` 0.3.2。MIT/Apache-2.0/Zlib）を新しいクレート tv-mac で使う。`CGImageSourceCreateThumbnailAtIndex` で縮小しながら復号（向きを当て、sRGB に変換）。HEIC・AVIF のほか、macOS では JPEG 等も先に使う（4K の JPEG → 828×1472 が 30.9 ms、jpeg-decoder は 83.7 ms。読書中のアプリの本体のメモリも約 140 → 60 MB）。失敗したら tv-core で読む |
+| OS のフォントの一覧（macOS） | **採用（S8a）** Core Text（`objc2-core-text` 0.3.2。MIT/Apache-2.0/Zlib。wry が既に引いている版で、Cargo.lock には tv-mac の依存の 1 行が増えただけ）。`CTFontManagerCopyAvailableFontFamilyNames` と、日本語の字形の有無（`CTFontGetGlyphsForCharacters`）。他 OS は空の一覧 |
 | 画面へのページの画像の渡し方 | **採用（S6）** カスタム URL スキーム `tvpage` で無圧縮の RGBA（16 バイトの見出し）を返し、画面は `ImageData` → `createImageBitmap` → canvas。BMP・PNG・JPEG と比べて画面の復号が最も短い（1 ms 対 4〜6 ms）。PNG（`image` の速い圧縮）は圧縮がほとんど効かず、アプリのメモリが 438 MB に増えた（docs/steps/S6.md） |
 | 表紙 | **採用（S4）** サムネイルの書き出しに `jpeg-encoder` 0.7.1（依存なし、純 Rust）を通常の依存に移した。PNG（`image` の png）より 1 枚が小さい（長い辺 512 px で平均 33 KB。§11.2）。`image` の jpeg の機能（zune-jpeg）は足していない。縮小は `image::imageops::resize`（三角フィルター） |
 

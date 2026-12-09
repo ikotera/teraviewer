@@ -16,6 +16,7 @@
 
 pub mod crypto;
 pub mod direction;
+pub mod lang;
 pub(crate) mod markup;
 pub mod nav;
 pub mod opf;
@@ -720,6 +721,34 @@ impl Epub {
         }
         let bytes = self.source.read(&path, self.limits.max_xml_bytes, None)?;
         text::extract(&decode_text(&bytes), index, &path, self.limits.parse())
+    }
+
+    /// 本の言語の組（S8a。R-054）: `dc:language` の最初のもの、無ければ本文の初めの方（本文の流れの章から
+    /// 最大 4,000 字、最大 8 章）の文字から推定する。
+    pub fn language_group(&self) -> (lang::LangGroup, lang::LangSource) {
+        lang::decide(
+            self.metadata().languages.first().map(String::as_str),
+            || {
+                let mut out = String::new();
+                for (i, it) in self.package.spine.iter().enumerate().take(64) {
+                    if !it.linear {
+                        continue;
+                    }
+                    if let Ok(t) = self.chapter_text(i) {
+                        out.extend(
+                            t.text
+                                .chars()
+                                .filter(|c| !c.is_whitespace())
+                                .take(4000 - out.chars().count().min(4000)),
+                        );
+                    }
+                    if out.chars().count() >= 4000 || i >= 8 {
+                        break;
+                    }
+                }
+                out
+            },
+        )
     }
 
     /// 本全体の文字の索引を作る（読めない章は空にして `errors` に記録する）。

@@ -27,6 +27,7 @@ ap.add_argument("--env", action="append", default=[])
 ap.add_argument("--window", default="library", help="撮る窓: library（いちばん大きい窓）/ reader / settings（題名か大きさで選ぶ）")
 ap.add_argument("--title", default="", help="撮る窓の題名（画面収録の許可があれば使う）")
 ap.add_argument("--wait", type=float, default=2.5)
+ap.add_argument("--wait-for", default="first_paint", help="標準エラーにこの文字列が出てから --wait 秒待って撮る（例 epub_switch）")
 a = ap.parse_args()
 
 env = dict(os.environ, TERAVIEWER_DATA_DIR=a.data, TERAVIEWER_BACKGROUND="1", TERAVIEWER_MEASURE="1",
@@ -42,14 +43,14 @@ lines = []
 def rd():
     for line in p.stderr:
         lines.append(line.rstrip())
-        if "first_paint" in line:
+        if a.wait_for in line:
             ev.set()
 
 
 threading.Thread(target=rd, daemon=True).start()
 try:
     if not ev.wait(60):
-        print("first_paint が来ない")
+        print(a.wait_for, "が来ない")
     time.sleep(a.wait)
     out = subprocess.run([a.winid, str(p.pid)], capture_output=True, text=True).stdout.splitlines()
     wins = []

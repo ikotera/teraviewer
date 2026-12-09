@@ -128,6 +128,11 @@
         <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 3h5v10H2zM9 3h5v10H9z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2 1.4"/><text x="8" y="10.6" font-size="7" text-anchor="middle" font-family="-apple-system" font-weight="700">A</text></svg>
       </button>
     </div>
+    <!-- 縦書き ⇄ 横書き（S8a。R-047）。今の書字方向のアイコンを出す。題名は ui/epub.js が書く -->
+    <button id="e-wm-btn" class="tb-btn" type="button">
+      <svg id="e-wm-v" viewBox="0 0 18 16" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M13 4.2v7.6M9.8 4.2v7.6M6.6 4.2v5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/><path d="M4 9.6l-1 1.5h2z" fill="currentColor"/></svg>
+      <svg id="e-wm-h" viewBox="0 0 18 16" aria-hidden="true"><rect x="1.5" y="1.5" width="15" height="13" rx="2" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="M4.4 4.8h9.2M4.4 8h9.2M4.4 11.2h5.6" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+    </button>
     <button id="e-prefs-btn" class="tb-btn aa" type="button" data-t-title="epub.tb.prefs">Aa</button>
     <input id="e-search" type="search" data-t-placeholder="epub.searchPlaceholder" data-t-aria-label="epub.searchPlaceholder" data-t-title="epub.tb.search" autocomplete="off" spellcheck="false">
   </header>
@@ -170,18 +175,20 @@
       <button type="button" data-font="mincho" class="f-mincho" data-t="epub.font.mincho"></button>
       <button type="button" data-font="gothic" class="f-gothic" data-t="epub.font.gothic"></button>
     </div>
-    <div class="label" data-t="epub.line"></div>
-    <div class="row seg2">
-      <button type="button" data-line="0" data-t="epub.line.book"></button>
-      <button type="button" data-line="1.5">1.5</button>
-      <button type="button" data-line="1.75">1.75</button>
-      <button type="button" data-line="2">2.0</button>
+    <!-- OS のフォント（S8a。R-048）: 検索できる一覧 -->
+    <div id="e-font-cur" class="sub" hidden></div>
+    <input id="e-font-search" type="search" autocomplete="off" spellcheck="false" data-t-placeholder="epub.font.search" data-t-aria-label="epub.font.search">
+    <div id="e-font-list" role="listbox" data-t-aria-label="epub.font"></div>
+    <div id="e-font-note" class="note" hidden></div>
+    <!-- 行間・余白はスライダー（S8a。R-052） -->
+    <div class="label lv"><span data-t="epub.line"></span><span id="e-line-val"></span></div>
+    <div class="row slider">
+      <button id="e-line-book" type="button" class="mini" data-t="epub.line.book"></button>
+      <input id="e-line" type="range" min="1" max="2.5" step="0.05" value="1.5" data-t-aria-label="epub.line">
     </div>
-    <div class="label" data-t="epub.margin"></div>
-    <div class="row seg2">
-      <button type="button" data-margin="s" data-t="epub.margin.s"></button>
-      <button type="button" data-margin="m" data-t="epub.margin.m"></button>
-      <button type="button" data-margin="l" data-t="epub.margin.l"></button>
+    <div class="label lv"><span data-t="epub.margin"></span><span id="e-margin-val"></span></div>
+    <div class="row slider">
+      <input id="e-margin" type="range" min="0" max="120" step="2" value="40" data-t-aria-label="epub.margin">
     </div>
     <div class="label" data-t="epub.wm"></div>
     <div class="row seg2">
@@ -198,6 +205,12 @@
     <label class="check"><input id="e-bookcss" type="checkbox"> <span data-t="epub.bookCss"></span></label>
     <label class="check"><input id="e-clockcb" type="checkbox"> <span data-t="epub.clock"></span></label>
     <label class="check"><input id="e-rubycb" type="checkbox"> <span data-t="epub.copyRuby"></span></label>
+    <!-- 言語ごとの既定（S8a。R-054） -->
+    <div class="defaults">
+      <div id="e-def-status" class="sub"></div>
+      <button id="e-def-save" type="button"></button>
+      <button id="e-def-reset" type="button" hidden data-t="epub.defaults.reset"></button>
+    </div>
   </div>
 </div>
 
@@ -219,6 +232,7 @@
   <div class="ph-version" id="ph-version"></div>
 </div>
 <script src="common.js"></script>
+<script src="wheel.js"></script>
 <script src="epub-core.js"></script>
 <script src="epub.js"></script>
 <script src="pdf-core.js"></script>

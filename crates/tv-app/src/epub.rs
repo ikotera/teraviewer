@@ -14,9 +14,10 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 
 use serde::{Deserialize, Serialize};
 use tv_core::bookid::BookId;
+use tv_core::epub::lang::{LangGroup, LangSource};
 use tv_core::epub::opf::{Layout, PageSpread, Spread};
 use tv_core::epub::{Epub, PageProgression, TextIndex, TocEntry, WritingMode};
-use tv_core::record::{BookSettings, PageLayout, ReadingDirection, WritingModeOverride};
+use tv_core::record::{BookSettings, PageLayout, ReadingDirection, TextPrefs, WritingModeOverride};
 use tv_core::{Error, Result};
 
 /// 検索の結果の上限（件）。
@@ -42,6 +43,10 @@ pub struct EpubSession {
     pub settings: Mutex<BookSettings>,
     /// spine の項目の大きさ（進み具合の重み）。
     pub sizes: Vec<u64>,
+    /// 本の言語の組（S8a。R-054。表示の設定の既定を選ぶ）。
+    pub lang: LangGroup,
+    /// 言語の組をどこから決めたか。
+    pub lang_source: LangSource,
     index: Mutex<Option<Arc<TextIndex>>>,
     closed: AtomicBool,
 }
@@ -56,7 +61,7 @@ impl std::fmt::Debug for EpubSession {
 }
 
 /// 既定を当てた表示設定。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct EpubSettings {
     /// 並べ方（`None` は自動: 窓が横長なら見開き）。
     pub layout: Option<PageLayout>,
@@ -68,6 +73,13 @@ pub struct EpubSettings {
     pub writing_mode: &'static str,
     /// 書字方向の上書き（`None` は本の指定）。
     pub writing_override: Option<WritingModeOverride>,
+    /// 本の書字方向（S2 の推定）: `vertical`・`horizontal`（S8a: 縦横の切替のアイコンが、上書きを本の指定に
+    /// 戻すかを決める）。
+    pub book_writing_mode: &'static str,
+    /// この本だけの文字の設定（S8a。R-054。無い項目は言語ごとの既定・アプリの既定）。
+    pub text: Option<TextPrefs>,
+    /// 本の言語の組: `ja`・`en`（英語とその他の言語）。
+    pub lang: &'static str,
 }
 
 impl EpubSession {
@@ -105,6 +117,13 @@ impl EpubSession {
             direction_set: s.direction.is_some(),
             writing_mode: if vertical { "vertical" } else { "horizontal" },
             writing_override: s.writing_mode,
+            book_writing_mode: if self.book_vertical() {
+                "vertical"
+            } else {
+                "horizontal"
+            },
+            text: s.text.clone(),
+            lang: self.lang.key(),
         }
     }
 
@@ -212,6 +231,8 @@ pub struct EpubBoot {
     pub page_list: Vec<NavDto>,
     /// 本の書字方向（S2 の推定）: `vertical`・`horizontal`。
     pub book_writing_mode: &'static str,
+    /// 本の言語の組の手掛かり（S8a）: `opf`・`text`・`default`。言語の組そのものは `settings.lang`。
+    pub lang_source: &'static str,
     /// 書字方向の手掛かり（`css`・`opf`・`language`・`default`）。
     pub writing_mode_source: &'static str,
     /// 本の開き（S2 の推定）: `rtl`・`ltr`。
@@ -285,6 +306,7 @@ pub fn boot(sess: &EpubSession, start: Option<EpubStart>) -> EpubBoot {
             "horizontal"
         },
         writing_mode_source: d.writing_mode_source.name(),
+        lang_source: sess.lang_source.name(),
         book_direction: match d.progression {
             PageProgression::Rtl => "rtl",
             PageProgression::Ltr => "ltr",
@@ -386,6 +408,10 @@ pub struct EpubSettingsPatch {
     pub direction: Option<String>,
     /// `vertical`・`horizontal`・`auto`。
     pub writing_mode: Option<String>,
+    /// この本だけの文字の設定（S8a。`Some` の項目だけを上書きする）。
+    pub text: Option<TextPrefs>,
+    /// この本だけの文字の設定を消す（言語ごとの既定に戻す。`text` より先に当てる）。
+    pub text_reset: bool,
 }
 
 /// 設定に変更を当てる（知らない値は `Corrupt`）。
@@ -414,6 +440,14 @@ pub fn apply_patch(s: &mut BookSettings, p: &EpubSettingsPatch) -> Result<()> {
             "auto" => None,
             _ => return Err(Error::Corrupt(format!("Unknown writing mode: {w}"))),
         };
+    }
+    if p.text_reset {
+        s.text = None;
+    }
+    if let Some(t) = &p.text {
+        t.validate()?;
+        let merged = s.text.clone().unwrap_or_default().merged(t);
+        s.text = (!merged.is_empty()).then_some(merged);
     }
     Ok(())
 }
@@ -524,6 +558,7 @@ impl EpubService {
     ) -> Arc<EpubSession> {
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let sizes = epub.spine_sizes();
+        let (lang, lang_source) = epub.language_group();
         let s = Arc::new(EpubSession {
             id,
             row,
@@ -531,6 +566,8 @@ impl EpubService {
             epub,
             settings: Mutex::new(settings),
             sizes,
+            lang,
+            lang_source,
             index: Mutex::new(None),
             closed: AtomicBool::new(false),
         });

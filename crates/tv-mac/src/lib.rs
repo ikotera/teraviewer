@@ -44,6 +44,93 @@ pub fn decode(bytes: &[u8], opts: &DecodeOptions) -> Result<DecodedImage> {
     })
 }
 
+/// OS に入っているフォントのファミリー（S8a。R-048）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FontFamily {
+    /// ファミリー名（CSS の `font-family` にそのまま使える名前）。
+    pub name: String,
+    /// 日本語の文字（かな・漢字）を持つか（持たないフォントは、縦書きでは日本語の文字を別のフォントで出す）。
+    /// 確かめられなかったときは `None`。
+    pub japanese: Option<bool>,
+}
+
+/// OS に入っているフォントのファミリーの一覧（名前の順。`.` で始まる隠しフォントは除く）。時間がかかる
+/// （数百のフォントを開く）ので、UI のスレッドでは呼ばない。macOS 以外は空。
+pub fn font_families() -> Vec<FontFamily> {
+    let mut v = fonts::families();
+    v.retain(|f| !f.name.starts_with('.') && !f.name.trim().is_empty());
+    v.sort_by(|a, b| {
+        a.name
+            .to_lowercase()
+            .cmp(&b.name.to_lowercase())
+            .then(a.name.cmp(&b.name))
+    });
+    v.dedup_by(|a, b| a.name == b.name);
+    v
+}
+
+#[cfg(target_os = "macos")]
+mod fonts {
+    // Core Text の C の関数を呼ぶため、このモジュールだけ unsafe を許す。
+    // 理由: objc2-core-text の束ねは、CTFontManagerCopyAvailableFontFamilyNames・CTFontCreateWithName・
+    // CTFontGetGlyphsForCharacters を unsafe fn として公開している。渡すポインタは、この関数の中の配列だけ。
+    #![allow(unsafe_code)]
+
+    use std::ptr::NonNull;
+
+    use objc2_core_foundation::{CFArray, CFRetained, CFString};
+    use objc2_core_text::{CTFont, CTFontManagerCopyAvailableFontFamilyNames};
+
+    use super::FontFamily;
+
+    pub fn families() -> Vec<FontFamily> {
+        // SAFETY: 引数の無い関数。戻り値は CFString の配列（Core Text の文書による）
+        let names = unsafe { CTFontManagerCopyAvailableFontFamilyNames() };
+        // SAFETY: 中身は CFString（同上）
+        let names: CFRetained<CFArray<CFString>> = unsafe { CFRetained::cast_unchecked(names) };
+        let mut out = Vec::with_capacity(names.len());
+        for i in 0..names.len() {
+            let Some(n) = names.get(i) else { continue };
+            let name = n.to_string();
+            out.push(FontFamily {
+                japanese: has_japanese(&n, &name),
+                name,
+            });
+        }
+        out
+    }
+
+    /// 「あ」「漢」の字形を持つか。名前で開いたフォントのファミリーが違えば（名前で見つからず代わりの
+    /// フォントが開いた）分からない。
+    fn has_japanese(n: &CFString, name: &str) -> Option<bool> {
+        // SAFETY: n は生きている CFString、行列は無し（NULL を許す引数）
+        let font = unsafe { CTFont::with_name(n, 12.0, std::ptr::null()) };
+        // SAFETY: font は生きている CTFont
+        let fam = unsafe { font.family_name() }.to_string();
+        if fam != name {
+            return None;
+        }
+        let mut chars: [u16; 2] = [0x3042, 0x6F22];
+        let mut glyphs: [u16; 2] = [0, 0];
+        // SAFETY: 2 つの要素の配列を、数 2 で渡す（配列はこの関数の中で生きている）
+        let ok = unsafe {
+            font.glyphs_for_characters(
+                NonNull::new_unchecked(chars.as_mut_ptr()),
+                NonNull::new_unchecked(glyphs.as_mut_ptr()),
+                2,
+            )
+        };
+        Some(ok && glyphs.iter().all(|g| *g != 0))
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod fonts {
+    pub fn families() -> Vec<super::FontFamily> {
+        Vec::new()
+    }
+}
+
 /// 使い終わって空いている malloc の領域を OS に返す（`malloc_zone_pressure_relief`）。返したバイト数。
 ///
 /// macOS の malloc は、数百 KB〜数 MB の大きさ（medium）の解放した領域を書き込み済みのまま持ち続け、
@@ -207,6 +294,24 @@ mod imp {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::unwrap_used)]
+
+    #[test]
+    #[cfg(target_os = "macos")]
+    fn font_families_include_hiragino_with_japanese_glyphs() {
+        let t = std::time::Instant::now();
+        let v = super::font_families();
+        eprintln!("font families: {} in {:?}", v.len(), t.elapsed());
+        assert!(v.len() > 20);
+        assert!(v.iter().all(|f| !f.name.starts_with('.')));
+        let hira = v
+            .iter()
+            .find(|f| f.name.starts_with("Hiragino"))
+            .expect("Hiragino");
+        assert_eq!(hira.japanese, Some(true), "{hira:?}");
+        if let Some(h) = v.iter().find(|f| f.name == "Helvetica") {
+            assert_eq!(h.japanese, Some(false));
+        }
+    }
     use super::*;
 
     /// 左半分が赤・右半分が青の無圧縮の BMP（sips に渡して HEIC にする）。

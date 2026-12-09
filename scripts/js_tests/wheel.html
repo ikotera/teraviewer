@@ -1,0 +1,111 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>wheel の試験</title></head>
+<body>
+<!-- ui/wheel.js の純粋な関数の試験（S8a。R-046・R-053）。scripts/run_js_tests.py が画面に出さない WKWebView で開く -->
+<script src="../../ui/wheel.js"></script>
+<script>
+'use strict';
+const post = (s) => { try { window.webkit.messageHandlers.tv.postMessage(String(s)); } catch (e) { console.log(s); } };
+let pass = 0, fail = 0;
+function ok(cond, name, extra) {
+  if (cond) pass++; else { fail++; post(`FAIL ${name}${extra !== undefined ? ' ' + JSON.stringify(extra) : ''}`); }
+}
+function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, { got: a, want: b }); }
+
+// トラックパッドの 1 回のスワイプ: 指の動き（増える）→ 指を離した後の慣性（16 ms ごとに 0.93 倍ずつ減る）
+function swipe(peak, fingerSteps, momentumSteps, sign) {
+  const out = [];
+  for (let i = 1; i <= fingerSteps; i++) out.push(sign * peak * i / fingerSteps);
+  let v = peak;
+  for (let i = 0; i < momentumSteps; i++) { v *= 0.93; if (v < 0.5) break; out.push(sign * v); }
+  return out;
+}
+function feedAll(g, seq, t0, dt) {
+  let t = t0, sum = 0, n = 0;
+  for (const d of seq) { const r = g.feed(d, t, false); if (r) { sum += r; n++; } t += dt; }
+  return { sum, n, t };
+}
+
+function run() {
+  // ---------------------------------------------------------------- 量の正規化・向き
+  eq(TvWheel.normalize({ deltaX: 0, deltaY: 3, deltaMode: 1 }), { dx: 0, dy: 48 }, '行の単位は 16 画素');
+  eq(TvWheel.normalize({ deltaX: 0, deltaY: 1, deltaMode: 2 }, 700), { dx: 0, dy: 700 }, 'ページの単位');
+  eq(TvWheel.continuousDelta(5, 100, false), 100, '横書きの連続: 縦の量だけ（横は使わない。R-049）');
+  eq(TvWheel.continuousDelta(0, 100, true), 100, '縦書きの連続: 下へのホイールは先へ（左へ）進む（R-046）');
+  eq(TvWheel.continuousDelta(40, 0, true), -40, '縦書きの連続: 指を左へ動かす（deltaX 正）と右へ（戻る）');
+  eq(TvWheel.pagerDelta(0, 30, true), { delta: 30, horizontal: false }, 'ページ: 縦の量は開きに関係なく下が先');
+  eq(TvWheel.pagerDelta(30, 5, true), { delta: -30, horizontal: true }, 'ページ: 右開きの横のスワイプは逆向き');
+  eq(TvWheel.pagerDelta(30, 5, false), { delta: 30, horizontal: true }, 'ページ: 左開きの横のスワイプ');
+  ok(TvWheel.isNotch({ wheelDeltaY: 120 }, 300) && TvWheel.isNotch({ wheelDeltaY: -240 }, 300), 'マウスの目盛り');
+  ok(!TvWheel.isNotch({ wheelDeltaY: 90 }, 300) && !TvWheel.isNotch({ wheelDeltaY: 120 }, 16), 'トラックパッドの量は目盛りでない');
+
+  // ---------------------------------------------------------------- ページ送り（R-046）
+  {
+    const g = TvWheel.createPager();
+    const r = feedAll(g, swipe(30, 6, 120, 1), 0, 16);
+    eq(r.n, 1, '1 回のスワイプ（慣性つき）は 1 ページだけ');
+    eq(r.sum, 1, '向きは先へ');
+  }
+  {
+    const g = TvWheel.createPager();
+    const a = feedAll(g, swipe(30, 6, 120, 1), 0, 16);
+    const b = feedAll(g, swipe(30, 6, 120, 1), a.t + 400, 16);
+    eq(a.n + b.n, 2, '間を空けた 2 回のスワイプは 2 ページ');
+  }
+  {
+    // 慣性の途中で新しく押す（量が減っていく途中から増える）
+    const g = TvWheel.createPager();
+    const s1 = swipe(30, 6, 30, 1); // 慣性の途中まで（最後は約 3.4）
+    const a = feedAll(g, s1, 0, 16);
+    const b = feedAll(g, [6, 12, 20, 28, 34, 34, 30], a.t, 16);
+    eq(a.n + b.n, 2, '慣性の途中の新しい一押しで次のページ');
+  }
+  {
+    const g = TvWheel.createPager();
+    eq(feedAll(g, [3, 2, 4, 3, 2], 0, 16).n, 0, '小さな揺れではめくらない');
+    const g2 = TvWheel.createPager();
+    eq(feedAll(g2, swipe(30, 6, 120, -1), 0, 16).sum, -1, '逆向きのスワイプは戻る');
+  }
+  {
+    // マウスの目盛り: 1 目盛り 1 ページ。速く回しても 90 ms に 1 回
+    const g = TvWheel.createPager();
+    let n = 0;
+    for (let i = 0; i < 5; i++) n += Math.abs(g.feed(4, i * 150, true));
+    eq(n, 5, 'ゆっくり回した 5 目盛りは 5 ページ');
+    let m = 0;
+    for (let i = 0; i < 6; i++) m += Math.abs(g.feed(4, 2000 + i * 30, true));
+    ok(m >= 2 && m <= 3, '速く回した 6 目盛り（30 ms ごと）は 90 ms に 1 ページ', m);
+  }
+
+  // ---------------------------------------------------------------- ⌘＋ホイールの文字の大きさ（R-053）
+  {
+    const g = TvWheel.createStepper();
+    const seq = swipe(30, 8, 150, 1);
+    const finger = seq.slice(0, 8), momentum = seq.slice(8);
+    const a = feedAll(g, finger, 0, 16);
+    const b = feedAll(g, momentum, a.t, 16);
+    ok(a.n >= 1 && a.n <= 2, '指の動きの間は 1〜2 段', a);
+    eq(b.n, 0, '慣性の間は変えない（大きく飛ばない）');
+  }
+  {
+    const g = TvWheel.createStepper();
+    // ゆっくり長く動かす（一定の量が続く）
+    const r = feedAll(g, new Array(60).fill(12), 0, 16);
+    ok(r.n >= 3 && r.n <= 4, '長く動かすと段を重ねる（1 つの動きで 4 段まで）', r);
+    const g2 = TvWheel.createStepper();
+    let n = 0;
+    for (let i = 0; i < 3; i++) n += g2.feed(-4, i * 200, true);
+    eq(n, -3, 'マウスの目盛りは 1 目盛り 1 段');
+  }
+  {
+    const g = TvWheel.createStepper();
+    const a = feedAll(g, swipe(30, 8, 40, 1), 0, 16);
+    const b = feedAll(g, swipe(30, 8, 40, 1), a.t + 300, 16);
+    ok(a.n >= 1 && b.n >= 1, '間を空けた 2 回の動きはどちらも効く', [a.n, b.n]);
+  }
+
+  post(`done pass=${pass} fail=${fail}`);
+}
+try { run(); } catch (e) { post(`FAIL exception ${e} ${e.stack}`); post(`done pass=${pass} fail=${fail + 1}`); }
+</script>
+</body></html>
