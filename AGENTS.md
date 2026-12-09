@@ -29,4 +29,4 @@ cargo run -p tv-cli -- --version
 scripts/bump_version.sh minor "S<n>: <要約>"   # 版を上げて commit・タグ
 ```
 
-GUI のビルドと `/Applications` への入れ替えのコマンドは、S0 でフロントエンドを決めてから足す。
+フロントエンド・GUI のビルドと `/Applications` への入れ替えの手順は PLAN §1.3・§8（各ステップの詳細は `docs/steps/`）を見る。画面の表記は英語（PLAN §9.1 Q10）。
