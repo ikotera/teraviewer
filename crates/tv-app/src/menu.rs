@@ -1019,3 +1019,51 @@ fn help_submenu<R: Runtime>(
         )?)
         .build()
 }
+
+// 手書きの Clone（derive だと R: Clone を要求し、Wry が満たさない）。メニューの項目は中で共有の参照を持つので、
+// 複製しても同じ項目を指す。ロックを外してからメニューを触るために使う（v0.10.2）。
+impl<R: Runtime> Clone for MenuChecks<R> {
+    fn clone(&self) -> Self {
+        Self {
+            grid: self.grid.clone(),
+            list: self.list.clone(),
+            sorts: self.sorts.clone(),
+            reverse: self.reverse.clone(),
+            themes: self.themes.clone(),
+        }
+    }
+}
+
+impl<R: Runtime> Clone for ReaderChecks<R> {
+    fn clone(&self) -> Self {
+        Self {
+            layouts: self.layouts.clone(),
+            rtl: self.rtl.clone(),
+            ltr: self.ltr.clone(),
+            cover: self.cover.clone(),
+            crop: self.crop.clone(),
+            thumbs: self.thumbs.clone(),
+            themes: self.themes.clone(),
+            others: self.others.clone(),
+            toc: self.toc.clone(),
+            annots: self.annots.clone(),
+            pdf_items: self.pdf_items.clone(),
+        }
+    }
+}
+
+impl<R: Runtime> Clone for EpubChecks<R> {
+    fn clone(&self) -> Self {
+        Self {
+            layouts: self.layouts.clone(),
+            rtl: self.rtl.clone(),
+            ltr: self.ltr.clone(),
+            writings: self.writings.clone(),
+            text_themes: self.text_themes.clone(),
+            clock: self.clock.clone(),
+            book_css: self.book_css.clone(),
+            toc: self.toc.clone(),
+            themes: self.themes.clone(),
+        }
+    }
+}
