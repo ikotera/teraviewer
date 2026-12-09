@@ -635,7 +635,10 @@ impl PageSource for SlowSource {
     }
     fn render(&self, i: usize, _w: u32, _h: u32) -> tv_core::Result<tv_core::img::DecodedImage> {
         self.order.lock().unwrap().push(i);
-        std::thread::sleep(Duration::from_millis(40));
+        // 最初に描くページ（0・10）は長くかかるようにし、その間に後の要求を積み終える（積むのが遅れると
+        // 先に積んだ要求から描いてしまい、順番の試験が時々外れた）
+        let ms = if i == 0 || i == 10 { 250 } else { 40 };
+        std::thread::sleep(Duration::from_millis(ms));
         Ok(tv_core::img::DecodedImage {
             width: 10,
             height: 10,
