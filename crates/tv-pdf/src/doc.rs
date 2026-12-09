@@ -320,6 +320,53 @@ impl PdfDoc {
         })
     }
 
+    /// ページ全体を `full_w`×`full_h` 画素で描いたときの `region`（画素）だけを描く（S8。余白を除いた表示・
+    /// 拡大した一部だけの描画）。画素数の上限は範囲の大きさで確かめる。
+    pub fn render_region(
+        &self,
+        i: usize,
+        full_w: u32,
+        full_h: u32,
+        region: Rect,
+        opts: &RenderOptions,
+    ) -> Result<tv_core::img::DecodedImage> {
+        self.page_size(i)?;
+        let x1 = region.x.saturating_add(region.width).min(full_w);
+        let y1 = region.y.saturating_add(region.height).min(full_h);
+        if full_w == 0 || full_h == 0 || x1 <= region.x || y1 <= region.y {
+            return Err(Error::Corrupt(format!(
+                "描く範囲が不正: {region:?}（全体 {full_w}×{full_h}）"
+            )));
+        }
+        let r = Rect {
+            x: region.x,
+            y: region.y,
+            width: x1 - region.x,
+            height: y1 - region.y,
+        };
+        check_pixels(r.width, r.height, opts.max_pixels)?;
+        self.render_raw(i, full_w, full_h, Some(r), opts)
+    }
+
+    /// `lo..hi` のページのラベル（S8。全ページを 1 回の依頼で読むと PDFium のスレッドを長く塞ぐので、
+    /// 画面は少しずつ読む）。範囲の外は切り詰める。
+    pub fn page_labels_range(&self, lo: usize, hi: usize) -> Result<Vec<Option<String>>> {
+        let n = self.page_count();
+        let (lo, hi) = (lo.min(n), hi.min(n));
+        if lo >= hi {
+            return Ok(Vec::new());
+        }
+        let v = self.call(self.timeout, "ページラベルを読む", move |d| {
+            ops::page_labels_range(d, lo, hi)
+        })?;
+        if let Ok(mut c) = self.label_cache.lock() {
+            for (k, l) in v.iter().enumerate() {
+                c.insert(lo + k, l.clone());
+            }
+        }
+        Ok(v)
+    }
+
     /// 余白を検出し、中身の範囲（ページの点）を返す（無ければ `None`）。
     pub fn content_rect(&self, i: usize, crop: &CropOptions) -> Result<Option<RectF>> {
         let page = self.page_size(i)?;
@@ -422,6 +469,27 @@ impl PdfTextIndex {
             errors,
             norm,
         }
+    }
+
+    /// 次のページの文字を足す（S8。索引を裏で少しずつ作り、作れたページから探せるように）。
+    pub fn push(&mut self, text: String) {
+        self.norm.push(NormalizedText::with_options(
+            &text,
+            NormalizeOptions {
+                fold_line_breaks: true,
+            },
+        ));
+        self.pages.push(text);
+    }
+
+    /// 索引にあるページの数（先頭から）。
+    pub fn len(&self) -> usize {
+        self.pages.len()
+    }
+
+    /// 1 ページも無いか。
+    pub fn is_empty(&self) -> bool {
+        self.pages.is_empty()
     }
 
     /// 全体の文字の数。

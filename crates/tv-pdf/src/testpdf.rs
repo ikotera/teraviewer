@@ -24,6 +24,8 @@ pub struct Line {
     pub size: f32,
     /// 文字（ASCII だけなら Helvetica、それ以外を含めば日本語のフォント）。
     pub text: String,
+    /// 縦書き（`UniJIS-UCS2-V`。文字は (x, y) から下へ並ぶ。S8）。
+    pub vertical: bool,
 }
 
 /// 1 ページ。
@@ -66,6 +68,19 @@ impl Page {
             y,
             size,
             text: text.to_string(),
+            vertical: false,
+        });
+        self
+    }
+
+    /// 縦書きの行（列）を足す（S8。(x, y) は列の上端の中央）。
+    pub fn vtext(mut self, x: f32, y: f32, size: f32, text: &str) -> Self {
+        self.lines.push(Line {
+            x,
+            y,
+            size,
+            text: text.to_string(),
+            vertical: true,
         });
         self
     }
@@ -231,7 +246,7 @@ pub fn build(doc: &Doc) -> Vec<u8> {
     let mut cjk_chars = BTreeSet::new();
     for p in &doc.pages {
         for l in &p.lines {
-            if !is_ascii_line(&l.text) {
+            if l.vertical || !is_ascii_line(&l.text) {
                 cjk_chars.extend(l.text.encode_utf16());
             }
         }
@@ -269,13 +284,19 @@ pub fn build(doc: &Doc) -> Vec<u8> {
              /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> \
              /FontDescriptor {desc} 0 R /DW 1000 >>"
         )));
-        Some(w.add(Obj::Dict(format!(
+        let h = w.add(Obj::Dict(format!(
             "<< /Type /Font /Subtype /Type0 /BaseFont /HeiseiKakuGo-W5 /Encoding /UniJIS-UCS2-H \
              /DescendantFonts [{cid} 0 R] /ToUnicode {to_unicode} 0 R >>"
-        ))))
+        )));
+        // 縦書きは同じ CID のフォントを縦の CMap で使う
+        let v = w.add(Obj::Dict(format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /HeiseiKakuGo-W5 /Encoding /UniJIS-UCS2-V \
+             /DescendantFonts [{cid} 0 R] /ToUnicode {to_unicode} 0 R >>"
+        )));
+        Some((h, v))
     };
     let fonts = match f2 {
-        Some(f2) => format!("<< /F1 {f1} 0 R /F2 {f2} 0 R >>"),
+        Some((f2, f3)) => format!("<< /F1 {f1} 0 R /F2 {f2} 0 R /F3 {f3} 0 R >>"),
         None => format!("<< /F1 {f1} 0 R >>"),
     };
 
@@ -293,7 +314,14 @@ pub fn build(doc: &Doc) -> Vec<u8> {
             );
         }
         for l in &p.lines {
-            let (font, s) = if is_ascii_line(&l.text) {
+            let (font, s) = if l.vertical {
+                let mut hex = String::from("<");
+                for u in l.text.encode_utf16() {
+                    let _ = write!(hex, "{u:04X}");
+                }
+                hex.push('>');
+                ("/F3", hex)
+            } else if is_ascii_line(&l.text) {
                 ("/F1", pdf_string(&l.text))
             } else {
                 let mut hex = String::from("<");

@@ -175,25 +175,206 @@ pub struct PageText {
     pub chars: Vec<CharBox>,
 }
 
+/// 行の向き（矩形をまとめるとき）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Flow {
+    /// まだ 1 文字（向きが決まっていない）。
+    Unknown,
+    /// 横書きの行（文字が右へ並ぶ）。
+    Horizontal,
+    /// 縦書きの行（文字が下へ並ぶ）。
+    Vertical,
+}
+
+/// 2 つの矩形の、縦の重なりと横の重なりの割合（小さい方の高さ・幅に対して）。
+fn overlaps(a: &RectF, b: &RectF) -> (f32, f32) {
+    let v = a.bottom().min(b.bottom()) - a.y.max(b.y);
+    let h = a.right().min(b.right()) - a.x.max(b.x);
+    let mh = a.height.min(b.height);
+    let mw = a.width.min(b.width);
+    (
+        if mh > 0.0 { (v / mh).max(0.0) } else { 0.0 },
+        if mw > 0.0 { (h / mw).max(0.0) } else { 0.0 },
+    )
+}
+
+/// マウスの位置の文字と、その前後の文字列（S12 の辞書の連携の下準備。EPUB の `EpubCore.textAtPoint` と同じ形）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TextAt {
+    /// 点の下の文字の番号（[`PageText::text`] の文字の数）。
+    pub index: usize,
+    /// 点の下の文字。
+    pub ch: char,
+    /// 前後の文字列（行の終わりの改行を含む）。
+    pub context: String,
+    /// `context` の中での、点の下の文字の位置（文字の数）。
+    pub offset: usize,
+}
+
+/// 1 行（改行で区切った文字の並び）の向き。2 文字以上の並びの動きで決める。
+fn line_flow(chars: &[CharBox]) -> Flow {
+    let pts: Vec<&RectF> = chars
+        .iter()
+        .filter(|c| !c.generated && !c.rect.is_empty())
+        .map(|c| &c.rect)
+        .collect();
+    let (mut v, mut h) = (0usize, 0usize);
+    for w in pts.windows(2) {
+        let dx = (w[1].x + w[1].width / 2.0) - (w[0].x + w[0].width / 2.0);
+        let dy = (w[1].y + w[1].height / 2.0) - (w[0].y + w[0].height / 2.0);
+        if dy.abs() > dx.abs() && dy > 0.0 {
+            v += 1;
+        } else if dx.abs() > 0.0 {
+            h += 1;
+        }
+    }
+    match (v, h) {
+        (0, 0) => Flow::Unknown,
+        _ if v > h => Flow::Vertical,
+        _ => Flow::Horizontal,
+    }
+}
+
 impl PageText {
-    /// 文字の範囲（始め, 終わり。文字の数）を、行ごとにまとめた矩形にする（ハイライト・検索結果用）。
+    /// 縦書きの列を読む順（段は上から下、段の中の列は右から左）に並べ直す（S8）。PDFium は縦書きの列を
+    /// 左から右の順に返すことがある（S8 で確認: 「吾輩は猫／である」の 2 列が「である\n吾輩は猫」）。
+    /// 横書きの行と、向きの分からない 1 文字の行はそのままの位置に置き、続いた縦書きの行の中だけを並べ直す。
+    /// 文字と矩形の数は変えない（行の区切りの改行は PDFium が補ったものとして付け直す）。
+    pub fn into_reading_order(self) -> PageText {
+        // 行に分ける（改行を含めない範囲）。区切りの改行の位置も覚える
+        let mut lines: Vec<(usize, usize)> = Vec::new();
+        let mut start = 0;
+        let chars: Vec<char> = self.text.chars().collect();
+        if chars.len() != self.chars.len() {
+            return self;
+        }
+        for (i, c) in chars.iter().enumerate() {
+            if *c == '\n' {
+                lines.push((start, i));
+                start = i + 1;
+            }
+        }
+        let trailing_nl = start == chars.len() && !chars.is_empty();
+        if start < chars.len() {
+            lines.push((start, chars.len()));
+        }
+        let flows: Vec<Flow> = lines
+            .iter()
+            .map(|&(s, e)| line_flow(&self.chars[s..e]))
+            .collect();
+        if !flows.contains(&Flow::Vertical) {
+            return self;
+        }
+        let bounds = |&(s, e): &(usize, usize)| -> Option<RectF> {
+            self.chars[s..e]
+                .iter()
+                .filter(|c| !c.generated && !c.rect.is_empty())
+                .map(|c| c.rect)
+                .reduce(|a, b| a.union(&b))
+        };
+        let mut order: Vec<usize> = Vec::with_capacity(lines.len());
+        let mut k = 0;
+        while k < lines.len() {
+            if flows[k] != Flow::Vertical {
+                order.push(k);
+                k += 1;
+                continue;
+            }
+            // 続いた縦書きの行（1 文字の行も含める）
+            let mut run = Vec::new();
+            while k < lines.len() && flows[k] != Flow::Horizontal {
+                run.push(k);
+                k += 1;
+            }
+            // 段（縦の範囲が重なる列のまとまり）を上から、段の中は右の列から
+            let mut items: Vec<(usize, RectF)> = run
+                .iter()
+                .filter_map(|&i| bounds(&lines[i]).map(|r| (i, r)))
+                .collect();
+            let empty: Vec<usize> = run
+                .iter()
+                .copied()
+                .filter(|i| bounds(&lines[*i]).is_none())
+                .collect();
+            items.sort_by(|a, b| a.1.y.total_cmp(&b.1.y));
+            let mut bands: Vec<(RectF, Vec<(usize, RectF)>)> = Vec::new();
+            for it in items {
+                let joined = bands.iter_mut().find(|(br, _)| {
+                    let ov = br.bottom().min(it.1.bottom()) - br.y.max(it.1.y);
+                    ov >= 0.5 * br.height.min(it.1.height)
+                });
+                match joined {
+                    Some((br, v)) => {
+                        *br = br.union(&it.1);
+                        v.push(it);
+                    }
+                    None => bands.push((it.1, vec![it])),
+                }
+            }
+            for (_, mut v) in bands {
+                v.sort_by(|a, b| b.1.right().total_cmp(&a.1.right()));
+                order.extend(v.iter().map(|(i, _)| *i));
+            }
+            order.extend(empty);
+        }
+        if order.iter().copied().eq(0..lines.len()) {
+            return self;
+        }
+        let mut text = String::with_capacity(self.text.len());
+        let mut boxes = Vec::with_capacity(self.chars.len());
+        for (n, &li) in order.iter().enumerate() {
+            let (s, e) = lines[li];
+            text.extend(&chars[s..e]);
+            boxes.extend_from_slice(&self.chars[s..e]);
+            if n + 1 < order.len() || trailing_nl {
+                text.push('\n');
+                boxes.push(CharBox {
+                    rect: RectF::default(),
+                    generated: true,
+                });
+            }
+        }
+        PageText {
+            page: self.page,
+            text,
+            chars: boxes,
+        }
+    }
+
+    /// 文字の範囲（始め, 終わり。文字の数）を、行ごとにまとめた矩形にする（ハイライト・検索結果・選択用）。
+    /// 横書きの行は横に、縦書きの行（文字が下へ並ぶ）は縦にまとめる（S8）。
     pub fn rects_for(&self, start: usize, end: usize) -> Vec<RectF> {
         let mut out: Vec<RectF> = Vec::new();
+        let mut flow = Flow::Unknown;
         let end = end.min(self.chars.len());
-        for c in self.chars.get(start..end).unwrap_or(&[]) {
+        for c in self.chars.get(start.min(end)..end).unwrap_or(&[]) {
             if c.rect.is_empty() {
                 continue;
             }
             if let Some(last) = out.last_mut() {
-                // 縦の重なりが半分以上なら同じ行とみなす
-                let top = last.y.max(c.rect.y);
-                let bottom = last.bottom().min(c.rect.bottom());
-                let h = last.height.min(c.rect.height);
-                if h > 0.0 && bottom - top >= h * 0.5 {
+                let (v, h) = overlaps(last, &c.rect);
+                let merge = match flow {
+                    // 1 文字目との比べ: 横に重なり縦に離れていれば縦書き、縦に重なれば横書き
+                    Flow::Unknown => {
+                        if h >= 0.5 && v < 0.5 {
+                            flow = Flow::Vertical;
+                            true
+                        } else if v >= 0.5 {
+                            flow = Flow::Horizontal;
+                            true
+                        } else {
+                            false
+                        }
+                    }
+                    Flow::Horizontal => v >= 0.5,
+                    Flow::Vertical => h >= 0.5,
+                };
+                if merge {
                     *last = last.union(&c.rect);
                     continue;
                 }
             }
+            flow = Flow::Unknown;
             out.push(c.rect);
         }
         out
@@ -204,6 +385,53 @@ impl PageText {
         self.chars
             .iter()
             .position(|c| !c.generated && c.rect.contains(x, y))
+    }
+
+    /// 文字の範囲（`[start, end)`）の文字列。
+    pub fn slice(&self, start: usize, end: usize) -> String {
+        self.text
+            .chars()
+            .skip(start)
+            .take(end.saturating_sub(start))
+            .collect()
+    }
+
+    /// 選択範囲（文字の番号の `[start, end)`）から、ハイライトの範囲（ページ＋文字の範囲＋行ごとの矩形）を作る
+    /// （S9 の下準備。PLAN §4.3 の `{"kind":"pdf","page","start","end","rects"}`）。空の範囲は `None`。
+    pub fn anchor(&self, start: usize, end: usize) -> Option<tv_core::record::HighlightAnchor> {
+        let n = self.chars.len();
+        let (s, e) = (start.min(n), end.min(n));
+        if s >= e {
+            return None;
+        }
+        let rects = self
+            .rects_for(s, e)
+            .iter()
+            .take(tv_core::record::MAX_RECTS)
+            .map(|r| [r.x, r.y, r.width, r.height])
+            .collect();
+        Some(tv_core::record::HighlightAnchor::Pdf {
+            page: u32::try_from(self.page).unwrap_or(u32::MAX),
+            start: u32::try_from(s).unwrap_or(u32::MAX),
+            end: u32::try_from(e).unwrap_or(u32::MAX),
+            rects,
+        })
+    }
+
+    /// 点（ページの点）の下の文字と、前後 `radius` 文字の文字列（S12 の辞書の連携の下準備）。
+    /// 語の切り出し（日本語の分かち書き）は画面の `Intl.Segmenter` が行う（EPUB と同じ）。
+    pub fn text_at(&self, x: f32, y: f32, radius: usize) -> Option<TextAt> {
+        let index = self.char_at(x, y)?;
+        let chars: Vec<char> = self.text.chars().collect();
+        let ch = *chars.get(index)?;
+        let lo = index.saturating_sub(radius);
+        let hi = (index + 1 + radius).min(chars.len());
+        Some(TextAt {
+            index,
+            ch,
+            context: chars[lo..hi].iter().collect(),
+            offset: index - lo,
+        })
     }
 }
 

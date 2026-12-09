@@ -326,8 +326,18 @@ pub(crate) fn page_label(d: &PdfDocument<'_>, i: usize) -> Result<Option<String>
 
 pub(crate) fn page_labels(d: &PdfDocument<'_>) -> Result<Vec<Option<String>>> {
     let n = d.pages().len() as usize;
-    let mut out = Vec::with_capacity(n);
-    for i in 0..n {
+    page_labels_range(d, 0, n)
+}
+
+pub(crate) fn page_labels_range(
+    d: &PdfDocument<'_>,
+    lo: usize,
+    hi: usize,
+) -> Result<Vec<Option<String>>> {
+    let n = d.pages().len() as usize;
+    let hi = hi.min(n);
+    let mut out = Vec::with_capacity(hi.saturating_sub(lo));
+    for i in lo..hi {
         // ページラベルは PDFium の FPDF_GetPageLabel（pdfium-render はページを読み込んだときに引く）
         let label = load_page(d, i)
             .ok()
@@ -400,7 +410,8 @@ fn push_char(text: &mut String, prev_cr: &mut bool, c: char) -> Option<char> {
     Some(c)
 }
 
-/// ページの文字だけ（検索の索引用。矩形を取らないので速い）。
+/// ページの文字だけ（検索の索引用。矩形を取らないので速い）。漢字・かなを含むページは縦書きかもしれないので、
+/// 矩形も読んで [`PageText::into_reading_order`] で読む順に並べ直す（[`page_text`] と同じ並び。S8）。
 pub(crate) fn page_plain_text(d: &PdfDocument<'_>, i: usize) -> Result<String> {
     let page = load_page(d, i)?;
     let text = page.text().map_err(perr)?;
@@ -410,14 +421,21 @@ pub(crate) fn page_plain_text(d: &PdfDocument<'_>, i: usize) -> Result<String> {
         let c = ch.unicode_char().unwrap_or('\u{FFFD}');
         push_char(&mut out, &mut prev_cr, c);
     }
+    if out.chars().any(tv_core::textsearch::is_cjk) {
+        return Ok(text_of_page(&page, i, &text)?.text);
+    }
     Ok(out)
 }
 
-/// ページの文字と文字ごとの矩形。
+/// ページの文字と文字ごとの矩形（縦書きの列は読む順に並べ直す。S8）。
 pub(crate) fn page_text(d: &PdfDocument<'_>, i: usize) -> Result<PageText> {
     let page = load_page(d, i)?;
-    let tf = page_transform(&page)?;
     let text = page.text().map_err(perr)?;
+    text_of_page(&page, i, &text)
+}
+
+fn text_of_page(page: &PdfPage<'_>, i: usize, text: &PdfPageText<'_>) -> Result<PageText> {
+    let tf = page_transform(page)?;
     let mut out = PageText {
         page: i,
         ..PageText::default()
@@ -438,7 +456,7 @@ pub(crate) fn page_text(d: &PdfDocument<'_>, i: usize) -> Result<PageText> {
         };
         out.chars.push(CharBox { rect, generated });
     }
-    Ok(out)
+    Ok(out.into_reading_order())
 }
 
 // ---------------------------------------------------------------------------

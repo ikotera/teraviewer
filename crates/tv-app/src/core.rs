@@ -16,6 +16,7 @@ use tv_core::{Error, Result};
 use crate::books::{self, FolderDto, ListQuery, ListResult};
 use crate::covers::CoverService;
 use crate::epub::{self, EpubBoot, EpubService, EpubSettings, EpubSettingsPatch, EpubStart};
+use crate::pdf::{PdfBook, PdfBoot, PdfService, PdfSource};
 use crate::reader::{self, EffectiveSettings, LayoutDto, ReaderService};
 use crate::scan::ScanService;
 use crate::state::{EnvOverrides, StateStore};
@@ -58,6 +59,8 @@ pub struct AppCore {
     pub reader: ReaderService,
     /// EPUB の読書の窓の本と資源の要求（S7）。
     pub epub: EpubService,
+    /// PDF の窓の本（S8。描画は `reader` の列を通る）。
+    pub pdf: PdfService,
     device: Mutex<Option<String>>,
 }
 
@@ -67,9 +70,9 @@ pub struct ReaderBoot {
     /// 本の情報。
     #[serde(flatten)]
     pub info: ReaderInfo,
-    /// 窓の本の番号（画像の本だけ。EPUB・PDF は S7・S8 まで仮の画面）。
+    /// 窓の本の番号（画像の本と PDF。EPUB は `epub.sid`）。
     pub sid: Option<u64>,
-    /// ページ数（画像の本）。
+    /// ページ数（画像の本・PDF）。
     pub page_count: usize,
     /// 最初に出すページ（読書位置。無ければ 0）。
     pub start_page: usize,
@@ -83,6 +86,8 @@ pub struct ReaderBoot {
     pub error: Option<String>,
     /// EPUB の本の情報（S7。EPUB のときだけ）。
     pub epub: Option<EpubBoot>,
+    /// PDF の情報（S8。PDF のときだけ。パスワードが要るときは `locked`）。
+    pub pdf: Option<PdfBoot>,
 }
 
 /// 画面が変えた表示設定（変えた項目だけ。`layout` の `"auto"` は自動に戻す）。
@@ -139,6 +144,7 @@ impl AppCore {
             env,
             reader: ReaderService::new(),
             epub: EpubService::new(),
+            pdf: PdfService::default(),
             device: Mutex::new(None),
         })
     }
@@ -176,9 +182,13 @@ impl AppCore {
             dims: Vec::new(),
             error: None,
             epub: None,
+            pdf: None,
         };
         if format == BookFormat::Epub {
             return self.open_epub_reader(row, boot);
+        }
+        if format == BookFormat::Pdf {
+            return self.open_pdf_reader(row, boot, None);
         }
         if !is_image_book(format) {
             return Ok(boot);
@@ -193,13 +203,7 @@ impl AppCore {
             }
         };
         let n = source.page_count();
-        let (start, y) = match (self.env.page, pos.map(|p| p.locator)) {
-            (Some(p), _) => (p.min(n.saturating_sub(1)), 0.0),
-            (None, Some(Locator::Page { page, y, .. })) => {
-                ((page as usize).min(n.saturating_sub(1)), y)
-            }
-            _ => (0, 0.0),
-        };
+        let (start, y) = self.start_of(pos, n);
         let sess = self
             .reader
             .open_session(row, id, source, settings.unwrap_or_default(), start);
@@ -210,6 +214,108 @@ impl AppCore {
         boot.settings = Some(sess.effective());
         boot.dims = sess.dims();
         Ok(boot)
+    }
+
+    /// 読書位置から最初に出すページと縦の位置（`TERAVIEWER_PAGE` が優先）。
+    fn start_of(&self, pos: Option<tv_core::record::ReadingPosition>, n: usize) -> (usize, f64) {
+        match (self.env.page, pos.map(|p| p.locator)) {
+            (Some(p), _) => (p.min(n.saturating_sub(1)), 0.0),
+            (None, Some(Locator::Page { page, y, .. })) => {
+                ((page as usize).min(n.saturating_sub(1)), y)
+            }
+            _ => (0, 0.0),
+        }
+    }
+
+    /// PDF の窓の本を作る（S8）。パスワードが要れば `pdf.locked` を立てて返す（窓がパスワードを尋ねる）。
+    /// パスワードは開くのに使うだけで保存しない。開けなければ理由を入れて返す。
+    pub fn open_pdf_reader(
+        &self,
+        row: i64,
+        mut boot: ReaderBoot,
+        password: Option<&str>,
+    ) -> Result<ReaderBoot> {
+        let id = tv_core::bookid::BookId::parse(&boot.info.id)?;
+        let (pos, settings) = self.with_lib(|l| Ok((l.position(&id)?, l.settings(&id)?)))?;
+        let opts = tv_pdf::OpenOptions {
+            password: password.map(str::to_string),
+            ..tv_pdf::OpenOptions::default()
+        };
+        let doc = match tv_pdf::PdfDoc::open_local(Path::new(&boot.info.path), &opts) {
+            Ok(d) => Arc::new(d),
+            Err(Error::Password(_)) => {
+                boot.pdf = Some(PdfBoot::locked(password.is_some()));
+                return Ok(boot);
+            }
+            Err(e) => {
+                boot.error = Some(e.to_string());
+                return Ok(boot);
+            }
+        };
+        if doc.page_count() == 0 {
+            boot.error = Some(Error::Empty.to_string());
+            return Ok(boot);
+        }
+        // 同じ本の古い窓の本（パスワードを入れ直した等）は閉じる
+        for old in self.reader.close_row(row) {
+            self.pdf.close(old);
+        }
+        let source = Arc::new(PdfSource::new(Arc::clone(&doc)));
+        let n = doc.page_count();
+        let (start, y) = self.start_of(pos, n);
+        let sess = self.reader.open_session_with(
+            row,
+            id,
+            Arc::clone(&source) as tv_core::pages::SharedSource,
+            settings.unwrap_or_default(),
+            start,
+            reader::PDF_DEFAULTS,
+        );
+        boot.pdf = Some(PdfBoot::of(&doc));
+        self.pdf
+            .insert(sess.id, Arc::new(PdfBook::new(doc, source)));
+        boot.sid = Some(sess.id);
+        boot.page_count = n;
+        boot.start_page = start;
+        boot.start_y = y;
+        boot.settings = Some(sess.effective());
+        boot.dims = sess.dims();
+        Ok(boot)
+    }
+
+    /// パスワードを入れて PDF を開き直す（S8）。違えば `pdf.wrong_password` を立てて返す。
+    pub fn unlock_pdf(&self, row: i64, password: &str) -> Result<ReaderBoot> {
+        let info = self.open_book(row)?;
+        if BookFormat::parse(info.kind) != Some(BookFormat::Pdf) {
+            return Err(Error::Unsupported(format!("PDF ではない: {}", info.kind)));
+        }
+        let boot = ReaderBoot {
+            info,
+            sid: None,
+            page_count: 0,
+            start_page: 0,
+            start_y: 0.0,
+            settings: None,
+            dims: Vec::new(),
+            error: None,
+            epub: None,
+            pdf: None,
+        };
+        self.open_pdf_reader(row, boot, Some(password))
+    }
+
+    /// 窓の PDF。
+    pub fn pdf_book(&self, sid: u64) -> Result<Arc<PdfBook>> {
+        self.pdf
+            .get(sid)
+            .ok_or_else(|| Error::NotFound(format!("PDF の窓が無い: {sid}")))
+    }
+
+    /// 読書の窓を閉じた（画像・PDF の窓の本を手放す）。
+    pub fn close_reader_row(&self, row: i64) {
+        for sid in self.reader.close_row(row) {
+            self.pdf.close(sid);
+        }
     }
 
     /// EPUB の窓の本を作る（S7）。開けなければ理由を入れて返す（窓は仮の画面で理由を出す）。

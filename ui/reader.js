@@ -4,7 +4,8 @@
 // - ページの画像は tvpage://localhost/<窓の番号>/<ページ>?w=&h=… で、枠（装置の画素）に縮小済みのものを受け取り、
 //   ImageBitmap にして持つ（先読み）。めくりは canvas に drawImage するだけ（1 フレームに収める）。
 // - キーの連打: 今のページ（番号の表示）はすぐ進め、画像は最後の要求を優先する（Rust が範囲の外の古い要求を 409 で断る）。
-// - EPUB は ui/epub.js（S7）。PDF は S8 まで仮の画面（題名と情報）。
+// - EPUB は ui/epub.js（S7）。PDF（S8）も同じ読書の窓で読み、目次・検索・リンク・注釈・文字の選択は ui/pdf.js が
+//   ここの「つなぎ目」（H。描いたページの置き場所・マウス・キー・メニュー・ページ番号）から重ねる。
 'use strict';
 
 const B = TV.extra || {};
@@ -14,6 +15,8 @@ document.title = B.title || 'teraviewer';
 
 if (B.epub) {
   startEpub(); // ui/epub.js（S7）
+} else if (B.pdf && B.pdf.locked) {
+  startPdfLocked(); // ui/pdf.js（S8）: パスワードを尋ね、開けたら startViewer()
 } else if (!B.sid) {
   showPlaceholder();
 } else {
@@ -46,6 +49,12 @@ function startViewer() {
   const PAGE_BASE = convertFileSrc('', 'tvpage'); // macOS: tvpage://localhost/
   const WIRE = env.wire || 'rgba';
   const DEFAULT_DIMS = [1000, 1414];
+  const PDF = !!B.pdf;
+  // 寸法の 1 単位が画面の何 CSS 画素か: 画像は「画像の 1 画素＝画面の 1 画素」、PDF は「1 点＝1 CSS 画素」（プレビューの実際のサイズ）
+  const unit = () => (PDF ? B.pdf.scale : dpr());
+  // PDF の重ね表示（ui/pdf.js）へのつなぎ目
+  const H = {};
+  const placed = new Map(); // page → { x, y, w, h }（シートの CSS 画素）
 
   const S = {
     sid: B.sid,
@@ -57,6 +66,8 @@ function startViewer() {
     page: B.start_page || 0, // 今のページ（連続スクロールでも）
     zoom: { mode: 'fit', factor: 1 },
     thumbs: false,
+    side: null, // サイドバー: null・'thumbs'・'toc'・'search'（目次と検索は PDF）
+    lastSide: 'thumbs',
     fs: false,
     seq: 0,
     pending: false, // 今の組み合わせの画像を待っている
@@ -124,7 +135,7 @@ function startViewer() {
     let H;
     switch (S.zoom.mode) {
       case 'width': H = vw / A; break;
-      case 'actual': H = ds[0] ? ds[0][1] / dpr() : fitH; break;
+      case 'actual': H = ds[0] ? ds[0][1] / unit() : fitH; break;
       case 'custom': H = fitH * S.zoom.factor; break;
       default: H = fitH;
     }
@@ -147,7 +158,7 @@ function startViewer() {
       let pw;
       switch (S.zoom.mode) {
         case 'width': pw = vw - 2 * pad; break;
-        case 'actual': pw = w / dpr(); break;
+        case 'actual': pw = w / unit(); break;
         case 'custom': pw = fit * S.zoom.factor; break;
         default: pw = fit;
       }
@@ -235,6 +246,8 @@ function startViewer() {
       const wt = hdr('X-Wait-Ms'); if (!isNaN(wt)) M.wait.push(wt);
       const cw = hdr('X-Content-W'), ch = hdr('X-Content-H');
       const full = res.headers.get('X-Full') === '1';
+      const xc = (res.headers.get('X-Crop') || '').split(',').map(Number);
+      const frac = xc.length === 4 && xc.every((v) => isFinite(v)) ? { x: xc[0], y: xc[1], w: xc[2], h: xc[3] } : null;
       if (crop !== S.settings.crop) { bmp.close(); return; }
       const old = cache.get(p);
       if (old && old.bmp !== bmp) {
@@ -243,7 +256,7 @@ function startViewer() {
         old.bmp.close();
       }
       const dimsChanged = !old || old.cw !== cw || old.ch !== ch;
-      cache.set(p, { bmp, w: bw, h: bh, cw: isNaN(cw) ? bw : cw, ch: isNaN(ch) ? bh : ch, crop, full });
+      cache.set(p, { bmp, w: bw, h: bh, cw: isNaN(cw) ? bw : cw, ch: isNaN(ch) ? bh : ch, crop, full, frac });
       onArrive(p, dimsChanged && crop);
     }).catch((err) => {
       report(`js_error page_fetch p=${p} ${err}`);
@@ -307,6 +320,7 @@ function startViewer() {
   }
 
   function paint(cv, p, cssX, cssY, cssW, cssH) {
+    placed.set(p, { x: cssX, y: cssY, w: cssW, h: cssH });
     cv.style.left = cssX + 'px';
     cv.style.top = cssY + 'px';
     cv.style.width = cssW + 'px';
@@ -350,8 +364,10 @@ function startViewer() {
     let x = (sw - g.totalW) / 2;
     const y = (sh - g.H) / 2;
     let ok = true;
+    placed.clear();
     g.pages.forEach((p, i) => { ok = paint(canvasFor(i), p, x, y, g.widths[i], g.H) && ok; x += g.widths[i]; });
     for (let i = g.pages.length; i < pagePool.length; i++) pagePool[i].hidden = true;
+    if (H.placed) H.placed(placed);
     S.pending = false;
     const errs = g.pages.filter((p) => errors.has(p));
     showMsg(errs.length ? t('reader.pageError') : '');
@@ -398,6 +414,7 @@ function startViewer() {
     if (!CG) return;
     const vis = visibleRange();
     const set = new Set(vis);
+    placed.clear();
     for (const [p, cv] of contPool) if (!set.has(p)) { cv.width = 1; cv.height = 1; cv.remove(); contPool.delete(p); }
     for (const p of vis) {
       let cv = contPool.get(p);
@@ -405,6 +422,7 @@ function startViewer() {
       paint(cv, p, CG.xs[p], CG.ys[p], CG.ws[p], CG.hs[p]);
       request(p, CG.ws[p], CG.hs[p]);
     }
+    if (H.placed) H.placed(placed);
     const g = { H: CG.hs[S.page], srcH: contentDims(S.page)[1] };
     updateZoomLabel(g);
     if (!S.firstShown && cache.has(S.page)) {
@@ -493,12 +511,15 @@ function startViewer() {
 
   function updateIndicators() {
     let text;
-    if (!isCont() && S.L && S.L.spreads[S.si] && S.L.spreads[S.si].length > 1) {
-      const sp = S.L.spreads[S.si];
+    const sp = !isCont() && S.L && S.L.spreads[S.si] && S.L.spreads[S.si].length > 1 ? S.L.spreads[S.si] : null;
+    if (H.indicator) {
+      text = H.indicator(S.page, sp);
+    } else if (sp) {
       text = fmt('reader.pageSpread', { first: sp[0] + 1, last: sp[sp.length - 1] + 1, count: S.n });
     } else {
       text = fmt('reader.page', { page: S.page + 1, count: S.n });
     }
+    if (H.moved) H.moved();
     $('pageno').textContent = text;
     $('tb-page').textContent = text;
     if (document.activeElement !== slider) slider.value = String(S.page + 1);
@@ -560,7 +581,7 @@ function startViewer() {
   }
 
   function updateZoomLabel(g) {
-    const pct = g && g.srcH ? Math.round((g.H * dpr()) / g.srcH * 100) : 100;
+    const pct = g && g.srcH ? Math.round((g.H * unit()) / g.srcH * 100) : 100;
     $('zoom-pct').textContent = fmt('reader.zoom', { percent: pct });
   }
 
@@ -593,11 +614,13 @@ function startViewer() {
   let drag = null;
   scroller.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
+    // PDF: 文字の上なら選択（ui/pdf.js が受け持つ）
+    if (H.down && H.down(e)) { drag = null; return; }
     drag = { x: e.clientX, y: e.clientY, sl: scroller.scrollLeft, st: scroller.scrollTop, moved: false };
   });
   window.addEventListener('mousemove', (e) => {
     if (S.fs) peek(e.clientY);
-    if (!drag) return;
+    if (!drag) { if (H.move) H.move(e); return; }
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.abs(dx) + Math.abs(dy) < 4) return;
     if (!drag.moved && !scroller.classList.contains('grab')) return;
@@ -612,6 +635,8 @@ function startViewer() {
     drag = null;
     scroller.classList.remove('grabbing');
     if (d.moved || e.button !== 0 || !S.L) return;
+    // PDF: リンク・注釈を押した、選択を解いた
+    if (H.click && H.click(e)) return;
     const r = scroller.getBoundingClientRect();
     const x = (e.clientX - r.left) / Math.max(1, r.width);
     if (x < 0.3) step(S.L.arrow_left);
@@ -627,7 +652,9 @@ function startViewer() {
 
   document.addEventListener('keydown', (e) => {
     if (!S.L) return;
+    if (H.key && H.key(e)) return;
     if (e.target === slider && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) return;
+    if (e.target && e.target !== slider && /^(input|textarea)$/i.test(e.target.localName)) return;
     if (e.metaKey) {
       if (e.key === '=' || e.key === '+' || e.key === ';') { e.preventDefault(); zoomBy(1.25); }
       else if (e.key === '-') { e.preventDefault(); zoomBy(0.8); }
@@ -684,7 +711,7 @@ function startViewer() {
     // 右開きではページのスライダーも右から左へ進む（一般的なコミックビューワーに合わせる）
     slider.dir = S.settings.direction === 'rtl' ? 'rtl' : 'ltr';
     $('btn-crop').classList.toggle('on', !!S.settings.crop);
-    $('btn-thumbs').classList.toggle('on', S.thumbs);
+    $('btn-thumbs').classList.toggle('on', !!S.side);
   }
 
   for (const k of ['continuous', 'single', 'spread', 'auto']) {
@@ -695,7 +722,7 @@ function startViewer() {
   $('zoom-in').addEventListener('click', () => zoomBy(1.25));
   $('zoom-out').addEventListener('click', () => zoomBy(0.8));
   $('zoom-fit').addEventListener('click', () => setZoom('fit', 1));
-  $('btn-thumbs').addEventListener('click', () => toggleThumbs());
+  $('btn-thumbs').addEventListener('click', () => setSide(S.side ? null : S.lastSide));
   for (const b of document.querySelectorAll('#toolbar button')) b.addEventListener('mouseup', () => setTimeout(() => scroller.focus({ preventScroll: true }), 0));
 
   slider.addEventListener('input', () => goPage(Number(slider.value) - 1));
@@ -703,6 +730,7 @@ function startViewer() {
 
   listen('menu', (ev) => {
     const id = ev.payload;
+    if (H.menu && H.menu(id)) return;
     if (id.startsWith('r-layout-')) setSettings({ layout: id.slice(9) });
     else if (id === 'r-dir-rtl') setSettings({ direction: 'rtl' });
     else if (id === 'r-dir-ltr') setSettings({ direction: 'ltr' });
@@ -713,7 +741,7 @@ function startViewer() {
     else if (id === 'r-zoom-width') setZoom('width', 1);
     else if (id === 'r-zoom-in') zoomBy(1.25);
     else if (id === 'r-zoom-out') zoomBy(0.8);
-    else if (id === 'r-thumbs') toggleThumbs();
+    else if (id === 'r-thumbs') setSide(S.side === 'thumbs' ? null : 'thumbs');
     else if (id === 'r-next') step(1);
     else if (id === 'r-prev') step(-1);
     else if (id === 'r-first') goPage(0);
@@ -724,11 +752,16 @@ function startViewer() {
 
   const TH_H = 186;
   const thumbItems = new Map(); // page → element
-  function toggleThumbs(force) {
-    S.thumbs = force != null ? force : !S.thumbs;
+  /** サイドバー（プレビューと同じく、サムネール・目次（PDF）・検索の結果（PDF）を切り替える） */
+  function setSide(mode) {
+    const wasOpen = !!S.side;
+    S.side = mode || null;
+    if (S.side) S.lastSide = S.side === 'search' ? S.lastSide : S.side;
+    S.thumbs = S.side === 'thumbs';
+    $('side').hidden = !S.side;
     thumbsEl.hidden = !S.thumbs;
     renderToolbar();
-    invoke('reader_thumbs', { shown: S.thumbs }).catch(() => {});
+    invoke('reader_thumbs', { shown: !!S.side, side: S.side }).catch(() => {});
     if (S.thumbs) {
       thumbsSpacer.style.height = S.n * TH_H + 'px';
       thumbsEl.scrollTop = Math.max(0, S.page * TH_H - thumbsEl.clientHeight / 2 + TH_H / 2);
@@ -737,8 +770,11 @@ function startViewer() {
       for (const [, el] of thumbItems) el.remove();
       thumbItems.clear();
     }
-    requestAnimationFrameOrNow(() => { render(); });
+    if (H.side) H.side(S.side);
+    // サイドバーを出し入れしたときだけ、本文の幅が変わる
+    if (wasOpen !== !!S.side) requestAnimationFrameOrNow(() => { render(); });
   }
+  function toggleThumbs(force) { setSide((force != null ? force : !S.thumbs) ? 'thumbs' : null); }
 
   function drawThumbs() {
     if (!S.thumbs) return;
@@ -765,13 +801,16 @@ function startViewer() {
         box.appendChild(img);
         const num = document.createElement('div');
         num.className = 'num';
-        num.textContent = String(p + 1);
+        num.textContent = H.label ? H.label(p) : String(p + 1);
         el.append(box, num);
         el.addEventListener('click', () => { goPage(p); scroller.focus({ preventScroll: true }); });
         thumbsSpacer.appendChild(el);
         thumbItems.set(p, el);
       }
       el.classList.toggle('cur', cur.has(p));
+      // ページラベル（PDF）は裏で読むので、読めたら付け直す
+      const label = H.label ? H.label(p) : String(p + 1);
+      if (el.lastChild.textContent !== label) el.lastChild.textContent = label;
     }
   }
   thumbsEl.addEventListener('scroll', () => requestAnimationFrameOrNow(drawThumbs));
@@ -870,6 +909,15 @@ function startViewer() {
     }));
   });
 
+  // ------------------------------------------------------------ PDF（S8。ui/pdf.js へのつなぎ目）
+
+  const V = {
+    S, H, B, cache, placed, scroller, sheet, isCont, goPage, step, render, drawCurrent, setSide, updateIndicators, drawThumbs,
+    viewSize, dpr, unit, contGeom: () => CG, spreadGeom, setZoom, relayout,
+    redraw() { for (const [, c] of cache) c.bmp.close(); cache.clear(); errors.clear(); render(); },
+  };
+  if (PDF) startPdf(V);
+
   // ------------------------------------------------------------ 開始
 
   (async () => {
@@ -896,7 +944,8 @@ function startViewer() {
     scroller.focus({ preventScroll: true });
     if (env.contrast) {
       await sleep(1500);
-      report('contrast_reader ' + JSON.stringify(checkContrast(['#title', '#tb-page', '#pageno', '.version', '#btn-dir', '#zoom-pct', '.th .num'])));
+      report('contrast_reader ' + JSON.stringify(checkContrast(['#title', '#tb-page', '#pageno', '.version', '#btn-dir', '#zoom-pct', '.th .num',
+        '#btn-back', '.side-seg button', '#side-head-note', '#side-progress', '.toc-label', '.toc-page', '.hit-ch', '.hit-tx', '#ann-kind', '#ann-meta', '#ann-body'])));
     }
     if (env.snapshot_steps) for (let i = 0; i < env.snapshot_steps; i++) step(1);
     if (env.snapshot_delay_ms != null && TV.env.snapshot_delay_ms > 0 && TV.env.measure) {

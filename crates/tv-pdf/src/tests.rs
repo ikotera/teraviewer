@@ -692,3 +692,210 @@ fn handler_reads_meta_and_renders_cover_for_the_library() -> Result<()> {
     let _ = std::fs::remove_dir_all(&dir);
     Ok(())
 }
+
+// ---------------------------------------------------------------------------
+// S8: 読書の窓で使うもの
+
+#[test]
+fn rects_merge_vertical_columns_and_make_anchors() {
+    // 縦書き: 右の列（x=100）に 3 文字、左の列（x=80）に 2 文字。文字は下へ並ぶ
+    let r = |x: f32, y: f32| CharBox {
+        rect: RectF {
+            x,
+            y,
+            width: 14.0,
+            height: 12.0,
+        },
+        generated: false,
+    };
+    let t = PageText {
+        page: 3,
+        text: "吾輩は\n猫で".into(),
+        chars: vec![
+            r(100.0, 10.0),
+            r(100.0, 22.0),
+            r(100.0, 34.0),
+            CharBox::default(),
+            r(80.0, 10.0),
+            r(80.0, 22.0),
+        ],
+    };
+    let rs = t.rects_for(0, 6);
+    assert_eq!(rs.len(), 2, "{rs:?}");
+    assert_eq!((rs[0].x, rs[0].y, rs[0].height), (100.0, 10.0, 36.0));
+    assert_eq!((rs[1].x, rs[1].height), (80.0, 24.0));
+    assert_eq!(t.slice(1, 5), "輩は\n猫");
+    match t.anchor(1, 5) {
+        Some(tv_core::record::HighlightAnchor::Pdf {
+            page,
+            start,
+            end,
+            rects,
+        }) => {
+            assert_eq!((page, start, end, rects.len()), (3, 1, 5, 2));
+            assert_eq!(rects[0], [100.0, 22.0, 14.0, 24.0]);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(t.anchor(4, 4).is_none());
+    let at = t.text_at(105.0, 25.0, 2).expect("文字の上");
+    assert_eq!(
+        (at.index, at.ch, at.context.as_str(), at.offset),
+        (1, '輩', "吾輩は\n", 1)
+    );
+    assert!(t.text_at(5.0, 5.0, 2).is_none());
+}
+
+#[test]
+fn search_index_grows_page_by_page() {
+    let mut idx = PdfTextIndex::default();
+    assert!(idx.is_empty());
+    idx.push("first page".into());
+    assert_eq!(idx.search("猫", 10, 0).len(), 0);
+    idx.push("吾輩は猫である".into());
+    assert_eq!(idx.len(), 2);
+    let h = idx.search("猫", 10, 1);
+    assert_eq!((h.len(), h[0].page, h[0].char_offset), (1, 1, 3));
+}
+
+#[test]
+fn vertical_japanese_text_keeps_column_order() -> Result<()> {
+    need_pdfium!();
+    let page = Page::new(300.0, 400.0)
+        .vtext(250.0, 380.0, 20.0, "吾輩は猫")
+        .vtext(220.0, 380.0, 20.0, "である");
+    let doc = Doc {
+        pages: vec![page],
+        ..Doc::default()
+    };
+    let d = PdfDoc::from_bytes(testpdf::build(&doc), &OpenOptions::default())?;
+    let t = d.page_text(0)?;
+    let plain: String = t.text.chars().filter(|c| !c.is_whitespace()).collect();
+    assert_eq!(plain, "吾輩は猫である", "{:?}", t.text);
+    // 右の列が先、列の中は上から下
+    let first = t.chars.iter().position(|c| !c.generated).expect("文字");
+    let a = t.chars[first].rect;
+    let b = t.chars[first + 1].rect;
+    assert!(b.y > a.y && (b.x - a.x).abs() < 2.0, "{a:?} {b:?}");
+    let rs = t.rects_for(0, t.chars.len());
+    assert_eq!(rs.len(), 2, "{rs:?}");
+    assert!(
+        rs[0].x > rs[1].x && rs[0].height > rs[0].width * 2.0,
+        "{rs:?}"
+    );
+    // 検索は列をまたいでも当たる
+    let idx = d.text_index()?;
+    assert_eq!(idx.search("猫である", 10, 0).len(), 1);
+    Ok(())
+}
+
+#[test]
+fn region_rendering_and_label_ranges() -> Result<()> {
+    need_pdfium!();
+    let d = open_sample()?;
+    let full = d.render(2, &RenderOptions::width(600))?;
+    let r = tv_core::crop::Rect {
+        x: 100,
+        y: 200,
+        width: 120,
+        height: 80,
+    };
+    let part = d.render_region(
+        2,
+        full.image.width,
+        full.image.height,
+        r,
+        &RenderOptions::default(),
+    )?;
+    assert_eq!((part.width, part.height), (120, 80));
+    // 範囲の描画は、全体の描画の同じ所と同じ画素
+    let px = |img: &tv_core::img::DecodedImage, x: u32, y: u32| {
+        let i = ((y * img.width + x) * 4) as usize;
+        img.rgba[i..i + 3].to_vec()
+    };
+    let mut same = 0;
+    for (x, y) in [(10, 10), (60, 40), (110, 70), (5, 75)] {
+        if px(&part, x, y) == px(&full.image, r.x + x, r.y + y) {
+            same += 1;
+        }
+    }
+    assert!(same >= 3, "{same}");
+    assert!(
+        d.render_region(
+            2,
+            600,
+            800,
+            tv_core::crop::Rect {
+                x: 700,
+                y: 0,
+                width: 5,
+                height: 5
+            },
+            &RenderOptions::default()
+        )
+        .is_err()
+    );
+    let small = RenderOptions {
+        max_pixels: 100,
+        ..RenderOptions::default()
+    };
+    assert!(matches!(
+        d.render_region(2, 600, 800, r, &small),
+        Err(Error::Limit(_))
+    ));
+    assert_eq!(
+        d.page_labels_range(1, 4)?,
+        vec![Some("ii".to_string()), Some("1".into()), Some("2".into())]
+    );
+    assert!(d.page_labels_range(9, 12)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn reading_order_puts_vertical_columns_right_to_left_and_bands_top_down() {
+    // PDFium の返した順: 下の段の左の列「えお」・上の段の左の列「うい」…のように崩れた並び
+    let c = |x: f32, y: f32| CharBox {
+        rect: RectF {
+            x,
+            y,
+            width: 10.0,
+            height: 10.0,
+        },
+        generated: false,
+    };
+    let nl = CharBox {
+        rect: RectF::default(),
+        generated: true,
+    };
+    // 見出し（横書き）→ 上の段: 左列「さし」・右列「あい」→ 下の段: 右列「かき」
+    let t = PageText {
+        page: 0,
+        text: "見出\nさし\nあい\nかき".into(),
+        chars: vec![
+            c(10.0, 0.0),
+            c(20.0, 0.0),
+            nl,
+            c(30.0, 20.0),
+            c(30.0, 30.0),
+            nl,
+            c(50.0, 20.0),
+            c(50.0, 30.0),
+            nl,
+            c(50.0, 100.0),
+            c(50.0, 110.0),
+        ],
+    };
+    let n = t.chars.len();
+    let r = t.into_reading_order();
+    assert_eq!(r.text, "見出\nあい\nさし\nかき");
+    assert_eq!(r.chars.len(), n);
+    assert_eq!(r.chars[3].rect.x, 50.0);
+    assert!(r.chars[5].generated);
+    // 横書きだけのページはそのまま
+    let h = PageText {
+        page: 0,
+        text: "ab\ncd".into(),
+        chars: vec![c(0.0, 0.0), c(10.0, 0.0), nl, c(0.0, 20.0), c(10.0, 20.0)],
+    };
+    assert_eq!(h.clone().into_reading_order(), h);
+}

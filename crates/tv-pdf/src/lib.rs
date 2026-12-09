@@ -38,5 +38,5 @@ pub use engine::{LIBRARY_ENV, PdfEngine, engine, find_library, library_candidate
 pub use handler::PdfiumHandler;
 pub use types::{
     Annotation, CharBox, ContentCrop, Dest, DocInfo, Link, LinkTarget, OutlineEntry, PageSize,
-    PageText, PdfSearchHit, RectF, RenderOptions, RenderedPage,
+    PageText, PdfSearchHit, RectF, RenderOptions, RenderedPage, TextAt,
 };

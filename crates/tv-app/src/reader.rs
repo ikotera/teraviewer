@@ -2,7 +2,7 @@
 //!
 //! - 本を開くと [`Session`]（窓ごと）を作る。ページの画像は「ページの画像を返すもの」
 //!   （[`tv_core::pages::PageSource`]）から受け取る。画像の本は [`tv_core::pages::ImageSource`]（HEIC は tv-mac）。
-//!   S8 で PDF を同じ形で差し込む。
+//!   PDF は tv-pdf の描画（`crate::pdf::PdfSource`。S8）。
 //! - ページの寸法は裏のスレッドで全ページを読み（復号しない）、終わったら画面に知らせる。開いた直後は
 //!   最初に出すページの近くだけを先に読む（最初のページを待たせない）。
 //! - 画面は URL スキーム `tvpage://localhost/<窓の番号>/<ページ>?w=&h=&crop=&fmt=&pri=&cur=&lo=&hi=&seq=` で
@@ -62,6 +62,31 @@ pub mod defaults {
     pub const CROP: bool = false;
 }
 
+/// 本の種類ごとの表示設定の既定（本ごとの設定が無い項目に使う）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Defaults {
+    /// 開きの向き。
+    pub direction: ReadingDirection,
+    /// 見開きで表紙を単独にする。
+    pub cover_single: bool,
+    /// 余白の自動削除。
+    pub crop: bool,
+}
+
+/// 画像の本の既定（右開き。[`defaults`]）。
+pub const IMAGE_DEFAULTS: Defaults = Defaults {
+    direction: defaults::DIRECTION,
+    cover_single: defaults::COVER_SINGLE,
+    crop: defaults::CROP,
+};
+
+/// PDF の既定（S8。左開き（プレビューと同じ。右開きの本はメニューで本ごとに変える）、表紙は単独、余白は切らない）。
+pub const PDF_DEFAULTS: Defaults = Defaults {
+    direction: ReadingDirection::Ltr,
+    cover_single: true,
+    crop: false,
+};
+
 /// 窓ごとの本。
 pub struct Session {
     /// 窓の番号（URL に入る）。
@@ -81,6 +106,8 @@ pub struct Session {
     pub settings: Mutex<BookSettings>,
     /// 今のページ（画面が最後に知らせたもの）。
     pub page: AtomicU64,
+    /// 本の種類ごとの既定（S8）。
+    pub defaults: Defaults,
 }
 
 impl std::fmt::Debug for Session {
@@ -163,9 +190,9 @@ impl Session {
         let s = self.settings.lock().unwrap_or_else(PoisonError::into_inner);
         EffectiveSettings {
             layout: s.layout,
-            direction: s.direction.unwrap_or(defaults::DIRECTION),
-            cover_single: s.cover_single.unwrap_or(defaults::COVER_SINGLE),
-            crop: s.crop.unwrap_or(defaults::CROP),
+            direction: s.direction.unwrap_or(self.defaults.direction),
+            cover_single: s.cover_single.unwrap_or(self.defaults.cover_single),
+            crop: s.crop.unwrap_or(self.defaults.crop),
         }
     }
 }
@@ -335,6 +362,8 @@ pub enum PageResponse {
         content: (u32, u32),
         /// これ以上大きくは描けない（元の画素のまま・画素数の上限）。
         full: bool,
+        /// 余白を除いたときの中身の範囲（元のページに対する割合。S8: PDF の文字・リンクの位置を画面で合わせる）。
+        crop: Option<tv_core::pages::FracRect>,
     },
     /// 範囲から外れた古い要求（409）。
     Stale,
@@ -431,6 +460,19 @@ impl ReaderService {
         settings: BookSettings,
         start: usize,
     ) -> Arc<Session> {
+        self.open_session_with(row, book_id, source, settings, start, IMAGE_DEFAULTS)
+    }
+
+    /// 本の種類ごとの既定を指定して窓の本を作る（S8。PDF は左開き）。
+    pub fn open_session_with(
+        &self,
+        row: i64,
+        book_id: BookId,
+        source: SharedSource,
+        settings: BookSettings,
+        start: usize,
+        defaults: Defaults,
+    ) -> Arc<Session> {
         let n = source.page_count();
         let id = self.inner.next_id.fetch_add(1, Ordering::Relaxed);
         let s = Arc::new(Session {
@@ -451,6 +493,7 @@ impl ReaderService {
             closed: AtomicBool::new(false),
             settings: Mutex::new(settings),
             page: AtomicU64::new(start as u64),
+            defaults,
         });
         let lo = start.saturating_sub(EARLY_PROBE);
         let hi = (start + EARLY_PROBE).min(n.saturating_sub(1));
@@ -684,8 +727,29 @@ fn render(sess: &Session, req: &PageRequest, queued: Instant) -> PageResponse {
             wait_ms,
             content,
             full,
+            crop: if req.crop {
+                sess.memo.get(req.page).flatten()
+            } else {
+                None
+            },
         },
         Err(e) => PageResponse::Failed(e.to_string()),
+    }
+}
+
+/// 窓の本を作り直す前に、同じ本（ライブラリの行）の古い窓の本を閉じる（S8。パスワードを入れ直したとき）。
+impl ReaderService {
+    /// ライブラリの行の窓の本を全部閉じ、閉じた番号を返す。
+    pub fn close_row(&self, row: i64) -> Vec<u64> {
+        let ids: Vec<u64> = lock(&self.inner.sessions)
+            .values()
+            .filter(|s| s.row == row)
+            .map(|s| s.id)
+            .collect();
+        for id in &ids {
+            self.close_session(*id);
+        }
+        ids
     }
 }
 

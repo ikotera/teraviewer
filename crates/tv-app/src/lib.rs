@@ -12,6 +12,7 @@ pub mod core;
 pub mod covers;
 pub mod epub;
 pub mod menu;
+pub mod pdf;
 pub mod reader;
 pub mod scan;
 pub mod snapshot;
@@ -20,6 +21,8 @@ pub mod strings;
 
 #[cfg(test)]
 mod epub_tests;
+#[cfg(test)]
+mod pdf_tests;
 #[cfg(test)]
 mod tests;
 
@@ -72,6 +75,8 @@ pub struct Shared {
     focused: Mutex<Option<String>>,
     /// 読書の窓ごとのサムネイルの表示（メニューのチェック）。
     thumbs: Mutex<std::collections::HashMap<String, bool>>,
+    /// PDF の窓ごとのサイドバーの中身（`thumbs`・`toc`・`search`。S8。メニューのチェック）。
+    sides: Mutex<std::collections::HashMap<String, String>>,
 }
 
 /// メニューの種類（前面の窓に合わせて切り替える）。
@@ -274,14 +279,157 @@ async fn reader_save_settings(
     Ok(eff)
 }
 
-/// サムネイルの表示を変えた（メニューのチェック）。
+/// サムネイルの表示を変えた（メニューのチェック）。PDF はサイドバーの中身（`side`: thumbs・toc・search）も。
 #[tauri::command]
-async fn reader_thumbs(window: WebviewWindow, st: St<'_>, shown: bool) -> Result<(), String> {
+async fn reader_thumbs(
+    window: WebviewWindow,
+    st: St<'_>,
+    shown: bool,
+    side: Option<String>,
+) -> Result<(), String> {
     if let Ok(mut m) = st.thumbs.lock() {
         m.insert(window.label().to_string(), shown);
     }
+    if let Ok(mut m) = st.sides.lock() {
+        let v = if shown {
+            side.unwrap_or_default()
+        } else {
+            String::new()
+        };
+        m.insert(window.label().to_string(), v);
+    }
     sync_reader_menu(&st, window.label());
     Ok(())
+}
+
+// ---------------------------------------------------------------- PDF（S8）
+
+/// しおり（目次。R-036）。
+#[tauri::command]
+async fn pdf_outline(st: St<'_>, sid: u64) -> Result<Vec<pdf::OutlineDto>, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || core.pdf_book(sid).and_then(|b| b.outline()).map_err(err)).await
+}
+
+/// ページのリンクと注釈（R-037・R-038）。
+#[tauri::command]
+async fn pdf_page_info(st: St<'_>, sid: u64, page: usize) -> Result<pdf::PageInfoDto, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || {
+        core.pdf_book(sid)
+            .and_then(|b| b.page_info(page))
+            .map_err(err)
+    })
+    .await
+}
+
+/// ページの文字と文字ごとの矩形（R-041）。
+#[tauri::command]
+async fn pdf_page_text(st: St<'_>, sid: u64, page: usize) -> Result<pdf::PageTextDto, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || {
+        core.pdf_book(sid)
+            .and_then(|b| b.page_text(page))
+            .map_err(err)
+    })
+    .await
+}
+
+/// 分かっているページラベルと、読み終えたか（R-039）。
+#[tauri::command]
+async fn pdf_labels(st: St<'_>, sid: u64) -> Result<(Vec<Option<String>>, bool), String> {
+    let b = st.core.pdf_book(sid).map_err(err)?;
+    Ok(b.labels())
+}
+
+/// 探す（R-040）。最初の検索で索引を裏で作り始め、進み具合を `pdf-index` で知らせる。
+#[tauri::command]
+async fn pdf_search(
+    window: WebviewWindow,
+    st: St<'_>,
+    sid: u64,
+    query: String,
+    max: usize,
+) -> Result<pdf::SearchDto, String> {
+    let book = st.core.pdf_book(sid).map_err(err)?;
+    let st2 = Arc::clone(&st);
+    let w = window.clone();
+    let t0 = Instant::now();
+    let progress: pdf::Progress = Arc::new(move |done, total| {
+        let _ = w.emit_to(w.label(), "pdf-index", (sid, done, total));
+        if done == total {
+            st2.measure(&format!(
+                "pdf_index_done sid={sid} pages={total} index_ms={:.1}",
+                t0.elapsed().as_secs_f64() * 1000.0
+            ));
+        }
+    });
+    book.start_index(progress);
+    let r = blocking(move || Ok(book.search(&query, max))).await?;
+    st.measure(&format!(
+        "pdf_search sid={sid} hits={} indexed={}/{} search_ms={:.2}",
+        r.hits.len(),
+        r.indexed,
+        r.total,
+        r.search_ms
+    ));
+    Ok(r)
+}
+
+/// 選択範囲からハイライトの範囲を作る（S9 の下準備）。
+#[tauri::command]
+async fn pdf_anchor(
+    st: St<'_>,
+    sid: u64,
+    page: usize,
+    start: usize,
+    end: usize,
+) -> Result<Option<pdf::AnchorDto>, String> {
+    let core = Arc::clone(&st.core);
+    blocking(move || {
+        core.pdf_book(sid)
+            .and_then(|b| b.anchor(page, start, end))
+            .map_err(err)
+    })
+    .await
+}
+
+/// 注釈を描くかを変える（R-037）。
+#[tauri::command]
+async fn pdf_annotations(
+    window: WebviewWindow,
+    st: St<'_>,
+    sid: u64,
+    shown: bool,
+) -> Result<(), String> {
+    st.core
+        .pdf_book(sid)
+        .map_err(err)?
+        .source
+        .set_annotations(shown);
+    sync_reader_menu(&st, window.label());
+    Ok(())
+}
+
+/// パスワードを入れて PDF を開き直す（パスワードは保存しない）。
+#[tauri::command]
+async fn pdf_unlock(
+    window: WebviewWindow,
+    st: St<'_>,
+    password: String,
+) -> Result<ReaderBoot, String> {
+    let row = window
+        .label()
+        .strip_prefix("reader-")
+        .and_then(|r| r.parse::<i64>().ok())
+        .ok_or("読書の窓ではない")?;
+    let core = Arc::clone(&st.core);
+    let boot = blocking(move || core.unlock_pdf(row, &password).map_err(err)).await?;
+    if let Some(sid) = boot.sid {
+        start_reader_background(&st, &window, sid);
+        sync_reader_menu(&st, window.label());
+    }
+    Ok(boot)
 }
 
 /// EPUB の読書位置を書く（S7）。本全体の進み具合を返す。
@@ -437,6 +585,12 @@ fn sync_reader_menu(st: &Shared, label: &str) {
         .ok()
         .and_then(|m| m.get(label).copied())
         .unwrap_or(false);
+    let side = st
+        .sides
+        .lock()
+        .ok()
+        .and_then(|m| m.get(label).cloned())
+        .unwrap_or_default();
     if let Some(es) = st.core.epub.session_by_row(row) {
         let e = es.effective();
         let ms = EpubMenuState {
@@ -458,13 +612,17 @@ fn sync_reader_menu(st: &Shared, label: &str) {
     let ms = match &sess {
         Some(s) => {
             let e = s.effective();
+            let pdf = st.core.pdf.get(s.id);
             ReaderMenuState {
                 layout: e.layout,
                 rtl: e.direction == tv_core::record::ReadingDirection::Rtl,
                 cover_single: e.cover_single,
                 crop: e.crop,
-                thumbs,
+                thumbs: thumbs && (pdf.is_none() || side == "thumbs"),
                 enabled: true,
+                pdf: pdf.is_some(),
+                toc: side == "toc",
+                annots: pdf.as_ref().is_none_or(|b| b.source.annotations()),
             }
         }
         None => ReaderMenuState {
@@ -474,6 +632,9 @@ fn sync_reader_menu(st: &Shared, label: &str) {
             crop: false,
             thumbs: false,
             enabled: false,
+            pdf: false,
+            toc: false,
+            annots: true,
         },
     };
     let theme = st.core.state.get().theme;
@@ -769,10 +930,13 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
     let core = Arc::clone(&st.core);
     let boot: ReaderBoot = blocking(move || core.open_reader(row).map_err(err)).await?;
     st.measure(&format!(
-        "reader_session row={row} pages={} sid={:?} epub={:?}",
+        "reader_session row={row} pages={} sid={:?} epub={:?} pdf={}",
         boot.page_count,
         boot.sid,
-        boot.epub.as_ref().map(|e| e.sid)
+        boot.epub.as_ref().map(|e| e.sid),
+        boot.pdf
+            .as_ref()
+            .map_or("-", |p| if p.locked { "locked" } else { "1" })
     ));
     let _ = app.emit("library-changed", ());
     let extra = serde_json::to_value(&boot).map_err(err)?;
@@ -805,13 +969,15 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
     let w2 = win.clone();
     win.on_window_event(move |ev| match ev {
         tauri::WindowEvent::Destroyed => {
-            if let Some(sid) = sid {
-                st2.core.reader.close_session(sid);
-            }
+            // 画像・PDF の窓の本は行で閉じる（PDF はパスワードを入れた後に作り直すことがある）
+            st2.core.close_reader_row(row);
             if let Some(sid) = epub_sid {
                 st2.core.epub.close_session(sid);
             }
             if let Ok(mut m) = st2.thumbs.lock() {
+                m.remove(w2.label());
+            }
+            if let Ok(mut m) = st2.sides.lock() {
                 m.remove(w2.label());
             }
         }
@@ -825,25 +991,7 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
         _ => {}
     });
     if let Some(sid) = sid {
-        // 全ページの寸法を裏で読み、終わったら画面に知らせる（見開きの組み合わせを決め直す）
-        let st3 = Arc::clone(&st);
-        let w3 = win.clone();
-        let _ = std::thread::Builder::new()
-            .name("tv-probe".into())
-            .spawn(move || {
-                let t = Instant::now();
-                if let Some(s) = st3.core.reader.session(sid) {
-                    s.probe_all();
-                    if s.probed() {
-                        st3.measure(&format!(
-                            "reader_probed sid={sid} pages={} probe_ms={:.1}",
-                            s.page_count(),
-                            t.elapsed().as_secs_f64() * 1000.0
-                        ));
-                        let _ = w3.emit_to(w3.label(), "reader-dims", sid);
-                    }
-                }
-            });
+        start_reader_background(&st, &win, sid);
         start_autoflip(&st, &win);
     }
     if epub_sid.is_some() {
@@ -853,6 +1001,43 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
         on_focus(app, &st, &label);
     }
     Ok(())
+}
+
+/// 読書の窓の本（画像・PDF）の裏の処理: 全ページの寸法を読み、終わったら画面に知らせる（見開きの組み合わせを
+/// 決め直す）。PDF はページラベルも少しずつ読み、終わったら `pdf-labels` で知らせる（S8）。
+fn start_reader_background(st: &Arc<Shared>, win: &WebviewWindow, sid: u64) {
+    let st3 = Arc::clone(st);
+    let w3 = win.clone();
+    let _ = std::thread::Builder::new()
+        .name("tv-probe".into())
+        .spawn(move || {
+            let t = Instant::now();
+            if let Some(s) = st3.core.reader.session(sid) {
+                s.probe_all();
+                if s.probed() {
+                    st3.measure(&format!(
+                        "reader_probed sid={sid} pages={} probe_ms={:.1}",
+                        s.page_count(),
+                        t.elapsed().as_secs_f64() * 1000.0
+                    ));
+                    let _ = w3.emit_to(w3.label(), "reader-dims", sid);
+                }
+            }
+            // ページラベル: 最初のページを出す邪魔をしないよう、少し待ってから
+            if let Some(b) = st3.core.pdf.get(sid) {
+                std::thread::sleep(std::time::Duration::from_millis(400));
+                let t = Instant::now();
+                let r = b.load_labels();
+                st3.measure(&format!(
+                    "pdf_labels sid={sid} ok={} labels_ms={:.1}",
+                    r.is_ok(),
+                    t.elapsed().as_secs_f64() * 1000.0
+                ));
+                if r.is_ok() {
+                    let _ = w3.emit_to(w3.label(), "pdf-labels", sid);
+                }
+            }
+        });
 }
 
 /// 確認・計測用: アプリ内のタイマーで読書の窓に「次のページ」を送る（`TERAVIEWER_AUTOFLIP=<回数>`。
@@ -988,6 +1173,7 @@ pub fn run() {
         menus: Mutex::new(None),
         focused: Mutex::new(None),
         thumbs: Mutex::new(std::collections::HashMap::new()),
+        sides: Mutex::new(std::collections::HashMap::new()),
     });
     shared.measure("rust_main");
 
@@ -1036,7 +1222,7 @@ pub fn run() {
                         .header("Access-Control-Allow-Origin", "*")
                         .header(
                             "Access-Control-Expose-Headers",
-                            "X-Render-Ms, X-Encode-Ms, X-Wait-Ms, X-Content-W, X-Content-H, X-Full",
+                            "X-Render-Ms, X-Encode-Ms, X-Wait-Ms, X-Content-W, X-Content-H, X-Full, X-Crop",
                         )
                         .header("Cache-Control", "no-store");
                     let body = match r {
@@ -1048,7 +1234,14 @@ pub fn run() {
                             wait_ms,
                             content,
                             full,
+                            crop,
                         } => {
+                            if let Some(c) = crop {
+                                b = b.header(
+                                    "X-Crop",
+                                    format!("{:.6},{:.6},{:.6},{:.6}", c.x, c.y, c.w, c.h),
+                                );
+                            }
                             b = b
                                 .header("Content-Type", mime)
                                 .header("X-Content-W", content.0.to_string())
@@ -1117,6 +1310,14 @@ pub fn run() {
             reader_save_position,
             reader_save_settings,
             reader_thumbs,
+            pdf_outline,
+            pdf_page_info,
+            pdf_page_text,
+            pdf_labels,
+            pdf_search,
+            pdf_anchor,
+            pdf_annotations,
+            pdf_unlock,
             epub_save_position,
             epub_save_settings,
             epub_search,

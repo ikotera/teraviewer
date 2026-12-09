@@ -1,0 +1,117 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>pdf-core の試験</title></head>
+<body>
+<!-- ui/pdf-core.js の純粋な関数の試験（S8）。scripts/run_js_tests.py が画面に出さない WKWebView で開き、結果を受け取る -->
+<script src="../../ui/pdf-core.js"></script>
+<script>
+'use strict';
+const post = (s) => { try { window.webkit.messageHandlers.tv.postMessage(String(s)); } catch (e) { console.log(s); } };
+let pass = 0, fail = 0;
+function ok(cond, name, extra) {
+  if (cond) pass++; else { fail++; post(`FAIL ${name}${extra !== undefined ? ' ' + JSON.stringify(extra) : ''}`); }
+}
+function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, { got: a, want: b }); }
+const flat = (arr) => Float32Array.from(arr.flat());
+const Z = [0, 0, 0, 0];
+
+function run() {
+  // ---------------------------------------------------------------- 横書き: 2 行（"abc" / "de"）
+  // 文字の幅 10・高さ 12。行末の補った改行は 0
+  const hText = 'abc\nde';
+  const hChars = PdfCore.chars(hText);
+  const hRects = flat([[0, 0, 10, 12], [10, 0, 10, 12], [20, 0, 10, 12], Z, [0, 20, 10, 12], [10, 20, 10, 12]]);
+  eq(hChars.length * 4, hRects.length, '文字と矩形の数');
+  eq(PdfCore.charAt(hRects, 15, 5), 1, '点の下の文字');
+  eq(PdfCore.charAt(hRects, 50, 50), -1, '文字の外');
+  eq(PdfCore.charAt(hRects, 31, 5, 2), 2, '余裕つきの当たり');
+  eq(PdfCore.caretAt(hRects, 12, 5), 1, '文字の前半 → 前の境目');
+  eq(PdfCore.caretAt(hRects, 18, 5), 2, '文字の後半 → 後ろの境目');
+  eq(PdfCore.caretAt(hRects, 200, 6), 3, '行の右の外 → 行の終わり');
+  eq(PdfCore.caretAt(hRects, 3, 26), 4, '2 行目の最初');
+  eq(PdfCore.ordered(5, 2), [2, 5], '境目の順');
+  eq(PdfCore.rangeRects(hRects, 1, 6), [[10, 0, 20, 12], [0, 20, 20, 12]], '行ごとにまとめる（横）');
+  eq(PdfCore.rangeText(hChars, 1, 5), 'bc\nd', '範囲の文字（改行を含む）');
+  eq(PdfCore.rangeText(hChars, 0, 4), 'abc', '末尾の改行は落とす');
+
+  // ---------------------------------------------------------------- 縦書き: 右の列「吾輩は」、左の列「猫で」（読む順）
+  const vText = '吾輩は\n猫で';
+  const vChars = PdfCore.chars(vText);
+  const vRects = flat([[100, 10, 14, 12], [100, 22, 14, 12], [100, 34, 14, 12], Z, [80, 10, 14, 12], [80, 22, 14, 12]]);
+  ok(PdfCore.verticalAt(vRects, 0) && PdfCore.verticalAt(vRects, 5), '縦書きの判定');
+  ok(!PdfCore.verticalAt(hRects, 0), '横書きの判定');
+  eq(PdfCore.caretAt(vRects, 107, 13), 0, '縦: 文字の上半分 → 前');
+  eq(PdfCore.caretAt(vRects, 107, 31), 2, '縦: 文字の下半分 → 後ろ');
+  eq(PdfCore.caretAt(vRects, 107, 200), 3, '縦: 列の下の外 → 列の終わり');
+  eq(PdfCore.caretAt(vRects, 86, 12), 4, '縦: 左の列（次の行）');
+  eq(PdfCore.rangeRects(vRects, 0, 6), [[100, 10, 14, 36], [80, 10, 14, 24]], '列ごとにまとめる（縦）');
+  // 右の列の途中から左の列の途中まで（読む順の選択）
+  const a = PdfCore.caretAt(vRects, 107, 24), b = PdfCore.caretAt(vRects, 87, 20);
+  const [s, e] = PdfCore.ordered(b, a);
+  eq(PdfCore.rangeText(vChars, s, e), '輩は\n猫', '縦書きを列をまたいで選ぶ');
+
+  // ---------------------------------------------------------------- マウスの位置の単語（S12 の下準備。EPUB と同じ形）
+  const wText = '今日は良い天気です\n次の行';
+  const wChars = PdfCore.chars(wText);
+  const wr = [];
+  for (let i = 0; i < 9; i++) wr.push([i * 10, 0, 10, 12]);
+  wr.push(Z);
+  for (let i = 0; i < 3; i++) wr.push([i * 10, 20, 10, 12]);
+  const wRects = flat(wr);
+  const w = PdfCore.textAtPoint(wChars, wRects, 55, 5, 'ja');
+  ok(w && w.context === '今日は良い天気です' && w.index === 5, '前後の文字列は行の中', w);
+  ok(w && w.word.length >= 1 && wText.slice(w.start, w.end) === w.word, '単語と範囲が合う', w);
+  ok(w && w.context.slice(w.offset, w.offset + w.word.length) === w.word, 'offset は文脈の中の単語の位置', w);
+  eq(PdfCore.textAtPoint(wChars, wRects, 500, 500, 'ja'), null, '文字の外は null');
+  // サロゲートペア（𠮷）の文字の番号
+  const sp = PdfCore.chars('𠮷野家');
+  eq(sp.length, 3, 'サロゲートペアは 1 文字');
+  const spw = PdfCore.textAtPoint(sp, flat([[0, 0, 10, 12], [10, 0, 10, 12], [20, 0, 10, 12]]), 15, 5, 'ja');
+  ok(spw && spw.index === 1, 'サロゲートペアの後ろの文字の番号', spw);
+
+  // ---------------------------------------------------------------- ページラベル・ページへ移動
+  const labels = ['i', 'ii', 'iii', '1', '2', '付録-1'];
+  eq(PdfCore.resolvePage('ii', labels, 6), 1, 'ラベルで');
+  eq(PdfCore.resolvePage('II', labels, 6), 1, 'ラベルは大文字小文字を区別しない');
+  eq(PdfCore.resolvePage('1', labels, 6), 3, 'ラベルが先（"1" は 4 ページ目）');
+  eq(PdfCore.resolvePage('６', null, 6), 5, 'ラベルが無ければ通し番号（全角も）');
+  eq(PdfCore.resolvePage('付録-1', labels, 6), 5, '接頭辞つきのラベル');
+  eq(PdfCore.resolvePage('9', null, 6), -1, '範囲の外');
+  eq(PdfCore.resolvePage('', labels, 6), -1, '空');
+  eq(PdfCore.pageLabel(labels, 1, 6), 'ii（2 / 6）', 'ラベルと通し番号');
+  eq(PdfCore.pageLabel(['1', '2'], 1, 2), '2 / 2', 'ラベルが通し番号と同じなら出さない');
+  eq(PdfCore.pageLabel(null, 0, 3), '1 / 3', 'ラベルなし');
+
+  // ---------------------------------------------------------------- しおり
+  const outline = [
+    { label: '第一章', page: 0, y: 100, children: [{ label: '節 1.1', page: 0, y: 400, children: [] }, { label: '節 1.2', page: 2, y: null, children: [] }] },
+    { label: '外部', page: null, uri: 'https://example.com/', children: [] },
+    { label: '第二章', page: 5, y: 0, children: [] },
+  ];
+  const fo = PdfCore.flattenOutline(outline);
+  eq(fo.map((x) => [x.label, x.depth]), [['第一章', 0], ['節 1.1', 1], ['節 1.2', 1], ['外部', 0], ['第二章', 0]], '平らにする');
+  eq(PdfCore.currentOutline(fo, 0, 0), -1, 'ページの上端は章の前');
+  eq(PdfCore.currentOutline(fo, 0, 150), 0, '章の見出しを過ぎた');
+  eq(PdfCore.currentOutline(fo, 0, 500), 1, '節');
+  eq(PdfCore.currentOutline(fo, 3, 0), 2, '行き先の位置が無い項目はページの始まり');
+  eq(PdfCore.currentOutline(fo, 9, 0), 4, '最後の章');
+
+  // ---------------------------------------------------------------- 座標の変換（余白の削除を含む）
+  const place = { x: 100, y: 50, w: 300, h: 400 };
+  const size = [600, 800];
+  eq(PdfCore.toCss([60, 80, 120, 40], place, size, null), [130, 90, 60, 20], 'ページの点 → 画面');
+  eq(PdfCore.fromCss(130, 90, place, size, null), [60, 80], '画面 → ページの点');
+  const frac = { x: 0.25, y: 0.25, w: 0.5, h: 0.5 };
+  eq(PdfCore.toCss([150, 200, 300, 400], place, size, frac), [100, 50, 300, 400], '余白を削ったページ: 中身が置き場所いっぱい');
+  const back = PdfCore.fromCss(250, 250, place, size, frac);
+  eq(back.map((v) => Math.round(v)), [300, 400], '余白を削ったページ: 画面 → 点');
+  ok(PdfCore.contains([0, 0, 10, 10], 10.5, 5, 1) && !PdfCore.contains([0, 0, 10, 10], 12, 5), '矩形の当たり');
+
+  // ---------------------------------------------------------------- 外部のリンク
+  ok(PdfCore.safeUrl('https://a.example/') && PdfCore.safeUrl('mailto:x@example.com') && PdfCore.safeUrl('HTTP://A'), '開いてよい URL');
+  ok(!PdfCore.safeUrl('file:///etc/passwd') && !PdfCore.safeUrl('javascript:alert(1)') && !PdfCore.safeUrl(''), '開かない URL');
+
+  post(`done pass=${pass} fail=${fail}`);
+}
+try { run(); } catch (e) { post(`FAIL 例外 ${e && e.stack}`); post(`done pass=${pass} fail=${fail + 1}`); }
+</script>
+</body></html>
