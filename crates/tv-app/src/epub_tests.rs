@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::core::AppCore;
 use crate::epub::{self, BookResponse, EpubSettingsPatch};
-use crate::state::{EnvOverrides, ReaderPrefs, UiState};
+use crate::state::{EnvOverrides, ReaderPrefs, TextPrefs, UiState};
 use tv_core::record::{BookSettings, Locator, PageLayout, ReadingDirection, WritingModeOverride};
 
 struct Tmp(PathBuf);
@@ -280,6 +280,7 @@ fn epub_position_settings_and_search_round_trip() {
                 writing_mode: Some("auto".into()),
                 direction: Some("auto".into()),
                 layout: Some("auto".into()),
+                ..Default::default()
             },
         )
         .unwrap();
@@ -319,6 +320,7 @@ fn settings_patch_and_external_links_are_validated() {
             layout: Some("spread".into()),
             direction: Some("ltr".into()),
             writing_mode: Some("vertical".into()),
+            ..Default::default()
         },
     )
     .unwrap();
@@ -395,26 +397,20 @@ fn reader_prefs_are_sanitized_and_persisted() {
         font: "comic".into(),
         size: 5000,
         line: 9.0,
-        margin: "xl".into(),
+        margin: 999.0,
         theme: "neon".into(),
         ..ReaderPrefs::default()
     }
     .sanitized();
     assert_eq!(
-        (
-            p.font.as_str(),
-            p.size,
-            p.line,
-            p.margin.as_str(),
-            p.theme.as_str()
-        ),
-        ("book", 300, 0.0, "m", "auto")
+        (p.font.as_str(), p.size, p.line, p.margin, p.theme.as_str()),
+        ("book", 300, 0.0, 40.0, "auto")
     );
     let ok = ReaderPrefs {
         font: "mincho".into(),
         size: 120,
         line: 1.75,
-        margin: "l".into(),
+        margin: 72.0,
         theme: "sepia".into(),
         clock: true,
         ..ReaderPrefs::default()
@@ -433,4 +429,106 @@ fn reader_prefs_are_sanitized_and_persisted() {
         UiState::from_json("{\"reader\": 3}").reader,
         ReaderPrefs::default()
     );
+    // S8a: S7 の余白の名前（s・m・l）は数として読む。OS のフォントの名前は形を確かめる
+    let st = UiState::from_json(r#"{"reader":{"margin":"s","font":"f:Avenir Next","line":1.0}}"#);
+    assert_eq!(
+        (st.reader.margin, st.reader.font.as_str(), st.reader.line),
+        (20.0, "f:Avenir Next", 1.0)
+    );
+    let st = UiState::from_json(r#"{"reader":{"margin":"l","font":"f:x}body{"}}"#);
+    assert_eq!((st.reader.margin, st.reader.font.as_str()), (72.0, "book"));
+    // 言語ごとの既定: 壊れた項目だけ捨て、空なら無し
+    let st = UiState::from_json(r#"{"reader_ja":{"size":130,"line":9},"reader_en":{"size":1}}"#);
+    assert_eq!(
+        st.reader_ja.as_ref().map(|t| (t.size, t.line)),
+        Some((Some(130), None))
+    );
+    assert!(st.reader_en.is_none());
+    let back = UiState::from_json(&serde_json::to_string(&st).unwrap());
+    assert_eq!(back.reader_ja, st.reader_ja);
+}
+
+#[test]
+fn book_text_prefs_and_language_group() {
+    let t = Tmp::new("text");
+    let (core, row) = core_with_epub(&t);
+    let boot = core.open_reader(row).unwrap();
+    let e = boot.epub.unwrap();
+    // 素材の OPF は dc:language=ja
+    assert_eq!((e.settings.lang, e.lang_source), ("ja", "opf"));
+    assert_eq!(e.settings.book_writing_mode, "vertical");
+    assert!(e.settings.text.is_none());
+    let sid = e.sid;
+    let patch = |text: Option<TextPrefs>, reset: bool| EpubSettingsPatch {
+        text,
+        text_reset: reset,
+        ..Default::default()
+    };
+    let r = core
+        .save_epub_settings(
+            sid,
+            &patch(
+                Some(TextPrefs {
+                    size: Some(130),
+                    ..Default::default()
+                }),
+                false,
+            ),
+        )
+        .unwrap();
+    assert_eq!(r.text.as_ref().and_then(|t| t.size), Some(130));
+    // 項目ごとに足していく（前の項目は残る）
+    let r = core
+        .save_epub_settings(
+            sid,
+            &patch(
+                Some(TextPrefs {
+                    font: Some("f:Hiragino Mincho ProN".into()),
+                    ..Default::default()
+                }),
+                false,
+            ),
+        )
+        .unwrap();
+    let tx = r.text.clone().unwrap();
+    assert_eq!(
+        (tx.size, tx.font.as_deref()),
+        (Some(130), Some("f:Hiragino Mincho ProN"))
+    );
+    // 形の違う値は断る（CSS に入るので）
+    assert!(
+        core.save_epub_settings(
+            sid,
+            &patch(
+                Some(TextPrefs {
+                    font: Some("f:a\"}".into()),
+                    ..Default::default()
+                }),
+                false
+            )
+        )
+        .is_err()
+    );
+    // 開き直しても本ごとに残る（ライブラリの SQLite）
+    core.epub.close_session(sid);
+    let e2 = core.open_reader(row).unwrap().epub.unwrap();
+    assert_eq!(e2.settings.text, Some(tx));
+    // 既定に戻す
+    let r = core.save_epub_settings(e2.sid, &patch(None, true)).unwrap();
+    assert!(r.text.is_none());
+    // 消してから空の上書きを当てても、空の記録は残さない
+    let mut s = BookSettings::default();
+    epub::apply_patch(
+        &mut s,
+        &patch(
+            Some(TextPrefs {
+                line: Some(1.4),
+                ..Default::default()
+            }),
+            false,
+        ),
+    )
+    .unwrap();
+    epub::apply_patch(&mut s, &patch(Some(TextPrefs::default()), true)).unwrap();
+    assert!(s.text.is_none(), "空の上書きは残さない");
 }

@@ -7,6 +7,7 @@
   padding: 0 12px 0 80px; /* 左は信号機のボタンの場所 */
   border-bottom: 1px solid var(--sep); background: var(--bg); z-index: 5;
 }
+#e-wm-btn:disabled { opacity: 0.35; }
 #etoolbar .tb-btn.aa { font-weight: 600; font-size: 13px; min-width: 34px; color: var(--text); }
 #e-title { font-size: 13px; font-weight: 700; margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #e-chapter { color: var(--text2); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -19,6 +20,10 @@
 #e-body { flex: 1; min-height: 0; display: flex; position: relative; }
 #e-stage { flex: 1; min-width: 0; position: relative; overflow: hidden; outline: none; background: #fff; }
 #e-views { position: absolute; inset: 0; }
+/* 連続スクロール（S8a。R-049）: 章の iframe を帯に並べて外側をスクロールする。交差する向きは隠して動かさない */
+#e-views.scrolled.h { overflow-x: hidden; overflow-y: auto; }
+#e-views.scrolled.v { overflow-x: auto; overflow-y: hidden; direction: rtl; }
+#e-strip { position: relative; }
 iframe.eview {
   position: absolute; left: 0; top: 0; border: 0; margin: 0; padding: 0;
   visibility: hidden; background: transparent; color-scheme: normal;
@@ -74,7 +79,7 @@ body[data-etheme="dark"] #e-msg { color: #b0b0b4; }
 .link-btn { border: 0; background: transparent; color: var(--sel-bg); font-size: 12px; padding: 4px 0 0; cursor: default; }
 body[data-etheme] .link-btn { color: var(--link, #0062d6); }
 
-#e-prefs { right: 12px; top: 56px; width: 300px; padding: 12px; font-size: 12px; }
+#e-prefs { right: 12px; top: 56px; width: 300px; padding: 12px; font-size: 12px; max-height: calc(100% - 70px); overflow-y: auto; }
 #e-prefs .row { display: flex; gap: 6px; margin-bottom: 10px; align-items: center; }
 #e-prefs .label { font-size: 11px; color: var(--text2); margin: 2px 0 4px; }
 #e-prefs button {
@@ -94,6 +99,31 @@ body[data-etheme] .link-btn { color: var(--link, #0062d6); }
 #e-prefs .f-mincho { font-family: "Hiragino Mincho ProN", serif; }
 #e-prefs .f-gothic { font-family: "Hiragino Sans", sans-serif; }
 #e-prefs .check { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+#e-prefs .label.lv { display: flex; justify-content: space-between; }
+#e-prefs .label.lv span:last-child { color: var(--text); font-variant-numeric: tabular-nums; }
+#e-prefs .row.slider input[type="range"] { flex: 1; margin: 0; accent-color: var(--sel-bg); }
+#e-prefs button.mini { flex: none; width: 64px; height: 22px; }
+#e-prefs .sub { font-size: 11px; color: var(--text2); margin: 0 0 4px; }
+#e-prefs .note { font-size: 11px; color: var(--text2); margin: 4px 0 8px; line-height: 1.4; }
+#e-font-search {
+  width: 100%; box-sizing: border-box; height: 24px; border-radius: 6px; border: 1px solid var(--sep);
+  background: var(--field-bg); color: var(--text); padding: 0 8px; font-size: 12px; outline: none; margin-bottom: 4px;
+}
+#e-font-search:focus { border-color: var(--sel-bg); box-shadow: 0 0 0 3px rgba(0, 98, 214, 0.25); }
+#e-font-list {
+  height: 112px; overflow-y: auto; border: 1px solid var(--sep); border-radius: 6px; margin-bottom: 8px;
+  color: var(--text2); padding: 2px 0;
+}
+#e-font-list .font-item {
+  display: flex; justify-content: space-between; gap: 6px; padding: 3px 8px; color: var(--text);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: default;
+}
+#e-font-list .font-item:hover { background: var(--hover); }
+#e-font-list .font-item.on { background: var(--sel-bg); color: var(--sel-text); }
+#e-font-list .font-item .tag { color: var(--text2); font-size: 10px; flex: none; }
+#e-font-list .font-item.on .tag { color: var(--sel-text); }
+#e-prefs .defaults { border-top: 1px solid var(--sep); margin-top: 8px; padding-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+#e-prefs .defaults button { flex: none; width: 100%; }
 
 /* 全画面（R-013）: ツールバー・帯を隠し、マウスを上端に寄せたときだけ重ねて出す */
 body.fs #etoolbar, body.fs #e-bar {

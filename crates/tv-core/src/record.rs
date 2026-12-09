@@ -124,12 +124,120 @@ pub struct BookSettings {
     /// 見開きで最初のページ（表紙）を単独にするか（画像・PDF。S6 で足した。無ければ単独）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cover_single: Option<bool>,
+    /// EPUB の本文の文字の設定の、この本だけの上書き（S8a。R-054。無い項目は言語ごとの既定・アプリの既定に従う）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<TextPrefs>,
     /// 更新時刻。
     #[serde(default)]
     pub updated_at: i64,
     /// 書いた端末の ID。
     #[serde(default)]
     pub device: String,
+}
+
+/// EPUB の本文の文字の設定（S8a。R-048・R-052・R-054）。どの項目も `None` なら次の段（本ごと → 言語ごとの既定 →
+/// アプリの既定）に従う。画面の CSS に入るので、外から来た値は [`TextPrefs::validate`] で形を確かめる。
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
+pub struct TextPrefs {
+    /// 書体: `book`（本の指定）・`mincho`・`gothic`・`f:<OS のフォントのファミリー名>`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub font: Option<String>,
+    /// 文字の大きさ（本の指定に対する百分率。50〜300）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u32>,
+    /// 行間（0 は本の指定。1.0〜2.5）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub line: Option<f64>,
+    /// 余白（左右の CSS の画素。上下はこれに 8 を足す。0〜160）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub margin: Option<f64>,
+}
+
+/// フォントのファミリー名の長さの上限（文字）。
+pub const MAX_FONT_NAME_CHARS: usize = 128;
+
+/// 書体の指定の形が正しいか（CSS の文字列に入れても抜け出せない形か）。
+pub fn is_valid_font(s: &str) -> bool {
+    match s {
+        "book" | "mincho" | "gothic" => true,
+        _ => s.strip_prefix("f:").is_some_and(|name| {
+            let n = name.chars().count();
+            n > 0
+                && n <= MAX_FONT_NAME_CHARS
+                && name.trim() == name
+                && !name.chars().any(|c| {
+                    c.is_control() || matches!(c, '"' | '\\' | '<' | '>' | ';' | '{' | '}')
+                })
+        }),
+    }
+}
+
+impl TextPrefs {
+    /// 値を確かめる。
+    pub fn validate(&self) -> Result<()> {
+        if let Some(f) = &self.font
+            && !is_valid_font(f)
+        {
+            return Err(Error::Corrupt(format!("書体の指定の形ではない: {f}")));
+        }
+        if let Some(s) = self.size
+            && !(50..=300).contains(&s)
+        {
+            return Err(Error::Corrupt(format!("文字の大きさが範囲の外: {s}")));
+        }
+        if let Some(l) = self.line
+            && !(l == 0.0 || (1.0..=2.5).contains(&l))
+        {
+            return Err(Error::Corrupt(format!("行間が範囲の外: {l}")));
+        }
+        if let Some(m) = self.margin
+            && !(0.0..=160.0).contains(&m)
+        {
+            return Err(Error::Corrupt(format!("余白が範囲の外: {m}")));
+        }
+        Ok(())
+    }
+
+    /// 範囲の外・形の違う項目を捨てたもの（外から来た値を、その項目だけ無かったことにする）。
+    pub fn sanitized(self) -> Self {
+        let keep = |p: &TextPrefs| p.validate().is_ok();
+        TextPrefs {
+            font: self.font.filter(|f| is_valid_font(f)),
+            size: self.size.filter(|s| {
+                keep(&TextPrefs {
+                    size: Some(*s),
+                    ..Default::default()
+                })
+            }),
+            line: self.line.filter(|l| {
+                keep(&TextPrefs {
+                    line: Some(*l),
+                    ..Default::default()
+                })
+            }),
+            margin: self.margin.filter(|m| {
+                keep(&TextPrefs {
+                    margin: Some(*m),
+                    ..Default::default()
+                })
+            }),
+        }
+    }
+
+    /// 項目が 1 つも無いか。
+    pub fn is_empty(&self) -> bool {
+        self.font.is_none() && self.size.is_none() && self.line.is_none() && self.margin.is_none()
+    }
+
+    /// `patch` の `Some` の項目で上書きしたもの。
+    pub fn merged(&self, patch: &TextPrefs) -> TextPrefs {
+        TextPrefs {
+            font: patch.font.clone().or_else(|| self.font.clone()),
+            size: patch.size.or(self.size),
+            line: patch.line.or(self.line),
+            margin: patch.margin.or(self.margin),
+        }
+    }
 }
 
 /// ハイライトの範囲。
@@ -260,6 +368,9 @@ impl BookSettings {
                 self.device
             )));
         }
+        if let Some(t) = &self.text {
+            t.validate()?;
+        }
         Ok(())
     }
 
@@ -280,6 +391,7 @@ impl BookSettings {
             && self.writing_mode == other.writing_mode
             && self.crop == other.crop
             && self.cover_single == other.cover_single
+            && self.text == other.text
     }
 }
 
@@ -388,6 +500,99 @@ mod tests {
             device: dev.into(),
             deleted,
         }
+    }
+
+    #[test]
+    fn text_prefs_are_validated_merged_and_old_records_still_read() {
+        assert!(
+            is_valid_font("book")
+                && is_valid_font("f:Hiragino Mincho ProN")
+                && is_valid_font("f:游明朝")
+        );
+        for bad in [
+            "",
+            "f:",
+            "f: x",
+            "comic",
+            "f:a\"b",
+            "f:a;}body{",
+            "f:a\\b",
+            "f:a\nb",
+            "f:<x>",
+        ] {
+            assert!(!is_valid_font(bad), "{bad:?}");
+        }
+        assert!(!is_valid_font(&format!(
+            "f:{}",
+            "あ".repeat(MAX_FONT_NAME_CHARS + 1)
+        )));
+        let ok = TextPrefs {
+            font: Some("f:Avenir Next".into()),
+            size: Some(120),
+            line: Some(1.65),
+            margin: Some(36.0),
+        };
+        assert!(ok.validate().is_ok());
+        for bad in [
+            TextPrefs {
+                size: Some(20),
+                ..Default::default()
+            },
+            TextPrefs {
+                line: Some(0.5),
+                ..Default::default()
+            },
+            TextPrefs {
+                line: Some(f64::NAN),
+                ..Default::default()
+            },
+            TextPrefs {
+                margin: Some(-1.0),
+                ..Default::default()
+            },
+            TextPrefs {
+                font: Some("f:x}".into()),
+                ..Default::default()
+            },
+        ] {
+            assert!(bad.validate().is_err(), "{bad:?}");
+        }
+        // 項目ごとに捨てる
+        let s = TextPrefs {
+            size: Some(9999),
+            line: Some(1.5),
+            ..Default::default()
+        }
+        .sanitized();
+        assert_eq!((s.size, s.line), (None, Some(1.5)));
+        // 上書き
+        let m = TextPrefs {
+            size: Some(110),
+            ..Default::default()
+        }
+        .merged(&TextPrefs {
+            line: Some(2.0),
+            ..Default::default()
+        });
+        assert_eq!(
+            (m.size, m.line, m.font.clone()),
+            (Some(110), Some(2.0), None)
+        );
+        assert!(TextPrefs::default().is_empty() && !m.is_empty());
+        // 本ごとの設定に入れても、前の版の記録（text が無い）はそのまま読める。壊れた text は確かめで落ちる
+        let old: BookSettings = serde_json::from_str(
+            r#"{"writing_mode":"vertical","updated_at":5,"device":"0123456789abcdef"}"#,
+        )
+        .expect("json");
+        assert!(old.text.is_none() && old.validate().is_ok());
+        let bad: BookSettings = serde_json::from_str(
+            r#"{"text":{"size":1},"updated_at":5,"device":"0123456789abcdef"}"#,
+        )
+        .expect("json");
+        assert!(bad.validate().is_err());
+        let mut a = old.clone();
+        a.text = Some(ok);
+        assert!(!a.same_values(&old));
     }
 
     #[test]
