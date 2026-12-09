@@ -3869,7 +3869,7 @@ checksum = "e421abadd41a4225275504ea4d6566923418b7f05506fbc9c0fe86ba7396114b"
 
 [[package]]
 name = "tv-app"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "block2",
  "jpeg-encoder",
@@ -3890,7 +3890,7 @@ dependencies = [
 
 [[package]]
 name = "tv-cli"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "tv-core",
  "tv-pdf",
@@ -3898,7 +3898,7 @@ dependencies = [
 
 [[package]]
 name = "tv-core"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "image",
  "jpeg-decoder",
@@ -3916,7 +3916,7 @@ dependencies = [
 
 [[package]]
 name = "tv-mac"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "objc2-core-foundation",
  "objc2-core-graphics",
@@ -3927,7 +3927,7 @@ dependencies = [
 
 [[package]]
 name = "tv-pdf"
-version = "0.12.0"
+version = "0.12.1"
 dependencies = [
  "pdfium-render",
  "tv-core",
