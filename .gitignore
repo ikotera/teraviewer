@@ -5,3 +5,4 @@
 /vendor/
 # Tauri の build.rs が作る権限のスキーマ（ビルドのたびに作り直す）
 /crates/tv-app/gen/
+__pycache__/

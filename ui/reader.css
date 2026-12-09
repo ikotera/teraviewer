@@ -67,20 +67,28 @@
 #pad-pop .pad-foot button { flex: none; border: 1px solid var(--sep); background: var(--field-bg); color: var(--text); border-radius: 5px; height: 22px; padding: 0 10px; font-size: 12px; }
 
 /* ---------------------------------------------------------------- 本体 */
+/* ページの置き方（v0.12.1。docs/steps/v0.12.1.md）: #scroller はスクロールの大きさ（空の #sheet）とスクロールバー・
+   操作だけを受け持ち、中身には何も描かない（描く物があると WebKit がスクロールする中身を 1024×1024 の画素のタイルで
+   持ち、速いスクロールで通った所のタイルを数百 MB 抱えた）。ページの canvas はその下の動かない #pages に置き、
+   スクロールの位置だけ #pages-in の transform でずらす（合成の層にしない。窓の大きさの画素に描かれる） */
 #body { flex: 1; min-height: 0; display: flex; position: relative; }
+#stage { flex: 1; min-width: 0; position: relative; background: var(--stage-bg); }
+#pages { position: absolute; inset: 0; overflow: hidden; }
+#pages-in { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
 #scroller {
-  flex: 1; min-width: 0; overflow: auto; position: relative; outline: none;
-  background: var(--stage-bg);
+  position: absolute; inset: 0; overflow: auto; outline: none;
 }
 #scroller.grab { cursor: grab; }
 #scroller.grabbing { cursor: grabbing; }
-#sheet { position: relative; margin: 0 auto; transform-origin: 0 0; }
+#sheet { margin: 0 auto; }
 .pg { position: absolute; display: block; background: var(--stage-bg); box-shadow: var(--page-edge); }
 .pg.blank { background: rgba(127, 127, 127, 0.12); }
+.pg[hidden] { display: none; }
 #msg {
   position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
   color: var(--text2); font-size: 13px; pointer-events: none;
 }
+#msg[hidden] { display: none; }
 
 /* サイドバー（プレビューと同じく、サムネール・目次（PDF）・検索の結果（PDF）を切り替える） */
 #side {

@@ -4,6 +4,12 @@
 // - ページの画像は tvpage://localhost/<窓の番号>/<ページ>?w=&h=… で、枠（装置の画素）に縮小済みのものを受け取り、
 //   ImageBitmap にして持つ（先読み）。めくりは canvas に drawImage するだけ（1 フレームに収める）。
 // - キーの連打: 今のページ（番号の表示）はすぐ進め、画像は最後の要求を優先する（Rust が範囲の外の古い要求を 409 で断る）。
+// - メモリ（v0.12.1。docs/steps/v0.12.1.md）: スクロールする要素（#scroller）の中身は大きさを決めるだけの空の
+//   #sheet で、何も描かない。ページの canvas はその下の動かない層（#pages）に置き、スクロールの位置だけずらす
+//   （syncPages）。スクロールする中身に描く物があると、WebKit が中身を 1024×1024 の画素のタイルで持ち、速く
+//   スクロールすると通った所のタイルを数百 MB 抱えた。canvas を合成の層にすると、canvas ごとに表示の大きさの
+//   画素の層が 2 枚ずつ付いた。canvas を持つのは見えている所の近くだけで、canvas と先読みの画素の合計に予算
+//   （PIXEL_BUDGET）を設ける（ui/page-core.js）。
 // - EPUB は ui/epub.js（S7）。PDF（S8）も同じ読書の窓で読み、目次・検索・リンク・注釈・文字の選択は ui/pdf.js が
 //   ここの「つなぎ目」（H。描いたページの置き場所・マウス・キー・メニュー・ページ番号）から重ねる。
 'use strict';
@@ -42,13 +48,21 @@ function showPlaceholder() {
 
 function startViewer() {
   const scroller = $('scroller');
-  const sheet = $('sheet');
+  const sheet = $('sheet'); // スクロールの大きさを決めるだけ（何も描かない）
+  const pagesIn = $('pages-in'); // ページの canvas の置き場（#scroller の下。スクロールの位置だけずらす）
   const thumbsEl = $('thumbs');
   const thumbsSpacer = $('thumbs-spacer');
   const slider = $('slider');
   const env = TV.env || {};
   const PAGE_BASE = convertFileSrc('', 'tvpage'); // macOS: tvpage://localhost/
   const WIRE = env.wire || 'rgba';
+  const DBG = parseDebug(env.reader); // 確認用（TERAVIEWER_READER。S8b・v0.12.1）
+  // 連続スクロールで同時に持つ canvas と先読みの ImageBitmap の画素の合計の上限（v0.12.1。読書中の全体 300 MB の
+  // 上限から、ライブラリの窓・本体・WebKit の基本の分を引いた残り。docs/steps/v0.12.1.md）
+  const PIXEL_BUDGET = (Number(DBG.budget) > 0 ? Number(DBG.budget) : 80) * 1048576;
+  // 連続スクロールで 1 ページを描く画素の上限（v0.12.1。16 MiB の RGBA）。受け渡した画像の本体は、WebKit が画面の側の
+  // 応答を GC するまで Rust の側にも残る（4K の窓いっぱいで 21 MB の本体が数十枚残った。docs/steps/v0.12.1.md）
+  const MAX_WIRE_PX = 4 * 1048576;
   const DEFAULT_DIMS = [1000, 1414];
   const PDF = !!B.pdf;
   // 寸法の 1 単位が画面の何 CSS 画素か: 画像は「画像の 1 画素＝画面の 1 画素」、PDF は「1 点＝1 CSS 画素」（プレビューの実際のサイズ）
@@ -219,32 +233,47 @@ function startViewer() {
   function windowBounds() {
     if (!S.L) return [S.page, S.page];
     if (isCont()) {
-      // 見えている範囲（上下に半画面の余裕）＋先読み（予算から決めた数）。窓いっぱい（R-056）では 1 ページが
-      // 大きい（4K のページで 1 枚 33 MB）ので、先 1・前 0〜1 に絞られる（S8b の計測。docs/measurements.md）
+      // canvas を持つ範囲＋先読み。先読みの数は画素の予算の残りから決める（v0.12.1）
       const vis = visibleRange();
       const a = vis.length ? Math.min(vis[0], S.page) : S.page;
       const b = vis.length ? Math.max(vis[vis.length - 1], S.page) : S.page;
-      return [Math.max(0, a - Math.max(1, S.L.behind)), Math.min(S.n - 1, b + Math.max(1, S.L.ahead))];
+      const k = contPrefetchCounts(vis);
+      const back = CS.dir < 0 ? k.ahead : k.behind, fwd = CS.dir < 0 ? k.behind : k.ahead;
+      return [Math.max(0, a - back), Math.min(S.n - 1, b + fwd)];
     }
     const sp = S.L.spreads;
     const a = Math.max(0, S.si - S.L.behind), b = Math.min(sp.length - 1, S.si + S.L.ahead);
     return [sp[a][0], sp[b][sp[b].length - 1]];
   }
 
+  function fits(w, h, full, needW, needH) {
+    return full || (w >= needW * 0.85 && h >= needH * 0.85) || (w >= needW * 0.85 && h >= needH * 0.5) || (h >= needH * 0.85 && w >= needW * 0.5);
+  }
+  /** canvas に描き終えた絵（v0.12.1。ImageBitmap を捨てた後も、同じページ・余白の削除・パッドなら使える） */
+  function paintedSig(p) {
+    const cv = isCont() ? contPool.get(p) : null;
+    const g = cv && cv._sig;
+    return g && g.p === p && g.crop === S.settings.crop && g.pad === padKey() ? g : null;
+  }
   function goodEnough(p, needW, needH) {
     const c = cache.get(p);
-    if (!c || c.crop !== S.settings.crop) return false;
-    return c.full || (c.w >= needW * 0.85 && c.h >= needH * 0.85) || (c.w >= needW * 0.85 && c.h >= needH * 0.5) || (c.h >= needH * 0.85 && c.w >= needW * 0.5);
+    if (c && c.crop === S.settings.crop && fits(c.w, c.h, c.full, needW, needH)) return true;
+    const g = paintedSig(p);
+    return !!g && fits(g.w, g.h, g.full, needW, needH);
   }
 
-  function request(p, cssW, cssH) {
+  /** p を枠 cssW×cssH（CSS 画素）に倍率 scale（既定は画面の倍率）で描いた画像を求める */
+  function request(p, cssW, cssH, scale) {
     if (p < 0 || p >= S.n || errors.has(p)) return;
     // パッドの分を除いた中身の大きさで描く（R-058）
     const [fx, fy] = padFrac();
     cssW /= 1 + 2 * fx;
     cssH /= 1 + 2 * fy;
-    const w = Math.max(16, Math.ceil(cssW * dpr()));
-    const h = Math.max(16, Math.ceil(cssH * dpr()));
+    let sc = scale || dpr();
+    const maxPx = isCont() ? Number(DBG.maxpx) || MAX_WIRE_PX : Infinity;
+    if (cssW * sc * cssH * sc > maxPx) sc = Math.sqrt(maxPx / (cssW * cssH));
+    const w = Math.max(16, Math.floor(cssW * sc));
+    const h = Math.max(16, Math.floor(cssH * sc));
     if (goodEnough(p, w, h)) return;
     const crop = S.settings.crop;
     const key = `${p}|${crop ? 1 : 0}`;
@@ -287,6 +316,9 @@ function startViewer() {
       const xc = (res.headers.get('X-Crop') || '').split(',').map(Number);
       const frac = xc.length === 4 && xc.every((v) => isFinite(v)) ? { x: xc[0], y: xc[1], w: xc[2], h: xc[3] } : null;
       if (crop !== S.settings.crop) { bmp.close(); return; }
+      // canvas に同じか大きい絵がもう描いてあれば要らない（スクロール中の低い解像度が後から届いた等）
+      const g = paintedSig(p);
+      if (g && g.w >= bw && g.h >= bh) { bmp.close(); return; }
       const old = cache.get(p);
       if (old && old.bmp !== bmp) {
         // 小さい方を残さない（大きい画像が後から来たら入れ替える）
@@ -305,6 +337,7 @@ function startViewer() {
   }
 
   function onArrive(p, aspectChanged) {
+    if (M.flips) setTimeout(gfxSample, 0);
     if (isCont()) {
       if (aspectChanged) { const anchor = anchorOf(); relayCont(); restoreAnchor(anchor); }
       drawCont();
@@ -318,11 +351,17 @@ function startViewer() {
   function prefetch() {
     if (!S.L) return;
     if (isCont()) {
+      updateScales();
       const [lo, hi] = windowBounds();
       const order = [];
-      for (let p = S.page; p <= hi; p++) order.push(p);
-      for (let p = S.page - 1; p >= lo; p--) order.push(p);
-      for (const p of order) request(p, CG.ws[p], CG.hs[p]);
+      if (CS.dir < 0) {
+        for (let p = S.page; p >= lo; p--) order.push(p);
+        for (let p = S.page + 1; p <= hi; p++) order.push(p);
+      } else {
+        for (let p = S.page; p <= hi; p++) order.push(p);
+        for (let p = S.page - 1; p >= lo; p--) order.push(p);
+      }
+      for (const p of order) request(p, CG.ws[p], CG.hs[p], scaleFor(p));
     } else {
       const sp = S.L.spreads;
       const order = [S.si];
@@ -342,20 +381,37 @@ function startViewer() {
     for (const [p, c] of cache) {
       if ((p < lo || p > hi) && !keep.has(p)) { c.bmp.close(); cache.delete(p); }
     }
+    enforceBudget();
   }
 
   // ------------------------------------------------------------ 描画（ページ送り）
 
   const pagePool = [];
   function canvasFor(i) {
-    while (pagePool.length <= i) {
-      const c = document.createElement('canvas');
-      c.className = 'pg';
-      sheet.appendChild(c);
-      pagePool.push(c);
-    }
+    while (pagePool.length <= i) pagePool.push(newPageEl());
     return pagePool[i];
   }
+  function newPageEl() {
+    const cv = document.createElement('canvas');
+    cv.className = 'pg';
+    cv._sig = null; // 描き終えた絵（ページ・画素の大きさ・余白の削除・パッド）
+    pagesIn.appendChild(cv);
+    return cv;
+  }
+  function showEl(cv, on) { cv.hidden = !on; }
+  /** canvas の中身（裏の画素）を返す */
+  function emptyEl(cv) {
+    cv.width = 0; cv.height = 0;
+    cv._sig = null; cv.dataset.p = ''; cv.dataset.b = '';
+  }
+  function dropEl(cv) { emptyEl(cv); cv.remove(); }
+  /** ページの層を #scroller のスクロールの位置に合わせる（ピンチの途中は拡大も） */
+  let pinchScale = 1;
+  function syncPages() {
+    const t = `translate(${-scroller.scrollLeft}px, ${-scroller.scrollTop}px)`;
+    pagesIn.style.transform = pinchScale !== 1 ? `${t} scale(${pinchScale})` : t;
+  }
+  const padKey = () => padFrac().join(',');
 
   function paint(cv, p, cssX, cssY, cssW, cssH) {
     // パッド（R-058）は枠の内側に白く足す。PDF の文字・リンクの位置合わせ（placed）は中身の範囲
@@ -366,10 +422,14 @@ function startViewer() {
     cv.style.top = cssY + 'px';
     cv.style.width = cssW + 'px';
     cv.style.height = cssH + 'px';
-    cv.hidden = false;
+    showEl(cv, true);
     const c = cache.get(p);
-    if (!c || c.crop !== S.settings.crop) {
-      if (cv.dataset.p !== String(p)) { cv.width = 1; cv.height = 1; cv.dataset.p = String(p); cv.dataset.b = ''; }
+    const sig = cv._sig;
+    const same = sig && sig.p === p && sig.crop === S.settings.crop && sig.pad === `${fx},${fy}`;
+    if (!c || c.crop !== S.settings.crop || (same && sig.w >= c.w && sig.h >= c.h)) {
+      // 画像がまだ無い（canvas に同じページの絵があれば残す）。同じか大きい絵が描いてあれば描き直さない
+      if (same) { cv.classList.remove('blank'); return true; }
+      if (cv.dataset.p !== String(p)) { emptyEl(cv); cv.dataset.p = String(p); }
       cv.classList.add('blank');
       return false;
     }
@@ -382,6 +442,7 @@ function startViewer() {
       ctx.drawImage(c.bmp, Math.round(c.w * fx), Math.round(c.h * fy));
       cv.dataset.b = id;
       cv.dataset.p = String(p);
+      cv._sig = { p, w: c.w, h: c.h, crop: c.crop, pad: `${fx},${fy}`, full: c.full };
     }
     cv.classList.remove('blank');
     return true;
@@ -409,8 +470,9 @@ function startViewer() {
     let ok = true;
     placed.clear();
     g.pages.forEach((p, i) => { ok = paint(canvasFor(i), p, x, y, g.widths[i], g.H) && ok; x += g.widths[i]; });
-    for (let i = g.pages.length; i < pagePool.length; i++) pagePool[i].hidden = true;
+    for (let i = g.pages.length; i < pagePool.length; i++) { emptyEl(pagePool[i]); showEl(pagePool[i], false); }
     if (H.placed) H.placed(placed);
+    syncPages();
     S.pending = false;
     const errs = g.pages.filter((p) => errors.has(p));
     showMsg(errs.length ? t('reader.pageError') : '');
@@ -438,8 +500,10 @@ function startViewer() {
 
   // ------------------------------------------------------------ 描画（連続スクロール）
 
-  const contPool = new Map(); // page → canvas
-  const contSpare = []; // 使い回す canvas（見えなくなったページの分）
+  const contPool = new Map(); // page → canvas（canvas を持つ範囲のページだけ）
+  const contSpare = []; // 中身を捨てた canvas（DOM の作り直しを避けるため 4 つまで）
+  // スクロールの向き（1 下・-1 上。止まっても前の向きを覚える）・止まったか・描く倍率（v0.12.1）
+  const CS = { dir: 1, lastTop: 0, settled: true, timer: 0, tight: false, low: 1 };
   function layoutSheetCont() {
     sheet.style.width = CG.sheetW + 'px';
     sheet.style.height = CG.sheetH + 'px';
@@ -455,45 +519,108 @@ function startViewer() {
     }
   }
 
+  /** canvas を持つページ（見えている所＋進む向きに 1 画面・戻る向きに 1/4 画面。ui/page-core.js） */
   function visibleRange() {
     if (!CG) return [];
-    const top = scroller.scrollTop, vh = scroller.clientHeight;
-    const a = pageAtY(top - vh * 0.5), b = pageAtY(top + vh * 1.5);
+    const r = PageCore.showRange(CG.ys, CG.hs, scroller.scrollTop, scroller.clientHeight, CS.dir);
     const out = [];
-    for (let p = a; p <= b; p++) out.push(p);
+    if (r) for (let p = r[0]; p <= r[1]; p++) out.push(p);
     return out;
+  }
+  function inView(p) {
+    const top = scroller.scrollTop;
+    return CG.ys[p] < top + scroller.clientHeight && CG.ys[p] + CG.hs[p] > top;
+  }
+  /** p を倍率 s で描いたときのバイト数（元の画素より大きくは描かない。PDF は上限なし） */
+  function bytesAt(p, s) {
+    const [fx, fy] = padFrac();
+    const d = PDF ? null : S.dims[p];
+    return 4 * Math.min(MAX_WIRE_PX, PageCore.pixelsAt(CG.ws[p] / (1 + 2 * fx), CG.hs[p] / (1 + 2 * fy), s, d ? d[0] : 0, d ? d[1] : 0));
+  }
+  /** 見えている所＋次の 1 ページを画面の倍率で描くと予算を超えるなら、スクロール中は低い解像度（v0.12.1） */
+  function updateScales() {
+    const d = dpr();
+    CS.tight = false; CS.low = d;
+    if (!CG || !isCont()) return;
+    const vis = visibleRange();
+    if (!vis.length) return;
+    let need = 0;
+    for (const p of vis) need += bytesAt(p, d);
+    const next = CS.dir < 0 ? vis[0] - 1 : vis[vis.length - 1] + 1;
+    if (next >= 0 && next < S.n) need += bytesAt(next, d);
+    CS.low = PageCore.lowScale(need, PIXEL_BUDGET, d);
+    CS.tight = CS.low < d;
+  }
+  /** 描く倍率: 予算に入るなら画面の倍率。入らなければ、止まった後の見えているページだけ画面の倍率 */
+  function scaleFor(p) {
+    if (!CS.tight) return dpr();
+    return CS.settled && CG && inView(p) ? dpr() : CS.low;
+  }
+  /** 先読みの数（予算の残りから。ui/page-core.js） */
+  function contPrefetchCounts(vis) {
+    let used = 0;
+    for (const p of vis) used += bytesAt(p, scaleFor(p));
+    const next = Math.min(S.n - 1, (vis.length ? vis[vis.length - 1] : S.page) + 1);
+    return PageCore.prefetchCounts(PIXEL_BUDGET - used, bytesAt(next, CS.tight ? CS.low : dpr()), 4);
+  }
+  /** canvas と先読みの画素の合計が予算を超えたら、canvas に描き終えたページ → 後ろ → 遠い先の順に ImageBitmap を捨てる */
+  function enforceBudget() {
+    if (!isCont()) return;
+    let fixed = 0;
+    for (const [, cv] of contPool) fixed += cv.width * cv.height * 4;
+    const list = [];
+    for (const [p, c] of cache) {
+      const g = contPool.has(p) ? contPool.get(p)._sig : null;
+      const redundant = !!g && g.p === p && g.crop === c.crop && g.w >= c.w && g.h >= c.h;
+      list.push({ p, bytes: c.w * c.h * 4, redundant, needed: contPool.has(p) && !redundant });
+    }
+    for (const p of PageCore.planEvict(fixed, list, S.page, PIXEL_BUDGET)) {
+      const c = cache.get(p);
+      if (c) { c.bmp.close(); cache.delete(p); }
+    }
+  }
+  function releaseCont(cv) {
+    emptyEl(cv);
+    if (contSpare.length < 4) { showEl(cv, false); contSpare.push(cv); } else dropEl(cv);
   }
 
   function drawCont() {
     if (!CG) return;
+    updateScales();
     const vis = visibleRange();
     const set = new Set(vis);
     placed.clear();
-    // 見えなくなったページの canvas は使い回す（窓いっぱいの大きなページで、canvas の作り直しのたびに数十 MB の
-    // 描画の領域を取り直すと、速いスクロールで WebContent のメモリが膨らんだ。S8b の計測）
+    // 範囲の外の canvas は中身（裏の画素）を返す（窓いっぱいの大きなページで 1 枚 15〜33 MB）
     for (const [p, cv] of contPool) {
       if (set.has(p)) continue;
       contPool.delete(p);
-      if (contSpare.length < 3) { cv.hidden = true; cv.dataset.p = ''; cv.dataset.b = ''; contSpare.push(cv); }
-      else { cv.width = 1; cv.height = 1; cv.remove(); }
+      releaseCont(cv);
     }
+    let currentPainted = false;
     for (const p of vis) {
       let cv = contPool.get(p);
       if (!cv) {
-        cv = contSpare.pop();
-        if (!cv) { cv = document.createElement('canvas'); cv.className = 'pg'; sheet.appendChild(cv); }
+        cv = contSpare.pop() || newPageEl();
         contPool.set(p, cv);
       }
-      paint(cv, p, CG.xs[p], CG.ys[p], CG.ws[p], CG.hs[p]);
-      request(p, CG.ws[p], CG.hs[p]);
+      const painted = paint(cv, p, CG.xs[p], CG.ys[p], CG.ws[p], CG.hs[p]);
+      if (p === S.page) currentPainted = painted;
+      request(p, CG.ws[p], CG.hs[p], scaleFor(p));
     }
+    enforceBudget();
     if (H.placed) H.placed(placed);
+    syncPages();
     const g = { H: CG.hs[S.page], srcH: boxDims(S.page)[1] };
     updateZoomLabel(g);
-    if (!S.firstShown && cache.has(S.page)) {
+    if (!S.firstShown && currentPainted) {
       S.firstShown = true;
       afterNextPaint().then(() => report(`reader_first_page sid=${S.sid} page=${S.page} layout=continuous wire=${WIRE} visibility=${document.visibilityState}`));
     }
+  }
+  function dropCont() {
+    for (const [, cv] of contPool) dropEl(cv);
+    contPool.clear();
+    for (const cv of contSpare.splice(0)) dropEl(cv);
   }
 
   function anchorOf() {
@@ -506,8 +633,33 @@ function startViewer() {
     scroller.scrollTop = CG.ys[a.p] + a.f * CG.hs[a.p];
   }
 
+  function onSettled() {
+    CS.settled = true;
+    if (!isCont()) return;
+    drawCont();
+    prefetch();
+    // 確認用（TERAVIEWER_MEASURE）: 止まった 1 秒後の、見えているページの canvas の画素の大きさ
+    if (TV.env && TV.env.measure) {
+      sleep(1000).then(() => {
+        if (!CS.settled || !isCont()) return;
+        const out = [...contPool].filter(([p]) => inView(p)).map(([p, cv]) => [p, cv.width, cv.height, Math.round(CG.ws[p] * dpr())]);
+        report(`reader_settled tight=${CS.tight} pages=${JSON.stringify(out)}`);
+      });
+    }
+  }
+
   function onContScroll() {
     if (!CG) return;
+    const top = scroller.scrollTop;
+    if (top !== CS.lastTop) {
+      CS.dir = top > CS.lastTop ? 1 : -1;
+      CS.lastTop = top;
+      // 止まってから 0.4 秒で、低い解像度で描いた見えているページを描き直す（予算に入らない大きなページのとき。
+      // 0.2 秒では、拾い読みの短い止まりのたびに大きな画像を取り直した）
+      CS.settled = false;
+      clearTimeout(CS.timer);
+      CS.timer = setTimeout(onSettled, 400);
+    }
     const p = pageAtY(scroller.scrollTop + scroller.clientHeight * 0.3);
     if (p !== S.page) {
       S.page = p;
@@ -524,15 +676,13 @@ function startViewer() {
   function render() {
     if (!S.L) return;
     if (isCont()) {
-      for (const c of pagePool) c.hidden = true;
+      for (const c of pagePool) { emptyEl(c); showEl(c, false); }
       const a = anchorOf();
       relayCont();
       if (a) restoreAnchor(a); else scroller.scrollTop = CG.ys[S.page];
       drawCont();
     } else {
-      for (const [, cv] of contPool) { cv.width = 1; cv.height = 1; cv.remove(); }
-      contPool.clear();
-      for (const cv of contSpare.splice(0)) { cv.width = 1; cv.height = 1; cv.remove(); }
+      dropCont();
       CG = null;
       drawCurrent();
     }
@@ -564,7 +714,8 @@ function startViewer() {
       S.page = p;
       scroller.scrollTop = CG.ys[p] - CG.pad;
       onContScroll();
-      return cache.has(p);
+      updateIndicators(); // onContScroll は S.page が変わったときだけ書き直すので、ここで（v0.12.1）
+      return cache.has(p) || !!paintedSig(p);
     }
     return goSpread(spreadOf(p));
   }
@@ -794,15 +945,16 @@ function startViewer() {
     e.preventDefault();
     const r = scroller.getBoundingClientRect();
     pinch = { x: e.clientX - r.left, y: e.clientY - r.top, ox: scroller.scrollLeft + (e.clientX - r.left), oy: scroller.scrollTop + (e.clientY - r.top) };
-    sheet.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
+    pagesIn.style.transformOrigin = `${pinch.ox}px ${pinch.oy}px`;
   });
   scroller.addEventListener('gesturechange', (e) => {
     e.preventDefault();
-    if (pinch) sheet.style.transform = `scale(${e.scale})`;
+    if (pinch) { pinchScale = e.scale; syncPages(); }
   });
   scroller.addEventListener('gestureend', (e) => {
     e.preventDefault();
-    sheet.style.transform = '';
+    pinchScale = 1;
+    syncPages();
     if (pinch) zoomBy(e.scale, [pinch.x, pinch.y]);
     pinch = null;
   });
@@ -1082,12 +1234,26 @@ function startViewer() {
     render();
     report(`reader_dims_done sid=${S.sid} spreads=${S.L.spreads.length}`);
   });
-  scroller.addEventListener('scroll', () => { if (isCont()) requestAnimationFrameOrNow(onContScroll); });
+  scroller.addEventListener('scroll', () => { syncPages(); if (isCont()) requestAnimationFrameOrNow(onContScroll); });
 
   // ------------------------------------------------------------ 計測（TERAVIEWER_AUTOFLIP。アプリ内のタイマー）
 
+  // 画素の計測（v0.12.1）: 同時に持つ canvas の裏の画素と先読みの ImageBitmap の画素の最大（MiB）
+  const G = { canvases: 0, canvasMb: 0, cacheN: 0, cacheMb: 0, totalMb: 0, lowScale: 0 };
+  function gfxSample() {
+    let n = 0, px = 0, cpx = 0;
+    for (const cv of pagesIn.querySelectorAll('canvas')) { if (cv.width * cv.height > 0) { n++; px += cv.width * cv.height; } }
+    for (const [, c] of cache) cpx += c.w * c.h;
+    const mb = (v) => +(v * 4 / 1048576).toFixed(1);
+    G.canvases = Math.max(G.canvases, n); G.canvasMb = Math.max(G.canvasMb, mb(px));
+    G.cacheN = Math.max(G.cacheN, cache.size); G.cacheMb = Math.max(G.cacheMb, mb(cpx));
+    G.totalMb = Math.max(G.totalMb, mb(px + cpx));
+    if (isCont() && CS.tight) G.lowScale = CS.low;
+  }
+
   listen('autoflip', () => {
     M.flips++;
+    gfxSample();
     const t0 = performance.now();
     const before = isCont() ? S.page : S.si;
     const shown = step(1);
@@ -1116,14 +1282,14 @@ function startViewer() {
       dom: stats(M.dom), paint: stats(M.paint), missWait: stats(M.missWait),
       fetch: stats(M.fetch), decode: stats(M.decode), render: stats(M.render), encode: stats(M.encode), wait: stats(M.wait),
       requests: M.requests, stale: M.stale, mb: +(M.bytes / 1048576).toFixed(1), cached, cachedMb: +(bytes / 1048576).toFixed(1),
-      layout: S.L.layout, wire: WIRE, visibility: document.visibilityState, dpr: dpr(), view: viewSize(),
+      layout: S.L.layout, wire: WIRE, visibility: document.visibilityState, dpr: dpr(), view: viewSize(), gfx: G, budgetMb: PIXEL_BUDGET / 1048576,
     }));
   });
 
   // ------------------------------------------------------------ PDF（S8。ui/pdf.js へのつなぎ目）
 
   const V = {
-    S, H, B, cache, placed, scroller, sheet, isCont, goPage, step, render, drawCurrent, setSide, updateIndicators, drawThumbs,
+    S, H, B, cache, placed, scroller, sheet, layer: pagesIn, isCont, goPage, step, render, drawCurrent, setSide, updateIndicators, drawThumbs,
     viewSize, dpr, unit, contGeom: () => CG, spreadGeom, setZoom, relayout,
     redraw() { for (const [, c] of cache) c.bmp.close(); cache.clear(); errors.clear(); render(); },
   };

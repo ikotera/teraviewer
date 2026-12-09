@@ -85,7 +85,7 @@ function startPdf(V) {
   };
   const ovl = document.createElement('div');
   ovl.id = 'ovl';
-  sheet.appendChild(ovl);
+  (V.layer || sheet).appendChild(ovl); // ページと同じ層（v0.12.1。スクロールする #sheet には描かない）
   const layers = new Map(); // page → { el, key }
   const selbuf = $('selbuf');
   const pop = $('ann-pop');

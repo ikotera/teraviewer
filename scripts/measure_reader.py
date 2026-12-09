@@ -30,6 +30,32 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from measure_app import alive, cpu_total, load_avg, mem_snapshot, webkit_children  # noqa: E402
 
 
+def breakdown(pid: int, logdir: Path, tag: str) -> dict:
+    """本体と WebKit の子プロセス（WebContent・GPU）の phys_footprint の内訳（`footprint -p`。上位の分類を MB で）。
+    生の出力は logdir に残す"""
+    out: dict = {"t": round(time.time(), 2)}
+    for kpid, name in [(pid, "app"), *webkit_children(pid).items()]:
+        if name not in ("app", "WebContent", "GPU"):
+            continue
+        try:
+            txt = subprocess.run(["footprint", *(["-v"] if os.environ.get("TV_FOOTPRINT_VERBOSE") else []), "-p", str(kpid)], capture_output=True, text=True, timeout=20).stdout
+        except subprocess.TimeoutExpired:
+            out[f"{name}:{kpid}"] = "timeout"
+            continue
+        (logdir / f"{tag}.footprint-{name}-{kpid}-{int(time.time())}.txt").write_text(txt)
+        cats = {}
+        for line in txt.splitlines():
+            m = re.match(r"^\s*([\d.]+)\s+(KB|MB|GB|B)\s+[\d.]+\s+(?:KB|MB|GB|B)\s+[\d.]+\s+(?:KB|MB|GB|B)\s+\d+\s+(.+?)\s*$", line)
+            if not m:
+                continue
+            v = float(m.group(1)) * {"B": 1 / 1048576, "KB": 1 / 1024, "MB": 1, "GB": 1024}[m.group(2)]
+            if v >= 2:
+                cats[m.group(3)] = round(v, 1)
+        tot = re.search(r"Footprint:\s*([\d.]+)\s*(KB|MB|GB)", txt)
+        out[f"{name}:{kpid}"] = {"footprint": tot.group(0) if tot else None, "cats": cats}
+    return out
+
+
 def run_once(a, logdir: Path, tag: str) -> dict:
     app = Path(a.app).resolve()
     binary = str(app / "Contents/MacOS/teraviewer")
@@ -93,9 +119,10 @@ def run_once(a, logdir: Path, tag: str) -> dict:
         rec["mem_idle"] = mem_snapshot(pid)
         kids.update(webkit_children(pid))
         procs = [pid] + list(kids)
-        c0 = cpu_total(procs)
-        time.sleep(10)
-        rec["cpu_idle_s"] = round(cpu_total(procs) - c0, 3)
+        if a.cpu_idle_seconds:
+            c0 = cpu_total(procs)
+            time.sleep(a.cpu_idle_seconds)
+            rec["cpu_idle_s"] = round(cpu_total(procs) - c0, 3)
         if a.flips:
             if not wait_for("autoflip_start", a.delay / 1000 + 30):
                 rec["error"] = "autoflip did not start"
@@ -104,7 +131,12 @@ def run_once(a, logdir: Path, tag: str) -> dict:
                 t0 = time.time()
                 deadline = t0 + a.flips * (a.interval / 1000) + 90
                 peaks = {}
+                # 内訳（v0.12.1）: めくりの途中（予定の時間の割合 --breakdown）で WebKit の子プロセスの `footprint` を取る
+                bd_at = [t0 + f * a.flips * (a.interval / 1000) for f in a.breakdown]
                 while time.time() < deadline and not any("autoflip_done" in l for l in lines()):
+                    if bd_at and time.time() >= bd_at[0]:
+                        bd_at.pop(0)
+                        rec.setdefault("breakdown", []).append(breakdown(pid, logdir, tag))
                     snap = mem_snapshot(pid)
                     if snap["total"] > peak:
                         peak = snap["total"]
@@ -118,6 +150,8 @@ def run_once(a, logdir: Path, tag: str) -> dict:
                 rec["mem_peak_total"] = peak
                 time.sleep(1)
                 rec["mem_after"] = mem_snapshot(pid)
+                time.sleep(4)
+                rec["mem_after5"] = mem_snapshot(pid)
         rec["load_after"] = load_avg()
     finally:
         kids.update(webkit_children(pid))
@@ -163,6 +197,10 @@ def main():
     ap.add_argument("--env", action="append", default=[], help="TERAVIEWER_ を除いた名前=値（例 PAGE_WORKERS=1）")
     ap.add_argument("--idle-wait", type=float, default=3.0,
                     help="最初のページから無操作の CPU を測り始めるまでの秒（S7: 開いた直後の一度きりの処理を除いて測るとき 15）")
+    ap.add_argument("--cpu-idle-seconds", type=int, choices=(0, 10), default=10,
+                    help="無操作の CPU の測定秒数。スクロールだけを比べるときは 0 で省略")
+    ap.add_argument("--breakdown", type=float, action="append", default=[],
+                    help="めくりの予定の時間のこの割合（0〜1）で WebKit の子の `footprint` の内訳を取る（v0.12.1。複数可）")
     ap.add_argument("--label", default="")
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
@@ -182,6 +220,7 @@ def main():
             "dom": af.get("dom"), "paint": af.get("paint"), "fetch": af.get("fetch"), "decode": af.get("decode"),
             "render": af.get("render"), "visibility": af.get("visibility"), "error": r.get("error"),
             "js_errors": r.get("js_errors"), "load": [r.get("load_before"), r.get("load_after")],
+            "gfx": af.get("gfx"), "peak_by_process": r.get("mem_peak_by_process"), "breakdown": r.get("breakdown"),
         }, ensure_ascii=False), flush=True)
         time.sleep(2)
     out.write_text(json.dumps(res, ensure_ascii=False, indent=1))
