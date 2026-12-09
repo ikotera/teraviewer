@@ -349,7 +349,10 @@ pub fn build<R: Runtime>(
                 .build(app)?,
         )
         .separator()
-        .item(&PredefinedMenuItem::bring_all_to_front(app, None)?)
+        .item(&PredefinedMenuItem::bring_all_to_front(
+            app,
+            Some(&s.t("menu.window.front")),
+        )?)
         .build()?;
     let help = SubmenuBuilder::new(app, s.t("menu.help"))
         .item(&PredefinedMenuItem::about(
@@ -684,7 +687,10 @@ pub fn build_epub<R: Runtime>(
                 .build(app)?,
         )
         .separator()
-        .item(&PredefinedMenuItem::bring_all_to_front(app, None)?)
+        .item(&PredefinedMenuItem::bring_all_to_front(
+            app,
+            Some(&s.t("menu.window.front")),
+        )?)
         .build()?;
     let help = help_submenu(app, s)?;
     let menu = MenuBuilder::new(app)
@@ -959,7 +965,10 @@ pub fn build_reader<R: Runtime>(
                 .build(app)?,
         )
         .separator()
-        .item(&PredefinedMenuItem::bring_all_to_front(app, None)?)
+        .item(&PredefinedMenuItem::bring_all_to_front(
+            app,
+            Some(&s.t("menu.window.front")),
+        )?)
         .build()?;
     let help = help_submenu(app, s)?;
     let menu = MenuBuilder::new(app)

@@ -411,7 +411,7 @@ impl PdfBook {
                     }
                     LinkTarget::Uri(u) if crate::epub::is_safe_external(&u) => d.uri = Some(u),
                     LinkTarget::Uri(u) => d.other = Some(u),
-                    LinkTarget::Other(o) => d.other = Some(o),
+                    LinkTarget::Other(_) => d.other = Some("unsupported".into()),
                 }
                 d
             })

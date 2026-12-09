@@ -124,7 +124,7 @@ impl CoverService {
             });
             self.inner.cv.notify_one();
         } else {
-            respond(CoverResponse::Failed("列の鍵が壊れた".into()));
+            respond(CoverResponse::Failed("Queue lock is poisoned".into()));
         }
     }
 
@@ -208,7 +208,7 @@ fn answer(inner: &Inner, lib: &mut Option<Library>, uri_path: &str) -> CoverResp
         }
     }
     let Some(l) = lib.as_ref() else {
-        return CoverResponse::Failed("ライブラリを開けない".into());
+        return CoverResponse::Failed("Cannot open the library".into());
     };
     let entry = match l.entry_by_book_id(&id) {
         Ok(Some(e)) => e,

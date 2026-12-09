@@ -40,14 +40,16 @@ const COLUMNS = [
 const SORTS = ['title', 'author', 'kind', 'size', 'added', 'opened'];
 const PALETTE = ['#7a4a2b', '#2d5a86', '#3a6741', '#6a3d6c', '#8a3a3a', '#45506b', '#5c5a2a', '#2f6366'];
 
-const dateFmt = new Intl.DateTimeFormat(TV.lang || 'ja', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+const sizeWhole = new Intl.NumberFormat(UI_LOCALE, { maximumFractionDigits: 0 });
+const sizeDecimal = new Intl.NumberFormat(UI_LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const dateFmt = new Intl.DateTimeFormat(UI_LOCALE, { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 const fmtDate = (ms) => (ms ? dateFmt.format(new Date(ms)) : '—');
 function fmtSize(n) {
-  if (n < 1000) return n + ' B';
+  if (n < 1000) return formatNumber(n) + ' B';
   const u = ['KB', 'MB', 'GB', 'TB'];
   let v = n, i = -1;
   do { v /= 1000; i++; } while (v >= 1000 && i < u.length - 1);
-  return (v >= 100 ? v.toFixed(0) : v.toFixed(1)) + ' ' + u[i];
+  return (v >= 100 ? sizeWhole : sizeDecimal).format(v) + ' ' + u[i];
 }
 function hash(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
 const coverUrl = (id) => convertFileSrc(id, 'tvcover');
@@ -175,7 +177,7 @@ async function reload() {
   // 選択は行の番号で保つ
   S.sel = S.selRow == null ? -1 : S.books.findIndex((b) => b.row === S.selRow);
   if (S.sel < 0) S.selRow = null;
-  $('count').textContent = fmt('toolbar.count', { count: S.books.length.toLocaleString() });
+  $('count').textContent = fmt(S.books.length === 1 ? 'toolbar.countOne' : 'toolbar.count', { count: formatNumber(S.books.length) });
   clearPool();
   layout();
   renderEmpty();
@@ -419,10 +421,10 @@ function onScan(ev) {
   } else if (ev.type === 'progress') {
     if (ev.phase === 'listing') {
       box.classList.add('indeterminate');
-      $('scan-text').textContent = fmt('scan.listing', { count: ev.total });
+      $('scan-text').textContent = fmt('scan.listing', { count: formatNumber(ev.total) });
     } else {
       box.classList.remove('indeterminate');
-      $('scan-text').textContent = fmt('scan.reading', { done: ev.done, total: ev.total });
+      $('scan-text').textContent = fmt('scan.reading', { done: formatNumber(ev.done), total: formatNumber(ev.total) });
       fill.style.width = (ev.total ? (100 * ev.done / ev.total) : 0) + '%';
     }
     box.title = ev.current || '';
@@ -431,8 +433,8 @@ function onScan(ev) {
     box.classList.add('done');
     $('scan-cancel').hidden = true;
     let msg = ev.type === 'failed' ? fmt('error.generic', { message: ev.message })
-      : ev.cancelled ? t('scan.cancelled') : fmt('scan.done', { found: ev.found.toLocaleString() });
-    if (ev.errors) msg += ' — ' + fmt('scan.errors', { count: ev.errors });
+      : ev.cancelled ? t('scan.cancelled') : fmt(ev.found === 1 ? 'scan.doneOne' : 'scan.done', { found: formatNumber(ev.found) });
+    if (ev.errors) msg += ' — ' + fmt(ev.errors === 1 ? 'scan.errorsOne' : 'scan.errors', { count: formatNumber(ev.errors) });
     $('scan-text').textContent = msg;
     scanHideTimer = setTimeout(() => { box.hidden = true; }, ev.errors || ev.type === 'failed' ? 8000 : 2500);
   }
@@ -641,6 +643,7 @@ async function start() {
   if (pendingCovers === 0 && !coversReported) { coversReported = true; report(`covers_visible n=${pool.size}`); }
   if (TV.env.contrast) { await sleep(800); runContrastCheck(); }
   if (TV.env.open != null && S.books[TV.env.open]) { select(TV.env.open); openSelected(); }
+  if (TV.env.open == null && !TV.env.settings) captureWindowSnapshot();
   autoscroll();
 }
 

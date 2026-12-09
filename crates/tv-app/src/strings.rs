@@ -1,55 +1,49 @@
-//! 画面の文言の辞書（PLAN §9.2 Q10）。
-//!
-//! 文言は `ui/strings/<言語>.json` の 1 か所に置き、Rust のメニューと画面の JS の両方がそれを使う
-//! （JS へは窓を作るときの初期化スクリプトで渡す）。いまは日本語だけ。英語・OS の言語に合わせるときは、
-//! 辞書のファイルを足して [`LANGS`] に並べ、[`pick_lang`] の決め方を変える。
+//! 画面の文言の辞書（PLAN §9.1 Q10）。Rust のメニューと WebView で共有する。
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, sync::OnceLock};
+use tv_core::Error;
 
-/// 使える言語（コードと辞書の中身）。最初のものが既定。
-pub const LANGS: &[(&str, &str)] = &[("ja", include_str!("../../../ui/strings/ja.json"))];
+/// GUI にコアや OS のローカライズ済みの詳細を漏らさず、型で表示を選ぶ。
+pub fn core_error(e: Error) -> String {
+    let key = match &e {
+        Error::Io(_) => "error.io",
+        Error::NotFound(_) => "error.notFound",
+        Error::InvalidPath(_) => "error.invalidPath",
+        Error::Unsupported(_) => "error.unsupported",
+        Error::Corrupt(_) => "error.corrupt",
+        Error::Limit(_) => "error.limit",
+        Error::Empty => "error.empty",
+        Error::OutOfRange { .. } => "error.outOfRange",
+        Error::Cancelled => "error.cancelled",
+        Error::Drm(_) => "error.drm",
+        Error::Password(_) => "error.password",
+        Error::Timeout(_) => "error.timeout",
+        Error::Library(_) => "error.library",
+        Error::Database(_) => "error.database",
+    };
+    Strings::english().t(key)
+}
 
 /// 文言の辞書。
-#[derive(Debug, Clone)]
+#[derive(Debug)]
 pub struct Strings {
-    lang: &'static str,
     map: BTreeMap<String, String>,
 }
 
-/// 使う言語を決める（指定 → 既定の順。知らない言語は既定にする）。
-pub fn pick_lang(requested: Option<&str>) -> &'static str {
-    let want = requested.map(|s| s.trim().to_ascii_lowercase());
-    for (code, _) in LANGS {
-        if let Some(w) = &want
-            && (w == code
-                || w.starts_with(&format!("{code}-"))
-                || w.starts_with(&format!("{code}_")))
-        {
-            return code;
-        }
-    }
-    LANGS[0].0
-}
-
 impl Strings {
-    /// 言語の辞書を読む（`_` で始まるキーは注記なので除く）。
-    pub fn load(lang: Option<&str>) -> Self {
-        let code = pick_lang(lang);
-        let src = LANGS
-            .iter()
-            .find(|(c, _)| *c == code)
-            .map_or(LANGS[0].1, |(_, s)| *s);
-        let map: BTreeMap<String, String> = serde_json::from_str(src).unwrap_or_default();
-        let map = map
-            .into_iter()
-            .filter(|(k, _)| !k.starts_with('_'))
-            .collect();
-        Self { lang: code, map }
-    }
-
-    /// 言語のコード。
-    pub fn lang(&self) -> &'static str {
-        self.lang
+    /// 英語の辞書（`_` で始まるキーは注記なので除く）。
+    pub fn english() -> &'static Self {
+        static DICTIONARY: OnceLock<Strings> = OnceLock::new();
+        DICTIONARY.get_or_init(|| {
+            let src = include_str!("../../../ui/strings/en.json");
+            let map: BTreeMap<String, String> = serde_json::from_str(src).unwrap_or_default();
+            Self {
+                map: map
+                    .into_iter()
+                    .filter(|(k, _)| !k.starts_with('_'))
+                    .collect(),
+            }
+        })
     }
 
     /// 文言（無ければキーそのもの。抜けが画面で分かるように）。
@@ -86,17 +80,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn picks_known_language_or_default() {
-        assert_eq!(pick_lang(None), "ja");
-        assert_eq!(pick_lang(Some("ja-JP")), "ja");
-        assert_eq!(pick_lang(Some("ja_JP")), "ja");
-        assert_eq!(pick_lang(Some("xx")), "ja");
-        assert_eq!(pick_lang(Some("jav")), "ja", "既定に落ちる");
+    fn gui_error_uses_the_variant_and_not_the_diagnostic() {
+        assert_eq!(
+            core_error(Error::NotFound("日本語のパス".into())),
+            "The requested item could not be found."
+        );
+        assert_eq!(
+            core_error(Error::Io(std::io::Error::other("入出力の詳細"))),
+            "Could not read or write a file."
+        );
+        assert_eq!(core_error(Error::Empty), "This book has no pages.");
     }
 
     #[test]
     fn formats_and_falls_back_to_key() {
-        let s = Strings::load(None);
+        let s = Strings::english();
         assert_eq!(
             s.fmt("app.version", &[("version", "1.2.3")]),
             "teraviewer v1.2.3"
@@ -108,7 +106,7 @@ mod tests {
     /// 画面の JS・HTML が使うキー（`t('…')`・`fmt('…'`・`data-t="…"`）が全部辞書にある。
     #[test]
     fn every_key_used_by_ui_exists() {
-        let s = Strings::load(None);
+        let s = Strings::english();
         let ui = concat!(env!("CARGO_MANIFEST_DIR"), "/../../ui");
         let mut missing = Vec::new();
         let mut n = 0;
@@ -124,6 +122,7 @@ mod tests {
                 "fmt('",
                 "data-t=\"",
                 "data-t-title=\"",
+                "data-t-aria-label=\"",
                 "data-t-placeholder=\"",
             ] {
                 let close = if pat.ends_with('"') { '"' } else { '\'' };

@@ -68,7 +68,7 @@ fn now_ms() -> f64 {
 /// アプリの共有の状態（Tauri の `manage`）。
 pub struct Shared {
     core: Arc<AppCore>,
-    strings: Strings,
+    strings: &'static Strings,
     menu: Mutex<Option<MenuChecks<Wry>>>,
     menus: Mutex<Option<Menus>>,
     /// 前面の窓のラベル（読書の窓のメニューの項目を送る先）。
@@ -115,14 +115,18 @@ impl Shared {
     }
 }
 
-fn err(e: impl std::fmt::Display) -> String {
-    e.to_string()
+fn unexpected(_: impl std::fmt::Display) -> String {
+    Strings::english().t("error.unexpected")
 }
+
+use strings::core_error;
 
 async fn blocking<T: Send + 'static>(
     f: impl FnOnce() -> Result<T, String> + Send + 'static,
 ) -> Result<T, String> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(err)?
+    tauri::async_runtime::spawn_blocking(f)
+        .await
+        .map_err(unexpected)?
 }
 
 // ---------------------------------------------------------------- コマンド
@@ -130,13 +134,13 @@ async fn blocking<T: Send + 'static>(
 #[tauri::command]
 async fn list_books(st: St<'_>, query: ListQuery) -> Result<ListResult, String> {
     let core = Arc::clone(&st.core);
-    blocking(move || core.list_books(&query).map_err(err)).await
+    blocking(move || core.list_books(&query).map_err(core_error)).await
 }
 
 #[tauri::command]
 async fn folders(st: St<'_>) -> Result<Vec<FolderDto>, String> {
     let core = Arc::clone(&st.core);
-    blocking(move || core.folders().map_err(err)).await
+    blocking(move || core.folders().map_err(core_error)).await
 }
 
 #[tauri::command]
@@ -158,7 +162,7 @@ async fn add_folders(
 #[tauri::command]
 async fn remove_folder(app: AppHandle, st: St<'_>, id: i64) -> Result<bool, String> {
     let core = Arc::clone(&st.core);
-    let r = blocking(move || core.remove_folder(id).map_err(err)).await?;
+    let r = blocking(move || core.remove_folder(id).map_err(core_error)).await?;
     let _ = app.emit("library-changed", ());
     Ok(r)
 }
@@ -220,14 +224,14 @@ async fn save_ui(st: St<'_>, patch: UiPatch) -> Result<(), String> {
 
 #[tauri::command]
 async fn set_theme(app: AppHandle, st: St<'_>, mode: String) -> Result<(), String> {
-    let mode = ThemeMode::parse(&mode).ok_or_else(|| format!("知らない外観: {mode}"))?;
+    let mode = ThemeMode::parse(&mode).ok_or_else(|| st.strings.t("error.theme"))?;
     apply_theme_change(&app, &st, mode);
     Ok(())
 }
 
 #[tauri::command]
 async fn open_settings(app: AppHandle, st: St<'_>) -> Result<(), String> {
-    show_settings(&app, &st).map_err(err)
+    show_settings(&app, &st).map_err(unexpected)
 }
 
 /// 並べ方を計算する（読書の窓。窓の大きさは CSS の画素）。
@@ -242,7 +246,7 @@ async fn reader_layout(
     let core = Arc::clone(&st.core);
     blocking(move || {
         core.reader_layout(sid, width, height, page_bytes)
-            .map_err(err)
+            .map_err(core_error)
     })
     .await
 }
@@ -254,7 +258,7 @@ async fn reader_dims(st: St<'_>, sid: u64) -> Result<(Vec<tv_core::view::PageDim
         .core
         .reader
         .session(sid)
-        .ok_or_else(|| format!("読書の窓が無い: {sid}"))?;
+        .ok_or_else(|| st.strings.t("error.reader"))?;
     Ok((s.dims(), s.probed()))
 }
 
@@ -262,7 +266,7 @@ async fn reader_dims(st: St<'_>, sid: u64) -> Result<(Vec<tv_core::view::PageDim
 #[tauri::command]
 async fn reader_save_position(st: St<'_>, sid: u64, page: usize, y: f64) -> Result<(), String> {
     let core = Arc::clone(&st.core);
-    blocking(move || core.save_position(sid, page, y).map_err(err)).await
+    blocking(move || core.save_position(sid, page, y).map_err(core_error)).await
 }
 
 /// 表示設定を変えて書く。
@@ -274,7 +278,7 @@ async fn reader_save_settings(
     patch: SettingsPatch,
 ) -> Result<EffectiveSettings, String> {
     let core = Arc::clone(&st.core);
-    let eff = blocking(move || core.save_settings(sid, &patch).map_err(err)).await?;
+    let eff = blocking(move || core.save_settings(sid, &patch).map_err(core_error)).await?;
     sync_reader_menu(&st, window.label());
     Ok(eff)
 }
@@ -308,7 +312,12 @@ async fn reader_thumbs(
 #[tauri::command]
 async fn pdf_outline(st: St<'_>, sid: u64) -> Result<Vec<pdf::OutlineDto>, String> {
     let core = Arc::clone(&st.core);
-    blocking(move || core.pdf_book(sid).and_then(|b| b.outline()).map_err(err)).await
+    blocking(move || {
+        core.pdf_book(sid)
+            .and_then(|b| b.outline())
+            .map_err(core_error)
+    })
+    .await
 }
 
 /// ページのリンクと注釈（R-037・R-038）。
@@ -318,7 +327,7 @@ async fn pdf_page_info(st: St<'_>, sid: u64, page: usize) -> Result<pdf::PageInf
     blocking(move || {
         core.pdf_book(sid)
             .and_then(|b| b.page_info(page))
-            .map_err(err)
+            .map_err(core_error)
     })
     .await
 }
@@ -330,7 +339,7 @@ async fn pdf_page_text(st: St<'_>, sid: u64, page: usize) -> Result<pdf::PageTex
     blocking(move || {
         core.pdf_book(sid)
             .and_then(|b| b.page_text(page))
-            .map_err(err)
+            .map_err(core_error)
     })
     .await
 }
@@ -338,7 +347,7 @@ async fn pdf_page_text(st: St<'_>, sid: u64, page: usize) -> Result<pdf::PageTex
 /// 分かっているページラベルと、読み終えたか（R-039）。
 #[tauri::command]
 async fn pdf_labels(st: St<'_>, sid: u64) -> Result<(Vec<Option<String>>, bool), String> {
-    let b = st.core.pdf_book(sid).map_err(err)?;
+    let b = st.core.pdf_book(sid).map_err(core_error)?;
     Ok(b.labels())
 }
 
@@ -351,7 +360,7 @@ async fn pdf_search(
     query: String,
     max: usize,
 ) -> Result<pdf::SearchDto, String> {
-    let book = st.core.pdf_book(sid).map_err(err)?;
+    let book = st.core.pdf_book(sid).map_err(core_error)?;
     let st2 = Arc::clone(&st);
     let w = window.clone();
     let t0 = Instant::now();
@@ -389,7 +398,7 @@ async fn pdf_anchor(
     blocking(move || {
         core.pdf_book(sid)
             .and_then(|b| b.anchor(page, start, end))
-            .map_err(err)
+            .map_err(core_error)
     })
     .await
 }
@@ -404,7 +413,7 @@ async fn pdf_annotations(
 ) -> Result<(), String> {
     st.core
         .pdf_book(sid)
-        .map_err(err)?
+        .map_err(core_error)?
         .source
         .set_annotations(shown);
     sync_reader_menu(&st, window.label());
@@ -422,9 +431,9 @@ async fn pdf_unlock(
         .label()
         .strip_prefix("reader-")
         .and_then(|r| r.parse::<i64>().ok())
-        .ok_or("読書の窓ではない")?;
+        .ok_or_else(|| st.strings.t("error.readerWindow"))?;
     let core = Arc::clone(&st.core);
-    let boot = blocking(move || core.unlock_pdf(row, &password).map_err(err)).await?;
+    let boot = blocking(move || core.unlock_pdf(row, &password).map_err(core_error)).await?;
     if let Some(sid) = boot.sid {
         start_reader_background(&st, &window, sid);
         sync_reader_menu(&st, window.label());
@@ -444,7 +453,7 @@ async fn epub_save_position(
     let core = Arc::clone(&st.core);
     blocking(move || {
         core.save_epub_position(sid, &cfi, chapter, chapter_progress)
-            .map_err(err)
+            .map_err(core_error)
     })
     .await
 }
@@ -458,7 +467,7 @@ async fn epub_save_settings(
     patch: epub::EpubSettingsPatch,
 ) -> Result<epub::EpubSettings, String> {
     let core = Arc::clone(&st.core);
-    let eff = blocking(move || core.save_epub_settings(sid, &patch).map_err(err)).await?;
+    let eff = blocking(move || core.save_epub_settings(sid, &patch).map_err(core_error)).await?;
     sync_reader_menu(&st, window.label());
     Ok(eff)
 }
@@ -473,7 +482,7 @@ async fn epub_search(
 ) -> Result<epub::SearchResult, String> {
     let core = Arc::clone(&st.core);
     let st2 = Arc::clone(&st);
-    let r = blocking(move || core.search_epub(sid, &query, max).map_err(err)).await?;
+    let r = blocking(move || core.search_epub(sid, &query, max).map_err(core_error)).await?;
     st2.measure(&format!(
         "epub_search sid={sid} hits={} truncated={} index_ms={} search_ms={:.2}",
         r.hits.len(),
@@ -502,7 +511,7 @@ async fn reader_prefs(
 #[tauri::command]
 async fn open_external(url: String) -> Result<(), String> {
     if !epub::is_safe_external(&url) {
-        return Err(format!("開けないリンク: {url}"));
+        return Err(Strings::english().t("error.link"));
     }
     #[cfg(target_os = "macos")]
     {
@@ -510,11 +519,11 @@ async fn open_external(url: String) -> Result<(), String> {
             .arg(url.trim())
             .spawn()
             .map(|_| ())
-            .map_err(err)
+            .map_err(unexpected)
     }
     #[cfg(not(target_os = "macos"))]
     {
-        Err("この OS では外部のリンクを開けない（将来）".into())
+        Err(Strings::english().t("error.external"))
     }
 }
 
@@ -526,14 +535,14 @@ async fn debug_snapshot(window: WebviewWindow, st: St<'_>) -> Result<String, Str
         .env
         .snapshot
         .clone()
-        .ok_or("TERAVIEWER_SNAPSHOT が無い")?;
+        .ok_or("TERAVIEWER_SNAPSHOT is unset")?;
     let (tx, rx) = std::sync::mpsc::channel();
     snapshot::take(&window, out.clone(), move |r| {
         let _ = tx.send(r);
     })?;
     blocking(move || {
         rx.recv_timeout(std::time::Duration::from_secs(20))
-            .map_err(err)?
+            .map_err(unexpected)?
             .map(|()| out.display().to_string())
     })
     .await
@@ -745,7 +754,7 @@ async fn add_paths(
             }
             match core.add_folder(&p) {
                 Ok(f) => out.push(f),
-                Err(e) => errs.push(e.to_string()),
+                Err(e) => errs.push(core_error(e)),
             }
         }
         if out.is_empty() && !errs.is_empty() {
@@ -792,21 +801,21 @@ fn boot_script(st: &Shared, kind: &str, extra: serde_json::Value) -> String {
     struct Boot<'a> {
         kind: &'a str,
         version: &'a str,
-        lang: &'a str,
         strings: serde_json::Value,
         state: UiState,
         env: &'a EnvOverrides,
         data_dir: String,
+        snapshot_enabled: bool,
         extra: serde_json::Value,
     }
     let b = Boot {
         kind,
         version: VERSION,
-        lang: st.strings.lang(),
         strings: serde_json::from_str(&st.strings.to_json()).unwrap_or_default(),
         state: st.core.env.apply(&st.core.state.get()),
         env: &st.core.env,
         data_dir: st.core.data_dir.display().to_string(),
+        snapshot_enabled: st.core.env.snapshot.is_some(),
         extra,
     };
     let json = serde_json::to_string(&b).unwrap_or_else(|_| "{}".into());
@@ -928,7 +937,7 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
     }
     st.measure(&format!("reader_open_start row={row}"));
     let core = Arc::clone(&st.core);
-    let boot: ReaderBoot = blocking(move || core.open_reader(row).map_err(err)).await?;
+    let boot: ReaderBoot = blocking(move || core.open_reader(row).map_err(core_error)).await?;
     st.measure(&format!(
         "reader_session row={row} pages={} sid={:?} epub={:?} pdf={}",
         boot.page_count,
@@ -939,7 +948,7 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
             .map_or("-", |p| if p.locked { "locked" } else { "1" })
     ));
     let _ = app.emit("library-changed", ());
-    let extra = serde_json::to_value(&boot).map_err(err)?;
+    let extra = serde_json::to_value(&boot).map_err(unexpected)?;
     let env = &st.core.env;
     let (w, h) = match (env.win_w, env.win_h) {
         (Some(w), Some(h)) => (w.max(400.0), h.max(300.0)),
@@ -961,7 +970,7 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
             .hidden_title(true)
             .traffic_light_position(LogicalPosition::new(14.0, 20.0));
     }
-    let win = b.build().map_err(err)?;
+    let win = b.build().map_err(unexpected)?;
     st.measure(&format!("reader_opened row={row}"));
     let sid = boot.sid;
     let epub_sid = boot.epub.as_ref().map(|e| e.sid);
@@ -1160,12 +1169,11 @@ pub fn run() {
     let core = match AppCore::open(&data_dir, env.clone(), core::pdf_handler()) {
         Ok(c) => Arc::new(c),
         Err(e) => {
-            eprintln!("ライブラリを開けない（{}）: {e}", data_dir.display());
+            eprintln!("Cannot open the library ({}): {e}", data_dir.display());
             std::process::exit(1);
         }
     };
-    let ui = env.apply(&core.state.get());
-    let strings = Strings::load(ui.lang.as_deref());
+    let strings = Strings::english();
     let shared = Arc::new(Shared {
         core: Arc::clone(&core),
         strings,
@@ -1339,10 +1347,10 @@ pub fn run() {
             st.measure("setup");
             let handle = app.handle().clone();
             let ui = st.core.env.apply(&st.core.state.get());
-            let (library_menu, checks) = menu::build(&handle, &st.strings, &ui)?;
+            let (library_menu, checks) = menu::build(&handle, st.strings, &ui)?;
             library_menu.activate(&handle)?;
-            let (reader_menu, reader_checks) = menu::build_reader(&handle, &st.strings, ui.theme)?;
-            let (epub_menu, epub_checks) = menu::build_epub(&handle, &st.strings, ui.theme)?;
+            let (reader_menu, reader_checks) = menu::build_reader(&handle, st.strings, ui.theme)?;
+            let (epub_menu, epub_checks) = menu::build_epub(&handle, st.strings, ui.theme)?;
             if let Ok(mut g) = st.menu.lock() {
                 *g = Some(checks);
             }
@@ -1385,7 +1393,7 @@ pub fn run() {
     let app = match builder.build(tauri::generate_context!()) {
         Ok(a) => a,
         Err(e) => {
-            eprintln!("アプリを起動できない: {e}");
+            eprintln!("Cannot start teraviewer: {e}");
             std::process::exit(1);
         }
     };

@@ -3,7 +3,7 @@
 #
 #   scripts/bundle.sh                 # dist/teraviewer.app を作る（リリースビルド → PDFium の同梱 → 署名 → 検証）
 #   scripts/bundle.sh --install       # 作った後、テスト（cargo test -j 4 と -p tv-app）が通ったときだけ
-#                                     # /Applications/teraviewer.app を置き換える（動いていれば終了させる）
+#                                     # /Applications/teraviewer.app を置き換える（起動中なら中止する）
 #   scripts/bundle.sh --install --skip-tests   # テストを省く（直前に通したとき）
 #
 # 版は Cargo.toml の [workspace.package] version（唯一の正本）から取り、Info.plist に流し込む。
@@ -82,7 +82,8 @@ cat >"$APP/Contents/Info.plist" <<PLIST
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>$VERSION</string>
   <key>CFBundleVersion</key><string>$VERSION</string>
-  <key>CFBundleDevelopmentRegion</key><string>ja</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string></array>
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>LSMinimumSystemVersion</key><string>$MIN_MACOS</string>
   <key>LSApplicationCategoryType</key><string>$CATEGORY</string>
@@ -117,12 +118,10 @@ echo "==> 作成: ${APP}（$(du -sh "$APP" | cut -f1)、版 ${VERSION}、署名:
 
 if [[ $install == 1 ]]; then
   DEST=/Applications/$NAME.app
-  # 動いていれば終了させる（置き換え中に古い実行ファイルが使われないように）。AppleScript の quit は
-  # 「〜を操作する許可」の確認を利用者の画面に出しうるので使わず、SIGTERM で終える（状態は 0.3 秒ごとに書いてある）
+  # ビルド中に起動された場合も利用者のアプリを終了しない。
   if pgrep -x "$NAME" >/dev/null; then
-    pkill -x "$NAME" || true
-    for _ in 1 2 3 4 5 6 7 8 9 10; do pgrep -x "$NAME" >/dev/null || break; sleep 0.5; done
-    pkill -9 -x "$NAME" 2>/dev/null || true
+    echo "${NAME} が起動中のため入れ替えを中止しました" >&2
+    exit 1
   fi
   rm -rf "$DEST"
   ditto "$APP" "$DEST"

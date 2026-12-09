@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>画面の英語表記の試験</title></head>
+<body>
+<button data-t="action" data-t-title="action" data-t-aria-label="action"></button>
+<input data-t-placeholder="action" data-t-aria-label="action">
+<script>
+window.__TV__ = { strings: { action: 'Search in Book', hits: '{count} matches for “{query}”' }, env: {} };
+window.__TAURI__ = { core: {}, event: {} };
+</script>
+<script src="../../ui/common.js"></script>
+<script>
+const post = (line) => window.webkit.messageHandlers.tv.postMessage(line);
+let pass = 0, fail = 0;
+function eq(got, want, name) {
+  if (got === want) pass++;
+  else { fail++; post(`FAIL ${name}: ${JSON.stringify({ got, want })}`); }
+}
+applyStrings(document);
+const button = document.querySelector('button');
+const input = document.querySelector('input');
+eq(document.documentElement.lang, 'en-US', '画面の言語を固定');
+eq(button.textContent, 'Search in Book', 'ラベル');
+eq(button.title, 'Search in Book', 'ツールチップ');
+eq(button.getAttribute('aria-label'), 'Search in Book', '読み上げ用の名前');
+eq(input.placeholder, 'Search in Book', '入力欄の案内');
+eq(input.getAttribute('aria-label'), 'Search in Book', '入力欄の読み上げ用の名前');
+eq(formatNumber(1234.5), '1,234.5', '桁区切りと小数点');
+const date = new Intl.DateTimeFormat(UI_LOCALE, { timeZone: 'UTC', year: 'numeric', month: '2-digit', day: '2-digit' });
+eq(date.format(Date.UTC(2026, 0, 2)), '01/02/2026', '米国式の日付');
+eq(fmt('hits', { count: 2, query: '猫' }), '2 matches for “猫”', '検索語は翻訳しない');
+post(`done pass=${pass} fail=${fail}`);
+</script>
+</body></html>

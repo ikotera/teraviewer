@@ -268,7 +268,7 @@ function startPdf(V) {
         ann = annotAt(h);
         if (l) {
           cur = 'pointer';
-          scroller.title = l.uri ? l.uri : (l.page != null ? fmt('pdf.link.page', { label: labelOf(l.page) }) : fmt('pdf.link.other', { what: l.other || '' }));
+          scroller.title = l.uri ? l.uri : (l.page != null ? fmt('pdf.link.page', { label: labelOf(l.page) }) : t('pdf.link.other'));
         } else if (ann) cur = 'help';
         else if (textAt(h, 1) >= 0) cur = 'text';
       }
@@ -295,7 +295,7 @@ function startPdf(V) {
     const p = h.p;
     if (e.detail >= 2) {
       // ダブルクリックで単語、3 回で行
-      const w = PdfCore.textAtPoint(t.chars, t.rects, h.pt[0], h.pt[1], TV.lang);
+      const w = PdfCore.textAtPoint(t.chars, t.rects, h.pt[0], h.pt[1]);
       if (w) {
         let a, b;
         if (e.detail >= 3) {
@@ -396,7 +396,7 @@ function startPdf(V) {
     } else if (l.uri && PdfCore.safeUrl(l.uri)) {
       invoke('open_external', { url: l.uri }).catch((e) => report(`js_error open_external ${e}`));
     } else {
-      showMsgBriefly(fmt('pdf.link.other', { what: l.other || '' }));
+      showMsgBriefly(t('pdf.link.other'));
     }
   }
   $('btn-back').addEventListener('click', () => goBack());
@@ -463,7 +463,7 @@ function startPdf(V) {
     const h = hit({ clientX, clientY });
     if (!h) return null;
     const t = P.text.get(h.p);
-    return t ? PdfCore.textAtPoint(t.chars, t.rects, h.pt[0], h.pt[1], TV.lang) : null;
+    return t ? PdfCore.textAtPoint(t.chars, t.rects, h.pt[0], h.pt[1]) : null;
   }
   window.__tvPdf = { selectionAnchor, wordAt, state: () => ({ page: S.page, sel: P.sel, hits: P.hits.length, back: P.back.length }) };
 
@@ -635,7 +635,7 @@ function startPdf(V) {
   function updateHead() {
     let s;
     if (!P.query) s = t('pdf.search');
-    else s = fmt(P.truncated ? 'pdf.hitsMore' : 'pdf.hits', { count: P.hits.length, query: P.query });
+    else s = fmt(P.truncated ? 'pdf.hitsMore' : P.hits.length === 1 ? 'pdf.hitsOne' : 'pdf.hits', { count: formatNumber(P.hits.length), query: P.query });
     $('side-head-note').textContent = s;
     const prog = $('side-progress');
     if (P.query && !P.done) {
@@ -821,7 +821,7 @@ function startPdf(V) {
     if (dbg.word) {
       const [pg, x, y] = dbg.word.split(':').map(Number);
       const tx = await ensureText(pg);
-      report('pdf_word ' + JSON.stringify(tx ? PdfCore.textAtPoint(tx.chars, tx.rects, x, y, TV.lang) : null));
+      report('pdf_word ' + JSON.stringify(tx ? PdfCore.textAtPoint(tx.chars, tx.rects, x, y) : null));
     }
     if (dbg.annot === '1') {
       await sleep(300);

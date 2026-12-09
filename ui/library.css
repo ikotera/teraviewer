@@ -141,7 +141,7 @@
 /* ---------------------------------------------------------------- リスト（R-009） */
 .cols {
   display: grid;
-  grid-template-columns: minmax(180px, 3fr) minmax(110px, 2fr) 116px 84px 140px 140px;
+  grid-template-columns: minmax(180px, 3fr) minmax(110px, 2fr) 116px 84px 158px 158px;
   align-items: center;
 }
 #list-header {

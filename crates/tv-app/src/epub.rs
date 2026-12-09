@@ -396,7 +396,7 @@ pub fn apply_patch(s: &mut BookSettings, p: &EpubSettingsPatch) -> Result<()> {
             "spread" => Some(PageLayout::Spread),
             "continuous" => Some(PageLayout::Continuous),
             "auto" => None,
-            _ => return Err(Error::Corrupt(format!("知らない並べ方: {l}"))),
+            _ => return Err(Error::Corrupt(format!("Unknown page layout: {l}"))),
         };
     }
     if let Some(d) = &p.direction {
@@ -404,7 +404,7 @@ pub fn apply_patch(s: &mut BookSettings, p: &EpubSettingsPatch) -> Result<()> {
             "rtl" => Some(ReadingDirection::Rtl),
             "ltr" => Some(ReadingDirection::Ltr),
             "auto" => None,
-            _ => return Err(Error::Corrupt(format!("知らない開き: {d}"))),
+            _ => return Err(Error::Corrupt(format!("Unknown page direction: {d}"))),
         };
     }
     if let Some(w) = &p.writing_mode {
@@ -412,7 +412,7 @@ pub fn apply_patch(s: &mut BookSettings, p: &EpubSettingsPatch) -> Result<()> {
             "vertical" => Some(WritingModeOverride::Vertical),
             "horizontal" => Some(WritingModeOverride::Horizontal),
             "auto" => None,
-            _ => return Err(Error::Corrupt(format!("知らない書字方向: {w}"))),
+            _ => return Err(Error::Corrupt(format!("Unknown writing mode: {w}"))),
         };
     }
     Ok(())
