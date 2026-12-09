@@ -36,8 +36,10 @@ pub struct ReaderInfo {
     pub kind: &'static str,
     /// ページ数。
     pub pages: Option<u32>,
-    /// 絶対パス。
+    /// 絶対パス（書庫の中の本は書庫のパス）。
     pub path: String,
+    /// 書庫の中の本なら、書庫の中の名前（S8b。R-060）。
+    pub member: Option<String>,
     /// 開いた時刻（UNIX 時間のミリ秒）。
     pub opened: i64,
 }
@@ -61,6 +63,8 @@ pub struct AppCore {
     pub epub: EpubService,
     /// PDF の窓の本（S8。描画は `reader` の列を通る）。
     pub pdf: PdfService,
+    /// 書庫の中の大きな EPUB・PDF を取り出す一時領域（S8b。R-060）。
+    pub extract: tv_core::archive::ExtractCache,
     device: Mutex<Option<String>>,
 }
 
@@ -102,6 +106,10 @@ pub struct SettingsPatch {
     pub cover_single: Option<bool>,
     /// 余白の自動削除。
     pub crop: Option<bool>,
+    /// 余白の自動削除のときの白いパッド（S8b。R-058）。
+    pub crop_pad: Option<tv_core::record::CropPad>,
+    /// 窓いっぱいに表示する（S8b。R-056）。
+    pub fill: Option<bool>,
 }
 
 /// 画像の本か（S6 で読める種類）。
@@ -145,6 +153,7 @@ impl AppCore {
             reader: ReaderService::new(),
             epub: EpubService::new(),
             pdf: PdfService::default(),
+            extract: tv_core::archive::ExtractCache::for_data_dir(data_dir),
             device: Mutex::new(None),
         })
     }
@@ -216,6 +225,19 @@ impl AppCore {
         Ok(boot)
     }
 
+    /// 本の保管場所とその中のパス（書庫の中の本は取り出す。小さければメモリ、大きければ一時領域。S8b）。
+    pub fn book_storage(
+        &self,
+        info: &ReaderInfo,
+    ) -> Result<(Arc<dyn tv_core::storage::Storage>, String)> {
+        tv_core::archive::open_book_at(
+            Path::new(&info.path),
+            info.member.as_deref(),
+            tv_core::archive::MemberLimits::default(),
+            Some(&self.extract),
+        )
+    }
+
     /// 読書位置から最初に出すページと縦の位置（`TERAVIEWER_PAGE` が優先）。
     fn start_of(&self, pos: Option<tv_core::record::ReadingPosition>, n: usize) -> (usize, f64) {
         match (self.env.page, pos.map(|p| p.locator)) {
@@ -241,7 +263,13 @@ impl AppCore {
             password: password.map(str::to_string),
             ..tv_pdf::OpenOptions::default()
         };
-        let doc = match tv_pdf::PdfDoc::open_local(Path::new(&boot.info.path), &opts) {
+        let opened = if boot.info.member.is_some() {
+            self.book_storage(&boot.info)
+                .and_then(|(s, rel)| tv_pdf::PdfDoc::open(s.as_ref(), &rel, &opts))
+        } else {
+            tv_pdf::PdfDoc::open_local(Path::new(&boot.info.path), &opts)
+        };
+        let doc = match opened {
             Ok(d) => Arc::new(d),
             Err(Error::Password(_)) => {
                 boot.pdf = Some(PdfBoot::locked(password.is_some()));
@@ -322,7 +350,15 @@ impl AppCore {
     fn open_epub_reader(&self, row: i64, mut boot: ReaderBoot) -> Result<ReaderBoot> {
         let id = tv_core::bookid::BookId::parse(&boot.info.id)?;
         let (pos, settings) = self.with_lib(|l| Ok((l.position(&id)?, l.settings(&id)?)))?;
-        let book = match epub::open_epub(Path::new(&boot.info.path)) {
+        let opened = if boot.info.member.is_some() {
+            self.book_storage(&boot.info).and_then(|(s, rel)| {
+                tv_core::epub::Epub::open(s, &rel, tv_core::epub::EpubLimits::default())
+                    .map(Arc::new)
+            })
+        } else {
+            epub::open_epub(Path::new(&boot.info.path))
+        };
+        let book = match opened {
             Ok(b) => b,
             Err(e) => {
                 boot.error = Some(crate::strings::core_error(e));
@@ -439,6 +475,7 @@ impl AppCore {
         view_w: f64,
         view_h: f64,
         page_bytes: usize,
+        align: Option<usize>,
     ) -> Result<LayoutDto> {
         let s = self
             .reader
@@ -451,6 +488,7 @@ impl AppCore {
             view_h,
             page_bytes,
             s.probed(),
+            align,
         ))
     }
 
@@ -514,6 +552,13 @@ impl AppCore {
             if let Some(c) = patch.crop {
                 g.crop = Some(c);
             }
+            if let Some(p) = patch.crop_pad {
+                p.validate()?;
+                g.crop_pad = (!p.is_zero()).then_some(p);
+            }
+            if let Some(f) = patch.fill {
+                g.fill = Some(f);
+            }
             g.clone()
         };
         let device = self.device_id()?;
@@ -569,6 +614,7 @@ impl AppCore {
                 kind: e.format.as_str(),
                 pages: e.pages,
                 path: e.path.display().to_string(),
+                member: e.member,
                 opened: now,
             })
         })

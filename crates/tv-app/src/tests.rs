@@ -431,13 +431,17 @@ fn layout_follows_settings_and_window_shape() {
     let row = row_of(&core, "漫画 第10巻");
     let sid = core.open_reader(row).unwrap().sid.unwrap();
     // 自動・横長の窓 → 見開き。表紙は単独、右開きなら画面の左に次のページ
-    let l = core.reader_layout(sid, 1400.0, 900.0, 9 << 20).unwrap();
+    let l = core
+        .reader_layout(sid, 1400.0, 900.0, 9 << 20, None)
+        .unwrap();
     assert_eq!(l.layout, "spread");
     assert_eq!(l.spreads, vec![vec![0], vec![1, 2]]);
     assert_eq!(l.visual, vec![vec![0], vec![2, 1]]);
     assert_eq!((l.arrow_left, l.arrow_right), (1, -1));
     // 自動・縦長の窓 → 単ページ
-    let l = core.reader_layout(sid, 700.0, 900.0, 9 << 20).unwrap();
+    let l = core
+        .reader_layout(sid, 700.0, 900.0, 9 << 20, None)
+        .unwrap();
     assert_eq!((l.layout, l.spreads.len()), ("single", 3));
     // 左開き・表紙を単独にしない・見開きに固定
     let eff = core
@@ -448,12 +452,15 @@ fn layout_follows_settings_and_window_shape() {
                 direction: Some("ltr".into()),
                 cover_single: Some(false),
                 crop: Some(true),
+                ..SettingsPatch::default()
             },
         )
         .unwrap();
     assert_eq!(eff.layout, Some(PageLayout::Spread));
     assert!(eff.crop);
-    let l = core.reader_layout(sid, 700.0, 900.0, 9 << 20).unwrap();
+    let l = core
+        .reader_layout(sid, 700.0, 900.0, 9 << 20, None)
+        .unwrap();
     assert_eq!(l.spreads, vec![vec![0, 1], vec![2]]);
     assert_eq!(l.visual, vec![vec![0, 1], vec![2]]);
     assert_eq!((l.arrow_left, l.arrow_right), (-1, 1));
@@ -495,11 +502,14 @@ fn layout_follows_settings_and_window_shape() {
             direction: ReadingDirection::Rtl,
             cover_single: true,
             crop: false,
+            crop_pad: tv_core::record::CropPad::default(),
+            fill: false,
         },
         1400.0,
         900.0,
         1 << 20,
         true,
+        None,
     );
     assert_eq!((l.layout, l.spreads.len()), ("continuous", 5));
 }
@@ -728,4 +738,189 @@ fn probing_all_pages_fills_dims() {
     assert!(s.probed());
     assert!(s.dims().iter().all(Option::is_some));
     assert_eq!(core.reader.session_by_row(row).unwrap().id, sid);
+}
+
+/// S8b: 窓いっぱい（R-056）とクロップのパッド（R-058）は本ごとに保存し、見開きの 1 ページ送り（R-059）は
+/// 組み合わせの始めを指定して並べ直す。
+#[test]
+fn fill_crop_pad_and_aligned_spreads() {
+    use tv_core::record::CropPad;
+    let t = Tmp::new("reader-s8b");
+    let core = core_with_books(&t);
+    let row = row_of(&core, "漫画 第10巻");
+    let sid = core.open_reader(row).unwrap().sid.unwrap();
+    let eff = core.open_reader(row).unwrap().settings.unwrap();
+    assert!(
+        !eff.fill && eff.crop_pad.is_zero(),
+        "既定は窓いっぱいでなく、パッドなし"
+    );
+    let sid2 = core.reader.session_by_row(row).unwrap().id;
+    let _ = sid;
+    let eff = core
+        .save_settings(
+            sid2,
+            &SettingsPatch {
+                layout: Some("spread".into()),
+                crop: Some(true),
+                crop_pad: Some(CropPad { x: 0.05, y: 0.1 }),
+                fill: Some(true),
+                ..SettingsPatch::default()
+            },
+        )
+        .unwrap();
+    assert!(eff.fill && eff.crop);
+    assert_eq!(eff.crop_pad, CropPad { x: 0.05, y: 0.1 });
+    // 範囲の外は断り、前の値のまま
+    for bad in [
+        CropPad { x: 0.3, y: 0.0 },
+        CropPad { x: 0.0, y: -0.1 },
+        CropPad {
+            x: f64::NAN,
+            y: 0.0,
+        },
+    ] {
+        assert!(
+            core.save_settings(
+                sid2,
+                &SettingsPatch {
+                    crop_pad: Some(bad),
+                    ..SettingsPatch::default()
+                }
+            )
+            .is_err()
+        );
+    }
+    assert_eq!(
+        core.reader.session(sid2).unwrap().effective().crop_pad,
+        CropPad { x: 0.05, y: 0.1 }
+    );
+    // 開き直しても残る
+    core.close_reader_row(row);
+    let b = core.open_reader(row).unwrap();
+    let s = b.settings.unwrap();
+    assert!(s.fill);
+    assert_eq!(s.crop_pad, CropPad { x: 0.05, y: 0.1 });
+    let sid = b.sid.unwrap();
+    // 0 にするとパッドを消す
+    let eff = core
+        .save_settings(
+            sid,
+            &SettingsPatch {
+                crop_pad: Some(CropPad::default()),
+                fill: Some(false),
+                ..SettingsPatch::default()
+            },
+        )
+        .unwrap();
+    assert!(eff.crop_pad.is_zero() && !eff.fill);
+    // 1 ページ送り: 3 ページの本の見開きは [0] [1,2]。0 を始めにすると [0,1] [2]、2 を始めにすると [0] [1] [2]
+    let l = core
+        .reader_layout(sid, 1400.0, 900.0, 9 << 20, None)
+        .unwrap();
+    assert_eq!(l.spreads, vec![vec![0], vec![1, 2]]);
+    let l = core
+        .reader_layout(sid, 1400.0, 900.0, 9 << 20, Some(0))
+        .unwrap();
+    assert_eq!(l.spreads, vec![vec![0, 1], vec![2]]);
+    assert_eq!(l.visual, vec![vec![1, 0], vec![2]], "右開き");
+    let l = core
+        .reader_layout(sid, 1400.0, 900.0, 9 << 20, Some(2))
+        .unwrap();
+    assert_eq!(l.spreads, vec![vec![0], vec![1], vec![2]]);
+    // 範囲の外は無視
+    let l = core
+        .reader_layout(sid, 1400.0, 900.0, 9 << 20, Some(99))
+        .unwrap();
+    assert_eq!(l.spreads, vec![vec![0], vec![1, 2]]);
+}
+
+/// 小さな EPUB 3（題名つき）を作る。
+fn tiny_epub(title: &str) -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let stored =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let opf = format!(
+        r#"<?xml version="1.0" encoding="UTF-8"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="u"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="u">urn:x:{title}</dc:identifier><dc:title>{title}</dc:title><dc:language>en</dc:language></metadata><manifest><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>"#
+    );
+    for (name, data) in [
+        ("mimetype", b"application/epub+zip".to_vec()),
+        ("META-INF/container.xml", br#"<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="c.opf" media-type="application/oebps-package+xml"/></rootfiles></container>"#.to_vec()),
+        ("c.opf", opf.into_bytes()),
+        ("c1.xhtml", br#"<?xml version="1.0" encoding="UTF-8"?><html xmlns="http://www.w3.org/1999/xhtml"><body><p>Inside an archive.</p></body></html>"#.to_vec()),
+    ] {
+        w.start_file(name, stored).unwrap();
+        w.write_all(&data).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+fn zip_of(entries: &[(&str, &[u8])]) -> Vec<u8> {
+    use std::io::Write;
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let o =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    for (n, d) in entries {
+        w.start_file(*n, o).unwrap();
+        w.write_all(d).unwrap();
+    }
+    w.finish().unwrap().into_inner()
+}
+
+/// S8b（R-060）: zip の中の EPUB をライブラリに出し、読書の窓で開ける（小さい本はメモリ、大きい本は一時領域）。
+/// 書籍 ID・読書位置は外の同じ本と同じ。本のフォルダには何も書かない。
+#[test]
+fn epub_inside_a_zip_opens_in_the_reader() {
+    let t = Tmp::new("member-epub");
+    let books = t.0.join("books");
+    std::fs::create_dir_all(&books).unwrap();
+    let e = tiny_epub("Packed Novel");
+    std::fs::write(
+        books.join("pack.zip"),
+        zip_of(&[("novels/packed.epub", &e), ("cover.jpg", &jpeg(60, 90, 9))]),
+    )
+    .unwrap();
+    let data = t.0.join("data");
+    let core = AppCore::open(&data, EnvOverrides::default(), None).unwrap();
+    core.add_folder(&books).unwrap();
+    assert!(core.scan.start(Arc::new(|_| {})));
+    core.scan.wait();
+    let list = core
+        .list_books(&q("all", SortKey::Title, false, None))
+        .unwrap()
+        .books;
+    let titles: Vec<&str> = list.iter().map(|b| b.title.as_str()).collect();
+    assert!(
+        titles.contains(&"Packed Novel") && titles.contains(&"pack"),
+        "{titles:?}"
+    );
+    let row = row_of(&core, "Packed Novel");
+    let boot = core.open_reader(row).unwrap();
+    assert!(boot.error.is_none(), "{:?}", boot.error);
+    assert_eq!(boot.info.member.as_deref(), Some("novels/packed.epub"));
+    assert!(boot.epub.is_some());
+    assert_eq!(boot.page_count, 1);
+    // 本の資源（章の XHTML）を返せる
+    let sess = core.epub.session_by_row(row).unwrap();
+    let ch = sess.epub.spine()[0].path.clone().unwrap();
+    let r = core.epub.answer_now(&format!("/{}/{}", sess.id, ch));
+    assert!(matches!(r, crate::epub::BookResponse::Ok { .. }), "{r:?}");
+    // 表紙: 表紙の無い EPUB なので「表紙なし」（作れないことを覚える）
+    let id = list
+        .iter()
+        .find(|b| b.title == "Packed Novel")
+        .unwrap()
+        .id
+        .clone();
+    assert_eq!(
+        core.covers.answer_now(&format!("/{id}")),
+        CoverResponse::NoCover
+    );
+    // 本のフォルダには何も増えない・小さい本なので一時領域にも書かない
+    assert_eq!(std::fs::read_dir(&books).unwrap().count(), 1);
+    assert_eq!(core.extract.total_bytes(), 0);
+    assert!(
+        core.extract.dir().starts_with(&data),
+        "スクラッチのデータの場所の下"
+    );
 }

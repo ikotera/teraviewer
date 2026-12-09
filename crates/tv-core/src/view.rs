@@ -34,11 +34,25 @@ impl Default for SpreadOptions {
 
 /// 見開きの組み合わせ。各要素は 1〜2 ページの番号（読む順）。全ページを順に 1 回ずつ含む。
 pub fn spreads(dims: &[PageDims], opts: SpreadOptions) -> Vec<Vec<usize>> {
+    spreads_aligned(dims, opts, None)
+}
+
+/// 見開きの組み合わせ（[`spreads`]）で、ページ `align` が組み合わせの最初（読む順）に来るように組み直したもの
+/// （S8b。R-059 の「1 ページ進む／戻る」）。`align` の前のページは同じ決まりで組み、余れば単独にする。
+/// `align` からは表紙の単独の決まりを当てずに 2 ページずつ組む（横長のページの扱いは同じ）。
+pub fn spreads_aligned(
+    dims: &[PageDims],
+    opts: SpreadOptions,
+    align: Option<usize>,
+) -> Vec<Vec<usize>> {
     let n = dims.len();
+    let align = align.filter(|&a| a < n);
     let mut out = Vec::with_capacity(n / 2 + 1);
     let mut i = 0;
     while i < n {
-        let alone = (i == 0 && opts.cover_single) || is_wide(dims[i]);
+        let alone = (i == 0 && opts.cover_single && align != Some(0))
+            || is_wide(dims[i])
+            || align == Some(i + 1);
         if !alone && i + 1 < n && !is_wide(dims[i + 1]) {
             out.push(vec![i, i + 1]);
             i += 2;
@@ -226,6 +240,44 @@ mod tests {
             ),
             vec![vec![0]]
         );
+    }
+
+    #[test]
+    fn aligned_spreads_start_at_the_given_page() {
+        let d = vec![P; 7];
+        let o = SpreadOptions { cover_single: true };
+        // 既定: [0] [1,2] [3,4] [5,6]。2 を組の始めに → [0] [1] [2,3] [4,5] [6]
+        assert_eq!(
+            spreads_aligned(&d, o, Some(2)),
+            vec![vec![0], vec![1], vec![2, 3], vec![4, 5], vec![6]]
+        );
+        // 0 を組の始めに（表紙の単独を当てない）
+        assert_eq!(
+            spreads_aligned(&d, o, Some(0)),
+            vec![vec![0, 1], vec![2, 3], vec![4, 5], vec![6]]
+        );
+        // 既に組の始めなら変わらない・範囲の外は無視
+        assert_eq!(spreads_aligned(&d, o, Some(3)), spreads(&d, o));
+        assert_eq!(spreads_aligned(&d, o, Some(99)), spreads(&d, o));
+        assert_eq!(spreads_aligned(&d, o, None), spreads(&d, o));
+        // 横長のページの後でも組み直せる: 0 表紙, 1 横長, 2..6 縦
+        let d = vec![P, W, P, P, P, P];
+        assert_eq!(
+            spreads(&d, o),
+            vec![vec![0], vec![1], vec![2, 3], vec![4, 5]]
+        );
+        assert_eq!(
+            spreads_aligned(&d, o, Some(3)),
+            vec![vec![0], vec![1], vec![2], vec![3, 4], vec![5]]
+        );
+        // どの位置でも全ページを順に 1 回ずつ含み、align が組の始め
+        let d: Vec<PageDims> = (0..30).map(|i| if i % 7 == 3 { W } else { P }).collect();
+        for a in 0..30 {
+            let sp = spreads_aligned(&d, o, Some(a));
+            let flat: Vec<usize> = sp.iter().flatten().copied().collect();
+            assert_eq!(flat, (0..30).collect::<Vec<_>>());
+            assert!(sp.iter().any(|s| s[0] == a), "align={a}");
+        }
     }
 
     #[test]

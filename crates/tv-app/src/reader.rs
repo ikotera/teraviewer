@@ -193,12 +193,14 @@ impl Session {
             direction: s.direction.unwrap_or(self.defaults.direction),
             cover_single: s.cover_single.unwrap_or(self.defaults.cover_single),
             crop: s.crop.unwrap_or(self.defaults.crop),
+            crop_pad: s.crop_pad.unwrap_or_default(),
+            fill: s.fill.unwrap_or(false),
         }
     }
 }
 
 /// 既定を当てた表示設定（`layout` の `None` は自動）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub struct EffectiveSettings {
     /// 並べ方（`None` は自動: 窓が横長なら見開き）。
     pub layout: Option<PageLayout>,
@@ -208,6 +210,10 @@ pub struct EffectiveSettings {
     pub cover_single: bool,
     /// 余白の自動削除。
     pub crop: bool,
+    /// 余白の自動削除のときに足す白いパッド（S8b。R-058。中身の大きさに対する割合）。
+    pub crop_pad: tv_core::record::CropPad,
+    /// 窓いっぱいに表示する（S8b。R-056）。
+    pub fill: bool,
 }
 
 /// 画面が求めた並べ方の計算の結果。
@@ -240,6 +246,8 @@ fn layout_name(l: PageLayout) -> &'static str {
 }
 
 /// 並べ方を計算する（純粋な関数。窓の大きさは CSS の画素、`page_bytes` は 1 ページの画像のバイト数の見積もり）。
+///
+/// `align`（S8b。R-059 の 1 ページ送り）は、見開きでそのページを組み合わせの最初にする（[`view::spreads_aligned`]）。
 pub fn compute_layout(
     dims: &[PageDims],
     eff: EffectiveSettings,
@@ -247,14 +255,16 @@ pub fn compute_layout(
     view_h: f64,
     page_bytes: usize,
     probed: bool,
+    align: Option<usize>,
 ) -> LayoutDto {
     let layout = view::effective_layout(eff.layout, view_w, view_h);
     let spreads = match layout {
-        PageLayout::Spread => view::spreads(
+        PageLayout::Spread => view::spreads_aligned(
             dims,
             SpreadOptions {
                 cover_single: eff.cover_single,
             },
+            align,
         ),
         _ => view::singles(dims.len()),
     };

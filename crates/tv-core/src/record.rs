@@ -127,6 +127,12 @@ pub struct BookSettings {
     /// EPUB の本文の文字の設定の、この本だけの上書き（S8a。R-054。無い項目は言語ごとの既定・アプリの既定に従う）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<TextPrefs>,
+    /// 余白の自動削除のときに中身の周りに足す白いパッド（S8b。R-058。画像・PDF）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crop_pad: Option<CropPad>,
+    /// 窓いっぱいに表示するか（S8b。R-056。連続スクロールは窓の幅、ページは 1〜2 ページの全体を窓に合わせる）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<bool>,
     /// 更新時刻。
     #[serde(default)]
     pub updated_at: i64,
@@ -151,6 +157,38 @@ pub struct TextPrefs {
     /// 余白（左右の CSS の画素。上下はこれに 8 を足す。0〜160）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub margin: Option<f64>,
+}
+
+/// 余白の自動削除のときに足す白いパッド（S8b。R-058）。中身（余白を除いた範囲）の幅・高さに対する割合で、
+/// `x` は左右のそれぞれ、`y` は上下のそれぞれに足す（`0.05` なら幅の 5% ずつ）。
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, Default)]
+pub struct CropPad {
+    /// 左右（それぞれ）。0〜[`MAX_CROP_PAD`]。
+    #[serde(default)]
+    pub x: f64,
+    /// 上下（それぞれ）。0〜[`MAX_CROP_PAD`]。
+    #[serde(default)]
+    pub y: f64,
+}
+
+/// パッドの割合の上限（中身の 25%）。
+pub const MAX_CROP_PAD: f64 = 0.25;
+
+impl CropPad {
+    /// 値を確かめる（0〜[`MAX_CROP_PAD`] の有限の数）。
+    pub fn validate(&self) -> Result<()> {
+        for (v, what) in [(self.x, "左右"), (self.y, "上下")] {
+            if !(v.is_finite() && (0.0..=MAX_CROP_PAD).contains(&v)) {
+                return Err(Error::Corrupt(format!("パッド（{what}）が範囲の外: {v}")));
+            }
+        }
+        Ok(())
+    }
+
+    /// パッドが無いか。
+    pub fn is_zero(&self) -> bool {
+        self.x == 0.0 && self.y == 0.0
+    }
 }
 
 /// フォントのファミリー名の長さの上限（文字）。
@@ -371,6 +409,9 @@ impl BookSettings {
         if let Some(t) = &self.text {
             t.validate()?;
         }
+        if let Some(p) = &self.crop_pad {
+            p.validate()?;
+        }
         Ok(())
     }
 
@@ -392,6 +433,8 @@ impl BookSettings {
             && self.crop == other.crop
             && self.cover_single == other.cover_single
             && self.text == other.text
+            && self.crop_pad == other.crop_pad
+            && self.fill == other.fill
     }
 }
 
@@ -659,6 +702,31 @@ mod tests {
         let q: ReadingPosition = serde_json::from_str(json).expect("json");
         assert!(q.validate().is_ok());
         assert_eq!(serde_json::to_string(&q).expect("json"), json);
+    }
+
+    #[test]
+    fn crop_pad_and_fill_round_trip_and_validate() {
+        // S8b: 前の版の記録（パッド・窓いっぱいが無い）も読め、足した項目は書き戻せる
+        let old = r#"{"crop":true,"updated_at":3,"device":"abcd"}"#;
+        let s: BookSettings = serde_json::from_str(old).expect("json");
+        assert_eq!(s.crop_pad, None);
+        assert_eq!(s.fill, None);
+        assert_eq!(serde_json::to_string(&s).expect("json"), old);
+        let mut s2 = s.clone();
+        s2.crop_pad = Some(CropPad { x: 0.05, y: 0.1 });
+        s2.fill = Some(true);
+        assert!(s2.validate().is_ok());
+        assert!(!s2.same_values(&s));
+        let back: BookSettings =
+            serde_json::from_str(&serde_json::to_string(&s2).expect("json")).expect("json");
+        assert_eq!(back, s2);
+        for bad in [-0.01, 0.26, f64::NAN, f64::INFINITY] {
+            s2.crop_pad = Some(CropPad { x: bad, y: 0.0 });
+            assert!(s2.validate().is_err(), "x={bad}");
+            s2.crop_pad = Some(CropPad { x: 0.0, y: bad });
+            assert!(s2.validate().is_err(), "y={bad}");
+        }
+        assert!(CropPad::default().is_zero());
     }
 
     #[test]

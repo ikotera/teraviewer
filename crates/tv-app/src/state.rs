@@ -544,6 +544,9 @@ pub struct EnvOverrides {
     /// PDF の読書の窓の確認用の指定（`TERAVIEWER_PDF=toc=1,search=語,hit=0,sel=0:3:15,annot=1,link=1,goto=iv,pw=…`。
     /// 画面の JS（ui/pdf.js）が読む。確認・計測用。docs/steps/S8.md）。
     pub pdf: Option<String>,
+    /// 画像・PDF の読書の窓の確認用の指定（`TERAVIEWER_READER=fill=1,pad=5:10,padpop=1,shift=1,uitest=1`。
+    /// 画面の JS（ui/reader.js）が読む。確認用。docs/steps/S8b.md）。
+    pub reader: Option<String>,
 }
 
 impl EnvOverrides {
@@ -625,6 +628,7 @@ impl EnvOverrides {
                 .map(|v| v as usize),
             epub: s("TERAVIEWER_EPUB"),
             pdf: s("TERAVIEWER_PDF"),
+            reader: s("TERAVIEWER_READER"),
         }
     }
 

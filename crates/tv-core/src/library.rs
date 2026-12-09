@@ -17,6 +17,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::archive::{self, ExtractCache, MemberLimits, member_key, split_member_key};
 use crate::bookid::{self, BookId};
 use crate::device::DeviceInfo;
 use crate::error::{Error, Result};
@@ -38,7 +39,11 @@ pub const COVERS_DIR: &str = "covers";
 
 /// スキーマの移行。`MIGRATIONS[i]` は版 `i` から `i + 1` への SQL。足すときは末尾に足すだけにし、
 /// 既にある SQL は変えない（配った後のデータベースと食い違うため）。
-pub const MIGRATIONS: &[&str] = &[SCHEMA_V1];
+pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2];
+
+/// 版 2（S8b。R-060）: 書庫の中の EPUB・PDF を本にするので、前の版で読んだ zip・rar を次の走査で 1 回だけ読み直す
+/// （更新時刻を消すと差分の比べで「変わった」になる）。表は変えない。
+const SCHEMA_V2: &str = "UPDATE books SET mtime = NULL WHERE kind IN ('zip', 'rar');";
 
 const SCHEMA_V1: &str = r#"
 CREATE TABLE folders (
@@ -156,8 +161,10 @@ pub struct BookEntry {
     pub folder_id: i64,
     /// 絶対パス。
     pub path: PathBuf,
-    /// フォルダの中の相対パス（`/` 区切り、見つけたときの名前のまま）。
+    /// フォルダの中の相対パス（`/` 区切り、見つけたときの名前のまま）。書庫の中の本は `<書庫>//<項目>`。
     pub rel_path: String,
+    /// 書庫の中の本なら、書庫の中の名前（S8b。R-060。このとき `path` は書庫のパス）。
+    pub member: Option<String>,
     /// 種類。
     pub format: BookFormat,
     /// 題名（無ければファイル名）。
@@ -238,6 +245,10 @@ pub struct ScanOptions<'a> {
     pub max_depth: usize,
     /// 1 つのフォルダで見る項目の数の上限（ファイルとフォルダの合計）。
     pub max_entries: usize,
+    /// 書庫の中の本の上限（S8b。R-060）。
+    pub members: MemberLimits,
+    /// 書庫の中の大きな本を取り出す一時領域（無ければメモリに読む）。
+    pub extract: Option<&'a ExtractCache>,
 }
 
 impl Default for ScanOptions<'_> {
@@ -246,6 +257,8 @@ impl Default for ScanOptions<'_> {
             pdf: None,
             max_depth: 16,
             max_entries: 1_000_000,
+            members: MemberLimits::default(),
+            extract: None,
         }
     }
 }
@@ -364,6 +377,11 @@ const SKIP_DIRS: [&str; 5] = [
 fn ext_of(name: &str) -> Option<String> {
     let (_, ext) = name.rsplit_once('.')?;
     Some(ext.to_ascii_lowercase())
+}
+
+/// 書庫の拡張子か（中の EPUB・PDF を探す。S8b）。
+fn is_archive_ext(name: &str) -> bool {
+    matches!(ext_of(name).as_deref(), Some("zip" | "cbz" | "rar" | "cbr"))
 }
 
 fn format_from_ext(name: &str) -> BookFormat {
@@ -533,12 +551,21 @@ impl Library {
             return Ok(report);
         };
         report.found = candidates.len();
-        let seen: HashSet<&str> = candidates.iter().map(|c| c.key.as_str()).collect();
+        let mut seen: HashSet<String> = candidates.iter().map(|c| c.key.clone()).collect();
         let by_key: HashMap<&str, &Row> = rows.iter().map(|r| (r.rel_key.as_str(), r)).collect();
-        // この走査で「見つからない」になる行（動いた本の行き先を探すのに使う）
+        // 書庫の中の本の行（書庫の相対パスごと。S8b）
+        let mut member_rows: HashMap<&str, Vec<&Row>> = HashMap::new();
+        for r in &rows {
+            if let Some((a, _)) = split_member_key(&r.rel_key) {
+                member_rows.entry(a).or_default().push(r);
+            }
+        }
+        // この走査で「見つからない」になる行（動いた本の行き先を探すのに使う）。書庫がまだある書庫の中の本は除く
+        // （書庫を読み直して同じ項目を見つけたら、その行をそのまま使う）
         let mut vanishing: HashMap<String, Vec<i64>> = HashMap::new();
         for r in &rows {
-            if !seen.contains(r.rel_key.as_str()) {
+            let archive_still = split_member_key(&r.rel_key).is_some_and(|(a, _)| seen.contains(a));
+            if !seen.contains(r.rel_key.as_str()) && !archive_still {
                 vanishing.entry(r.book_id.clone()).or_default().push(r.id);
             }
         }
@@ -557,18 +584,49 @@ impl Library {
                 current: &c.rel,
             });
             let existing = by_key.get(c.key.as_str()).copied();
-            if let Some(r) = existing
-                && r.size == to_i64(c.size)
-                && r.mtime == c.mtime
-            {
-                report.unchanged += 1;
-                if r.missing {
-                    self.conn.execute(
-                        "UPDATE books SET missing = 0, rel_path = ?2 WHERE id = ?1",
-                        params![r.id, c.rel],
-                    )?;
+            let members = member_rows.get(c.key.as_str());
+            let own_unchanged =
+                existing.is_some_and(|r| r.size == to_i64(c.size) && r.mtime == c.mtime);
+            // 画像の無い書庫（中の EPUB・PDF だけが本）は書庫の行が無いので、中の本の行の更新時刻（書庫の更新時刻）で比べる
+            let container_unchanged = existing.is_none()
+                && c.mtime.is_some()
+                && members.is_some_and(|v| !v.is_empty() && v.iter().all(|r| r.mtime == c.mtime));
+            if own_unchanged || container_unchanged {
+                if let Some(r) = existing {
+                    report.unchanged += 1;
+                    if r.missing {
+                        self.conn.execute(
+                            "UPDATE books SET missing = 0, rel_path = ?2 WHERE id = ?1",
+                            params![r.id, c.rel],
+                        )?;
+                    }
+                } else {
+                    report.found -= 1;
+                }
+                for r in members.into_iter().flatten().filter(|r| r.mtime == c.mtime) {
+                    seen.insert(r.rel_key.clone());
+                    report.found += 1;
+                    report.unchanged += 1;
+                    if r.missing {
+                        self.conn
+                            .execute("UPDATE books SET missing = 0 WHERE id = ?1", params![r.id])?;
+                    }
                 }
                 continue;
+            }
+            // 書庫なら、中の EPUB・PDF を先に読む（S8b。R-060）
+            let mut container = 0;
+            if c.dir_format.is_none() && is_archive_ext(&c.rel) {
+                container = self.scan_members(
+                    folder,
+                    &storage,
+                    c,
+                    &by_key,
+                    &mut vanishing,
+                    opts,
+                    &mut report,
+                    &mut seen,
+                )?;
             }
             self.scan_one(
                 folder,
@@ -578,6 +636,7 @@ impl Library {
                 &mut vanishing,
                 opts,
                 &mut report,
+                container > 0,
             )?;
             // 一定の数ごとに確定する（中止しても途中までは残り、画面の読み手を長く待たせない）
             if i % 200 == 199 {
@@ -652,6 +711,7 @@ impl Library {
         vanishing: &mut HashMap<String, Vec<i64>>,
         opts: &ScanOptions<'_>,
         report: &mut ScanReport,
+        container: bool,
     ) -> Result<()> {
         let mut error: Option<String> = None;
         let format = match c.dir_format {
@@ -679,6 +739,15 @@ impl Library {
         let info = if error.is_none() {
             match inspect::inspect(storage.clone(), &c.rel, format, opts.pdf) {
                 Ok(i) => Some(i),
+                // 画像の無い書庫で、中の EPUB・PDF を本にした: 書庫そのものは本にしない（S8b。R-060）
+                Err(Error::Empty) if container => {
+                    if let Some(r) = existing {
+                        self.conn
+                            .execute("DELETE FROM books WHERE id = ?1", params![r.id])?;
+                    }
+                    report.found = report.found.saturating_sub(1);
+                    return Ok(());
+                }
                 Err(e) => {
                     error = Some(e.to_string());
                     None
@@ -695,12 +764,140 @@ impl Library {
             &c.rel,
             &quick,
             existing.map(|r| r.id),
+            opts,
             report,
         )?;
         let title = info
             .as_ref()
             .and_then(|i| i.title.clone())
             .unwrap_or_else(|| title_from_path(&c.rel, c.dir_format.is_some()));
+        self.store_row(
+            folder, c, existing, vanishing, format, &quick, &book_id, full, info, title, error,
+            report,
+        )
+    }
+
+    /// 書庫の中の EPUB・PDF を読んで行にする（S8b。R-060）。本にした項目の数を返す（書庫でなければ 0）。
+    #[allow(clippy::too_many_arguments)]
+    fn scan_members(
+        &self,
+        folder: &Folder,
+        storage: &Arc<dyn Storage>,
+        c: &Candidate,
+        by_key: &HashMap<&str, &Row>,
+        vanishing: &mut HashMap<String, Vec<i64>>,
+        opts: &ScanOptions<'_>,
+        report: &mut ScanReport,
+        seen: &mut HashSet<String>,
+    ) -> Result<usize> {
+        if !matches!(
+            inspect::detect_format(storage.as_ref(), &c.rel),
+            Ok(Some(BookFormat::Zip | BookFormat::Rar))
+        ) {
+            return Ok(0);
+        }
+        // 読めない書庫は、書庫の行（scan_one）に理由を残す
+        let Ok(members) = archive::list_members(storage.as_ref(), &c.rel, opts.members) else {
+            return Ok(0);
+        };
+        for m in &members {
+            let rel = member_key(&c.rel, &m.name);
+            let mc = Candidate {
+                key: nfc(&rel),
+                rel,
+                size: m.size,
+                // 書庫の中の本の行には書庫の更新時刻を入れる（書庫が変わったら読み直す）
+                mtime: c.mtime,
+                dir_format: None,
+            };
+            seen.insert(mc.key.clone());
+            report.found += 1;
+            let existing = by_key.get(mc.key.as_str()).copied();
+            let opened = archive::open_member(
+                storage.as_ref(),
+                &c.rel,
+                &m.name,
+                opts.members,
+                opts.extract,
+            )
+            .and_then(|x| x.storage());
+            let (st, inner) = match opened {
+                Ok(v) => v,
+                Err(e) => {
+                    report.errors.push((mc.rel.clone(), e.to_string()));
+                    continue;
+                }
+            };
+            let mut error: Option<String> = None;
+            let format = match inspect::detect_format(st.as_ref(), &inner) {
+                Ok(Some(f @ (BookFormat::Epub | BookFormat::Pdf))) => f,
+                Ok(_) => {
+                    error = Some("本の形式を判定できない".into());
+                    m.format
+                }
+                Err(e) => {
+                    error = Some(e.to_string());
+                    m.format
+                }
+            };
+            let quick = match bookid::quick_id(st.as_ref(), &inner) {
+                Ok(q) => q,
+                Err(e) => {
+                    report.errors.push((mc.rel.clone(), e.to_string()));
+                    continue;
+                }
+            };
+            let info = if error.is_none() {
+                match inspect::inspect(Arc::clone(&st), &inner, format, opts.pdf) {
+                    Ok(i) => Some(i),
+                    Err(e) => {
+                        error = Some(e.to_string());
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            if let Some(e) = &error {
+                report.errors.push((mc.rel.clone(), e.clone()));
+            }
+            let (book_id, full) = self.resolve_id(
+                st.as_ref(),
+                &inner,
+                &quick,
+                existing.map(|r| r.id),
+                opts,
+                report,
+            )?;
+            let title = info
+                .as_ref()
+                .and_then(|i| i.title.clone())
+                .unwrap_or_else(|| title_from_path(&m.name, false));
+            self.store_row(
+                folder, &mc, existing, vanishing, format, &quick, &book_id, full, info, title,
+                error, report,
+            )?;
+        }
+        Ok(members.len())
+    }
+
+    /// 読んだ本を行に書く（新しく加える・読み直した行を更新する・動いた本の行をつなぐ）。
+    #[allow(clippy::too_many_arguments)]
+    fn store_row(
+        &self,
+        folder: &Folder,
+        c: &Candidate,
+        existing: Option<&Row>,
+        vanishing: &mut HashMap<String, Vec<i64>>,
+        format: BookFormat,
+        quick: &BookId,
+        book_id: &BookId,
+        full: Option<BookId>,
+        info: Option<inspect::BookInfo>,
+        title: String,
+        error: Option<String>,
+        report: &mut ScanReport,
+    ) -> Result<()> {
         let authors = info
             .as_ref()
             .filter(|i| !i.authors.is_empty())
@@ -782,6 +979,7 @@ impl Library {
         rel: &str,
         quick: &BookId,
         this_row: Option<i64>,
+        opts: &ScanOptions<'_>,
         report: &mut ScanReport,
     ) -> Result<(BookId, Option<BookId>)> {
         let mut st = self.conn.prepare(
@@ -803,7 +1001,7 @@ impl Library {
         for (id, fpath, orel, obook, ofull) in others {
             let full = match ofull.and_then(|f| BookId::parse(&f).ok()) {
                 Some(f) => f,
-                None => match bookid::full_id(&LocalStorage::new(&fpath), &orel) {
+                None => match full_id_at(Path::new(&fpath), &orel, opts) {
                     Ok(f) => {
                         self.conn.execute(
                             "UPDATE books SET full_id = ?2 WHERE id = ?1",
@@ -1376,11 +1574,16 @@ fn entry_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<BookEntry> {
             Box::new(Error::Corrupt(m)),
         )
     };
+    let (path, member) = match split_member_key(&rel) {
+        Some((a, m)) => (Path::new(&folder).join(a), Some(m.to_string())),
+        None => (Path::new(&folder).join(&rel), None),
+    };
     Ok(BookEntry {
         row: r.get(0)?,
         book_id: BookId::parse(&book_id).map_err(|e| bad(1, e.to_string()))?,
         folder_id: r.get(2)?,
-        path: Path::new(&folder).join(&rel),
+        path,
+        member,
         rel_path: rel,
         format: BookFormat::parse(&kind).ok_or_else(|| bad(5, format!("種類: {kind}")))?,
         title: r.get(6)?,
@@ -1396,6 +1599,19 @@ fn entry_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<BookEntry> {
         error: r.get(14)?,
         progress: r.get(15)?,
     })
+}
+
+/// フォルダの中の本（書庫の中の本は取り出して）の全体の ID。
+fn full_id_at(folder: &Path, rel: &str, opts: &ScanOptions<'_>) -> Result<BookId> {
+    let st = LocalStorage::new(folder);
+    match split_member_key(rel) {
+        Some((a, m)) => {
+            let x = archive::open_member(&st, a, m, opts.members, opts.extract)?;
+            let (s, r) = x.storage()?;
+            bookid::full_id(s.as_ref(), &r)
+        }
+        None => bookid::full_id(&st, rel),
+    }
 }
 
 /// フォルダをたどって本の候補を集める。中止されたら `None`。

@@ -375,3 +375,34 @@ fn pdf_dates_are_formatted() {
     assert_eq!(pdf::format_pdf_date("D:20261209"), "2026-12-09");
     assert_eq!(pdf::format_pdf_date("yesterday"), "yesterday");
 }
+
+/// S8b（R-060）: zip・rar の中の PDF も同じ読書の窓で開いて描ける。大きい本（ここでは上限を小さくして）は
+/// アプリの一時領域（スクラッチのデータの場所の下）に取り出す。
+#[test]
+fn pdf_inside_a_zip_opens_and_renders() {
+    use std::io::Write;
+    if !pdfium() {
+        return;
+    }
+    let t = Tmp::new("member");
+    let pdf_bytes = testpdf::build(&sample());
+    let mut w = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let o = zip::write::SimpleFileOptions::default();
+    w.start_file("docs/inside.pdf", o).unwrap();
+    w.write_all(&pdf_bytes).unwrap();
+    let zipped = w.finish().unwrap().into_inner();
+    let core = library_with(&t, &[("bundle.zip", zipped)]);
+    let row = row_of(&core, "inside.pdf");
+    let boot = core.open_reader(row).unwrap();
+    assert!(boot.error.is_none(), "{:?}", boot.error);
+    assert_eq!(boot.info.member.as_deref(), Some("docs/inside.pdf"));
+    assert_eq!(boot.page_count, 4);
+    let sid = boot.sid.unwrap();
+    let r = core
+        .reader
+        .answer_now(&format!("/{sid}/0"), Some("w=300&h=400&fmt=rgba"));
+    assert!(matches!(r, PageResponse::Image { .. }), "{r:?}");
+    // 大きな本の扱い（一時領域に取り出す）は tv-core の archive の試験で確かめる。ここでは置き場所だけ
+    assert!(core.extract.dir().starts_with(&t.0));
+    assert_eq!(std::fs::read_dir(t.0.join("books")).unwrap().count(), 1);
+}
