@@ -504,6 +504,7 @@ fn layout_follows_settings_and_window_shape() {
             crop: false,
             crop_pad: tv_core::record::CropPad::default(),
             fill: false,
+            adjust: None,
         },
         1400.0,
         900.0,
@@ -923,4 +924,138 @@ fn epub_inside_a_zip_opens_in_the_reader() {
         core.extract.dir().starts_with(&data),
         "スクラッチのデータの場所の下"
     );
+}
+
+#[test]
+fn adjust_is_saved_per_book_and_applied_to_page_requests() {
+    use tv_core::adjust::{ImageAdjust, Mono};
+    let t = Tmp::new("adjust");
+    let core = core_with_books(&t);
+    let row = row_of(&core, "漫画 第10巻");
+    let sid = core.open_reader(row).unwrap().sid.unwrap();
+    // 保存: 本ごとの表示設定に入り、既定を当てた設定に出る
+    let a = ImageAdjust {
+        contrast: 30,
+        white: 60,
+        mono: Mono::Gray,
+        ..Default::default()
+    };
+    let patch = SettingsPatch {
+        adjust: Some(a),
+        ..Default::default()
+    };
+    let eff = core.save_settings(sid, &patch).unwrap();
+    assert_eq!(eff.adjust, Some(a));
+    let id = tv_core::bookid::BookId::parse(&core.open_reader(row).unwrap().info.id).unwrap();
+    // 開き直しても残る（別の窓の本でも同じ本の設定）
+    let sid2 = core.open_reader(row).unwrap().sid.unwrap();
+    assert_eq!(
+        core.reader.session(sid2).unwrap().effective().adjust,
+        Some(a)
+    );
+    let _ = id;
+    // 範囲の外は断る。すべて 0 は補正を消す
+    let bad = SettingsPatch {
+        adjust: Some(ImageAdjust {
+            brightness: 200,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    assert!(core.save_settings(sid, &bad).is_err());
+    let zero = SettingsPatch {
+        adjust: Some(ImageAdjust::default()),
+        ..Default::default()
+    };
+    assert_eq!(core.save_settings(sid, &zero).unwrap().adjust, None);
+    // ページの要求の adj=: 白黒（2 値）にすると画素は 0 か 255 だけ
+    let px = |q: &str| -> Vec<u8> {
+        match core.reader.answer_now(&format!("/{sid}/1"), Some(q)) {
+            PageResponse::Image { body, .. } => body[16..].to_vec(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let plain = px("w=60&h=90");
+    assert!(
+        plain.chunks_exact(4).any(|p| p[0] != 0 && p[0] != 255),
+        "元は中間の色がある"
+    );
+    let bw = px("w=60&h=90&adj=0,0,0,0,0,0,0,0,2");
+    assert!(
+        bw.chunks_exact(4)
+            .all(|p| (p[0] == 0 || p[0] == 255) && p[0] == p[1] && p[1] == p[2])
+    );
+    let comma = px("w=60&h=90&adj=0%2C0%2C0%2C0%2C0%2C0%2C0%2C0%2C2");
+    assert_eq!(bw, comma, "逃がした , も読む");
+    // 形の違う adj は 400
+    for q in ["w=60&h=90&adj=1,2", "w=60&h=90&adj=a,0,0,0,0,0,0,0,0"] {
+        assert_eq!(
+            core.reader
+                .answer_now(&format!("/{sid}/1"), Some(q))
+                .status(),
+            400,
+            "{q}"
+        );
+    }
+    let r = parse_request("/3/7", Some("w=8&h=8&adj=-5,10,0,0,0,40,0,0,1")).unwrap();
+    assert_eq!(
+        (
+            r.adjust.brightness,
+            r.adjust.contrast,
+            r.adjust.sharpen,
+            r.adjust.mono
+        ),
+        (-5, 10, 40, Mono::Gray)
+    );
+    assert!(
+        parse_request("/3/7", Some("w=8&h=8"))
+            .unwrap()
+            .adjust
+            .is_identity()
+    );
+}
+
+#[test]
+fn queue_drops_requests_made_before_the_adjustment_changed() {
+    let order = Arc::new(Mutex::new(Vec::new()));
+    let svc = ReaderService::with_workers(1);
+    let src = Arc::new(SlowSource {
+        n: 100,
+        order: Arc::clone(&order),
+    });
+    let id = tv_core::bookid::BookId::parse("q1-00000000000000000000000000000002").unwrap();
+    let sess = svc.open_session(1, id, src, Default::default(), 0);
+    let (tx, rx) = mpsc::channel::<(usize, String, u16)>();
+    let ask = |page: usize, seq: u64, adj: &str| {
+        let tx = tx.clone();
+        let tag = adj.to_string();
+        svc.request(
+            &format!("/{}/{page}", sess.id),
+            Some(&format!("w=10&h=10&cur=1&lo=0&hi=5&seq={seq}&adj={adj}")),
+            Box::new(move |r: PageResponse| {
+                let _ = tx.send((page, tag, r.status()));
+            }),
+        );
+    };
+    // 0 を描いている間に、スライダーを動かして 3 回同じページを求める: 最後の補正だけを描く
+    ask(0, 1, "0,10,0,0,0,0,0,0,0");
+    std::thread::sleep(Duration::from_millis(10));
+    ask(1, 2, "0,20,0,0,0,0,0,0,0");
+    ask(1, 3, "0,30,0,0,0,0,0,0,0");
+    ask(1, 4, "0,40,0,0,0,0,0,0,0");
+    let got: Vec<(usize, String, u16)> = (0..4)
+        .map(|_| rx.recv_timeout(Duration::from_secs(10)).unwrap())
+        .collect();
+    let drawn: Vec<&str> = got
+        .iter()
+        .filter(|(p, _, s)| *p == 1 && *s == 200)
+        .map(|(_, a, _)| a.as_str())
+        .collect();
+    assert_eq!(drawn, vec!["0,40,0,0,0,0,0,0,0"], "{got:?}");
+    assert_eq!(
+        got.iter().filter(|(_, _, s)| *s == 409).count(),
+        2,
+        "{got:?}"
+    );
+    assert_eq!(*order.lock().unwrap(), vec![0, 1]);
 }

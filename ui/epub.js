@@ -72,7 +72,7 @@ function startEpub() {
   if (dbg.clock) E.prefs.clock = dbg.clock === '1';
   if (dbg.bookcss) E.prefs.book_css = dbg.bookcss === '1';
   const pathIndex = new Map(E.spine.map((s, i) => [s.path, i]));
-  const M = { flips: 0, hits: 0, misses: 0, dom: [], paint: [], missWait: [], cross: [], pendingFlip: null, crossStart: null, loads: [] };
+  const M = { flips: 0, hits: 0, misses: 0, dom: [], paint: [], missWait: [], cross: [], pendingFlip: null, crossStart: null, loads: [], hlPaint: [] };
 
   $('ereader').hidden = false;
   $('e-title').textContent = B.title || '';
@@ -228,6 +228,7 @@ function startEpub() {
       await Promise.race([Promise.all([d.fonts ? d.fonts.ready : null, imagesLoaded(d)]), sleep(1500)]);
       if (this.fixed) await this.measureFixed();
       this.measure();
+      if (HL.loaded) paintHighlights(this); // ハイライト（S9）: CFI を DOM の範囲に戻して塗る
       this.loadMs = performance.now() - t0;
       M.loads.push({ c: this.c, fetch: +(tFetch - t0).toFixed(1), total: +this.loadMs.toFixed(1) });
       // 画像・フォントが後から来て大きさが変わったら、位置を保って割り直す
@@ -264,6 +265,7 @@ function startEpub() {
       if (this.fixed) {
         css += `html, body { overflow: hidden !important; }\n`;
         css += `::selection { background: rgba(10, 100, 220, .3); }\n`;
+        css += HlCore.epubCss(themeName() === 'dark', hlExtraColors()); // ハイライト（S9）
         st.textContent = css;
         return;
       }
@@ -319,6 +321,7 @@ function startEpub() {
       css += `::selection { background: rgba(10, 100, 220, .3); }\n`;
       css += `::highlight(tv-search) { background-color: rgba(255, 190, 0, .55); color: inherit; }\n`;
       css += `::highlight(tv-search-cur) { background-color: rgba(255, 140, 0, .85); color: #000; }\n`;
+      css += HlCore.epubCss(themeName() === 'dark', hlExtraColors()); // ハイライト（S9。R-028）
       st.textContent = css;
     }
 
@@ -441,7 +444,9 @@ function startEpub() {
       const d = this.doc;
       d.addEventListener('keydown', onKey);
       // 本文を押したら表示の設定のパネルを閉じる（iframe の中のクリックは親の文書に届かない。R-051）
-      d.addEventListener('mousedown', () => { if (!$('e-prefs').hidden) togglePrefs(false); }, true);
+      d.addEventListener('mousedown', () => { if (!$('e-prefs').hidden) togglePrefs(false); TvHL.close(); TvHL.closeNote(true); }, true);
+      // 文字を選び終えたら、ハイライトの色の浮き窓を出す（S9。ブックと同じ）
+      d.addEventListener('mouseup', (e) => { if (e.button === 0) setTimeout(() => onSelectionEnd(this), 0); });
       d.addEventListener('click', (e) => onDocClick(this, e), true);
       d.addEventListener('copy', (e) => onCopy(this, e));
       d.addEventListener('wheel', (e) => onWheel(e, this), { passive: false });
@@ -1377,6 +1382,9 @@ function startEpub() {
     const sel = d.getSelection();
     if (sel && !sel.isCollapsed) return;
     if (!$('e-note').hidden) { closeNote(); return; }
+    // ハイライトの上を押したら、色の変更・メモ・削除の浮き窓（S9）
+    const hit = hlAtPoint(v, e.clientX, e.clientY);
+    if (hit) { e.preventDefault(); openHlEdit(hit.h, v, hit.r); return; }
     const r = v.iframe.getBoundingClientRect();
     const x = (r.left + e.clientX * (v.fixed ? scaleOf(v) : 1) - stage.getBoundingClientRect().left) / Math.max(1, stage.clientWidth);
     const L = rtl() ? 1 : -1;
@@ -1597,6 +1605,239 @@ function startEpub() {
   }
   window.__tvEpub = { selectionCfi, wordAt, state: () => ({ c: E.c, p: E.p, geom: E.geom, views: E.views.map((v) => ({ c: v.c, pages: v.pages })) }) };
 
+  // ------------------------------------------------------------ ハイライトとメモ（S9。R-028。参照アプリ: ブック）
+  // 保存は Rust（S4 の形式。CFI の範囲・色・メモ・抜き書き。本のファイルには書かない）。描くのは CSS Custom Highlight
+  // （::highlight）: CFI を章の文書の DOM の範囲に戻して色ごとの Highlight に入れる。ページ割り・文字の大きさ・行間は
+  // DOM を変えないので、範囲はそのまま正しい所に描かれる。縦横の切替・連続スクロールでは章の iframe を作り直すので、
+  // 読み込んだときに塗り直す（View.load）。DOM に要素を足さないので、本文の CFI・検索の位置もずれない。
+
+  const HL = { list: [], byChapter: new Map(), loaded: false, focus: null, pending: null };
+
+  function hlReindex() {
+    HL.byChapter = new Map();
+    for (const h of HL.list) {
+      if (!h.anchor || h.anchor.kind !== 'epub') continue;
+      const c = HlCore.chapterOf(h.anchor.cfi);
+      if (!HL.byChapter.has(c)) HL.byChapter.set(c, []);
+      HL.byChapter.get(c).push(h);
+    }
+  }
+  /** ほかの端末が書いた `#rrggbb` の色（その色の ::highlight の規則を足す） */
+  function hlExtraColors() {
+    const out = new Set();
+    for (const h of HL.list) if (!HlCore.ALL.includes(h.color)) out.add(h.color);
+    return [...out];
+  }
+  async function loadHighlights() {
+    const t0 = performance.now();
+    try {
+      HL.list = await invoke('hl_list', { kind: 'epub', sid: E.sid });
+    } catch (e) { HL.list = []; report(`js_error hl_list ${e}`); }
+    HL.loaded = true;
+    hlReindex();
+    if (hlExtraColors().length) restyleAll();
+    for (const v of E.views) paintHighlights(v);
+    if (E.side === 'hls') renderHls();
+    report(`epub_hl_loaded n=${HL.list.length} ms=${(performance.now() - t0).toFixed(1)}`);
+  }
+
+  /** 章の文書にハイライトを塗る（色ごとに 1 つの Highlight）。範囲に戻せない CFI（本が変わった等）は飛ばす */
+  function paintHighlights(v) {
+    if (v.dead || !v.doc || !v.win || !v.win.CSS || !v.win.CSS.highlights) return;
+    const t0 = performance.now();
+    const reg = v.win.CSS.highlights;
+    for (const k of [...reg.keys()]) if (k.startsWith('tv-hl-')) reg.delete(k);
+    const groups = new Map();
+    v.hlRanges = [];
+    let missed = 0;
+    for (const h of HL.byChapter.get(v.c) || []) {
+      let r = null;
+      try { r = EpubCore.rangeFromCfi(v.doc, h.anchor.cfi); } catch (e) { r = null; }
+      if (!r || r.collapsed) { missed++; continue; }
+      v.hlRanges.push({ h, r });
+      const name = HlCore.highlightName(h.color);
+      if (!groups.has(name)) groups.set(name, []);
+      groups.get(name).push(r);
+    }
+    for (const [name, rs] of groups) reg.set(name, new v.win.Highlight(...rs));
+    const f = HL.focus && v.hlRanges.find((o) => o.h.id === HL.focus.id);
+    if (f) reg.set('tv-hl-focus', new v.win.Highlight(f.r));
+    M.hlPaint.push(performance.now() - t0);
+    if (missed) report(`epub_hl_unmapped c=${v.c} n=${missed}`);
+  }
+  function repaintChapter(c) { for (const v of E.views) if (v.c === c) paintHighlights(v); }
+  function setHlFocus(h) {
+    const before = HL.focus;
+    HL.focus = h || null;
+    const cs = new Set([before, HL.focus].filter(Boolean).map((x) => HlCore.chapterOf(x.anchor.cfi)));
+    for (const c of cs) repaintChapter(c);
+  }
+
+  /** 範囲の窓の座標の矩形（見えている所に切り詰める。固定レイアウトは縮小の倍率を掛ける） */
+  function clientRectOf(v, r) {
+    const fr = v.iframe.getBoundingClientRect();
+    const sc = v.fixed ? scaleOf(v) : 1;
+    const rs = [...r.getClientRects()].filter((x) => x.width > 0 || x.height > 0);
+    const b = rs.length ? rs.reduce((a, x) => ({ left: Math.min(a.left, x.left), top: Math.min(a.top, x.top), right: Math.max(a.right, x.right), bottom: Math.max(a.bottom, x.bottom) }),
+      { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity }) : r.getBoundingClientRect();
+    const raw = { left: fr.left + b.left * sc, top: fr.top + b.top * sc, right: fr.left + b.right * sc, bottom: fr.top + b.bottom * sc };
+    const st = stage.getBoundingClientRect();
+    // ページの外（段組みの隣の段）にはみ出した分は、見えている矩形だけで決める
+    const vis = rs.map((x) => HlCore.clipRect({ left: fr.left + x.left * sc, top: fr.top + x.top * sc, right: fr.left + x.right * sc, bottom: fr.top + x.bottom * sc }, st)).filter(Boolean);
+    if (vis.length) return vis.reduce((a, x) => ({ left: Math.min(a.left, x.left), top: Math.min(a.top, x.top), right: Math.max(a.right, x.right), bottom: Math.max(a.bottom, x.bottom) }));
+    return HlCore.clipRect(raw, st) || { left: st.left + st.width / 2 - 1, top: st.top + 40, right: st.left + st.width / 2 + 1, bottom: st.top + 41 };
+  }
+
+  /** 文字を選び終えた: 色の浮き窓を出す（選んだ範囲を覚えておく） */
+  function onSelectionEnd(v) {
+    if (v.dead || !v.doc) return;
+    const sel = v.doc.getSelection();
+    if (!sel || sel.isCollapsed || !sel.rangeCount) return;
+    const r = sel.getRangeAt(0);
+    if (!v.doc.body || !v.doc.body.contains(r.commonAncestorContainer)) return;
+    if (!EpubCore.textOfRange(r, false).trim()) return;
+    HL.pending = { v, range: r.cloneRange() };
+    TvHL.open({
+      rect: clientRectOf(v, r), mode: 'new',
+      onColor: (c) => { hlCreate(c, false); },
+      onNote: () => { hlCreate(TvHL.lastColor(), true); },
+      onCopy: () => { try { v.doc.execCommand('copy'); } catch (e) { report(`js_error hl_copy ${e}`); } },
+    });
+    report(`epub_hl_popover mode=new chars=${[...EpubCore.textOfRange(r, false)].length}`);
+  }
+  /** メニュー（⌃⌘H・⌃⌘N）: 今の選択からハイライトを作る。選択が無ければ false */
+  function hlFromSelection(color, withNote) {
+    for (const v of shownViews()) {
+      const sel = v.doc && v.doc.getSelection();
+      if (sel && !sel.isCollapsed && sel.rangeCount) {
+        HL.pending = { v, range: sel.getRangeAt(0).cloneRange() };
+        TvHL.close();
+        hlCreate(color, withNote);
+        return true;
+      }
+    }
+    return false;
+  }
+  async function hlCreate(color, withNote) {
+    const p = HL.pending;
+    HL.pending = null;
+    if (!p || p.v.dead) return null;
+    const { v, range } = p;
+    const it = E.spine[v.c];
+    const cfi = EpubCore.cfiFromRange(range, v.c, it.idref);
+    const text = EpubCore.textOfRange(range, false);
+    if (!cfi) { report('epub_hl_error no_cfi'); return null; }
+    try {
+      const h = await invoke('hl_add', { kind: 'epub', sid: E.sid, anchor: { kind: 'epub', cfi }, color, note: null, text });
+      TvHL.setLastColor(color);
+      HL.list.push(h);
+      hlReindex();
+      if (!HlCore.ALL.includes(h.color)) restyleAll();
+      const sel = v.doc && v.doc.getSelection();
+      if (sel) sel.removeAllRanges();
+      repaintChapter(v.c);
+      if (E.side === 'hls') renderHls();
+      report(`epub_hl_added id=${h.id} color=${color} c=${v.c} chars=${[...text].length}`);
+      if (withNote) openHlNote(h);
+      return h;
+    } catch (e) {
+      report(`js_error hl_add ${e}`);
+      showMsg(t('hl.error'));
+      setTimeout(() => showMsg(''), 2000);
+      return null;
+    }
+  }
+
+  /** 押した所（章の文書の座標）にあるハイライト（重なっていれば後に作った方） */
+  function hlAtPoint(v, x, y) {
+    if (!v.hlRanges || !v.hlRanges.length || !v.doc.caretRangeFromPoint) return null;
+    const cr = v.doc.caretRangeFromPoint(x, y);
+    if (!cr) return null;
+    let best = null;
+    for (const o of v.hlRanges) {
+      let inside = false;
+      try { inside = o.r.isPointInRange(cr.startContainer, cr.startOffset); } catch (e) { inside = false; }
+      if (!inside) continue;
+      // 行の終わりの余白などで近くの文字の位置が返ることがあるので、範囲の矩形の中かも見る
+      const onRect = [...o.r.getClientRects()].some((q) => x >= q.left - 1 && x <= q.right + 1 && y >= q.top - 1 && y <= q.bottom + 1);
+      if (onRect && (!best || (o.h.created_at || 0) >= (best.h.created_at || 0))) best = o;
+    }
+    return best;
+  }
+  function openHlEdit(h, v, r) {
+    setHlFocus(h);
+    TvHL.open({
+      rect: clientRectOf(v, r), mode: 'edit', color: h.color, hasNote: !!h.note,
+      onColor: (c) => hlUpdate(h, { color: c }),
+      onNote: () => openHlNote(h, v, r),
+      onDelete: () => hlDelete(h),
+      onClose: () => setHlFocus(null),
+    });
+    report(`epub_hl_popover mode=edit id=${h.id}`);
+  }
+  function openHlNote(h, v, r) {
+    if (!v) {
+      const c = HlCore.chapterOf(h.anchor.cfi);
+      for (const x of E.views) if (x.c === c && x.hlRanges) { const o = x.hlRanges.find((q) => q.h.id === h.id); if (o && isShown(x)) { v = x; r = o.r; break; } }
+    }
+    const st = stage.getBoundingClientRect();
+    const rect = v && r ? clientRectOf(v, r) : { left: st.left + st.width / 2 - 1, right: st.left + st.width / 2 + 1, top: st.top + 60, bottom: st.top + 61 };
+    setHlFocus(h);
+    TvHL.openNote({
+      rect, text: h.note || '', quote: h.text || '',
+      onSave: (text) => { hlUpdate(h, { note: text }); setHlFocus(null); },
+      onCancel: () => setHlFocus(null),
+    });
+  }
+  function hlReplace(h) {
+    const i = HL.list.findIndex((x) => x.id === h.id);
+    if (i >= 0) HL.list[i] = h; else HL.list.push(h);
+    if (HL.focus && HL.focus.id === h.id) HL.focus = h;
+    hlReindex();
+  }
+  async function hlUpdate(h, patch) {
+    try {
+      const n = await invoke('hl_update', { kind: 'epub', sid: E.sid, id: h.id, color: patch.color || null, note: patch.note != null ? patch.note : null });
+      hlReplace(n);
+      if (patch.color) TvHL.setLastColor(patch.color);
+      repaintChapter(HlCore.chapterOf(n.anchor.cfi));
+      if (E.side === 'hls') renderHls();
+      report(`epub_hl_updated id=${n.id} color=${n.color} note=${n.note ? [...n.note].length : 0}`);
+      return n;
+    } catch (e) { report(`js_error hl_update ${e}`); return null; }
+  }
+  async function hlDelete(h) {
+    try {
+      await invoke('hl_delete', { kind: 'epub', sid: E.sid, id: h.id });
+      HL.list = HL.list.filter((x) => x.id !== h.id);
+      if (HL.focus && HL.focus.id === h.id) HL.focus = null;
+      hlReindex();
+      repaintChapter(HlCore.chapterOf(h.anchor.cfi));
+      if (E.side === 'hls') renderHls();
+      report(`epub_hl_deleted id=${h.id}`);
+    } catch (e) { report(`js_error hl_delete ${e}`); }
+  }
+
+  /** サイドバーの一覧（本の中の順。押すとその位置へ） */
+  function renderHls() {
+    $('e-side-head').textContent = TvHL.headText(HL.list.length);
+    const items = HlCore.sortHighlights(HL.list).map((h) => {
+      const c = HlCore.chapterOf(h.anchor.cfi);
+      return { h, location: chapterTitleOf(c) || fmt('epub.chapterN', { n: c + 1 }) };
+    });
+    TvHL.renderList($('e-side-list'), items, { current: HL.focus && HL.focus.id, onClick: (h) => goToHl(h) });
+  }
+  async function goToHl(h) {
+    const c = HlCore.chapterOf(h.anchor.cfi);
+    if (!E.spine[c]) return;
+    await goTo(c, { cfi: h.anchor.cfi });
+    setHlFocus(h);
+    clearTimeout(HL.flashTimer);
+    HL.flashTimer = setTimeout(() => { if (HL.focus && HL.focus.id === h.id && !TvHL.isOpen() && !TvHL.isNoteOpen()) setHlFocus(null); }, 1500);
+    stage.focus({ preventScroll: true });
+    report(`epub_hl_goto id=${h.id} c=${c} p=${E.p}`);
+  }
+
   // ------------------------------------------------------------ サイドバー（目次 R-015・検索 R-026）
 
   function setSide(kind) {
@@ -1604,9 +1845,11 @@ function startEpub() {
     const side = $('e-side');
     side.hidden = !kind;
     $('e-toc-btn').classList.toggle('on', kind === 'toc');
+    $('e-hl-btn').classList.toggle('on', kind === 'hls');
     invoke('reader_thumbs', { shown: kind === 'toc' }).catch(() => {});
     if (kind === 'toc') renderToc();
     if (kind === 'search') renderHits();
+    if (kind === 'hls') renderHls();
     if (!kind) clearSearchHighlight();
     // サイドバーの分だけ本文の幅が変わる
     clearTimeout(resizeTimer);
@@ -1739,7 +1982,11 @@ function startEpub() {
     }
   }
   function clearSearchHighlight() {
-    for (const v of E.views) if (v.win && v.win.CSS && v.win.CSS.highlights) v.win.CSS.highlights.clear();
+    for (const v of E.views) {
+      if (!(v.win && v.win.CSS && v.win.CSS.highlights)) continue;
+      v.win.CSS.highlights.delete('tv-search');
+      v.win.CSS.highlights.delete('tv-search-cur');
+    }
   }
 
   // ------------------------------------------------------------ 表示の設定（R-010・R-016・R-018・R-022・R-023・R-025。S8a: R-047・R-048・R-051〜R-054）
@@ -2011,6 +2258,7 @@ function startEpub() {
   $('e-prefs-btn').addEventListener('click', (e) => { e.stopPropagation(); togglePrefs(); });
   $('e-wm-btn').addEventListener('click', () => toggleWritingMode());
   $('e-toc-btn').addEventListener('click', () => setSide(E.side === 'toc' ? null : 'toc'));
+  $('e-hl-btn').addEventListener('click', () => setSide(E.side === 'hls' ? null : 'hls'));
   // パネルの外を押したら閉じる（本文の iframe の中は View.hookEvents。R-051）
   document.addEventListener('mousedown', (e) => {
     const p = $('e-prefs');
@@ -2067,6 +2315,9 @@ function startEpub() {
     else if (id === 'r-e-clock') setPrefs({ clock: !E.prefs.clock });
     else if (id === 'r-e-bookcss') setPrefs({ book_css: !E.prefs.book_css });
     else if (id === 'r-e-toc') setSide(E.side === 'toc' ? null : 'toc');
+    else if (id === 'r-hl') hlFromSelection(TvHL.lastColor(), false);
+    else if (id === 'r-hl-note') { if (!hlFromSelection(TvHL.lastColor(), true) && HL.focus) openHlNote(HL.focus); }
+    else if (id === 'r-hl-list') setSide(E.side === 'hls' ? null : 'hls');
     else if (id === 'r-e-find') openSearch();
     else if (id === 'r-e-back') goBack();
     else if (id === 'r-e-next-chapter') { const c = nextLinear(E.c); if (c != null) goTo(c, null); }
@@ -2133,7 +2384,7 @@ function startEpub() {
     report('autoflip_done ' + JSON.stringify({
       n: ev.payload, received: M.flips, moved: flipCount, atEnd: M.atEnd || 0, pendingLeft: E.pendingSteps,
       ok: M.flips === ev.payload && E.pendingSteps === 0, pos: { c: E.c, p: E.p }, hits: M.hits, misses: M.misses,
-      dom: stats(M.dom), paint: stats(M.paint), missWait: stats(M.missWait), cross: stats(M.cross),
+      dom: stats(M.dom), paint: stats(M.paint), missWait: stats(M.missWait), cross: stats(M.cross), hl: HL.list.length, hlPaint: stats(M.hlPaint),
       views: E.views.length, loads: M.loads.length, loadMs: stats(M.loads.map((x) => x.total)),
       layout: E.geom.spread ? 'spread' : E.geom.mode, wm: E.settings.writing_mode, visibility: document.visibilityState, view: [E.geom.W, E.geom.H], gfx: G,
     }));
@@ -2153,6 +2404,7 @@ function startEpub() {
     applyStageTheme();
     renderToolbar();
     updateClock();
+    loadHighlights(); // ハイライト（S9）: 読めたら読み込んだ章に塗る
     const st = BK.start;
     let first = nextLinear(-1);
     if (first == null) first = 0;
@@ -2388,6 +2640,159 @@ function startEpub() {
       out.ok = Object.values(out).every((x) => !x || typeof x !== 'object' || x.ok !== false) && !out.error;
       report('epub_uitest ' + JSON.stringify(out));
       if (dbg.uiprefs === '1') { togglePrefs(true); await sleep(400); }
+    }
+    if (dbg.hlseed) {
+      // 計測用（S9）: 本の全体にハイライトを N 個作る（章ごとに同じ数。色を順に、5 つに 1 つはメモ付き）。スクラッチの
+      // データの場所でだけ使う。作った後は hl_list の数を報告する
+      const N = Number(dbg.hlseed) || 200;
+      const chapters = E.spine.map((s, i) => i).filter((i) => isLinear(i) && E.spine[i].html && !isFixedItem(i));
+      const per = Math.max(1, Math.ceil(N / Math.max(1, chapters.length)));
+      let made = 0;
+      for (const c of chapters) {
+        if (made >= N) break;
+        const v = viewFor(c);
+        await v.ready;
+        const w = v.doc.createTreeWalker(v.doc.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (n.data.trim().length >= 24 && !n.parentElement.closest('rt')) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP });
+        const nodes = [];
+        let n;
+        while ((n = w.nextNode())) nodes.push(n);
+        for (let k = 0; k < per && made < N && nodes.length; k++) {
+          const node = nodes[Math.floor((k + 0.5) * nodes.length / per)] || nodes[0];
+          const r = v.doc.createRange(); r.setStart(node, 2); r.setEnd(node, Math.min(node.data.length, 14));
+          const cfi = EpubCore.cfiFromRange(r, c, E.spine[c].idref);
+          try {
+            await invoke('hl_add', { kind: 'epub', sid: E.sid, anchor: { kind: 'epub', cfi }, color: HlCore.ALL[made % HlCore.ALL.length], note: made % 5 === 0 ? `note ${made}` : null, text: EpubCore.textOfRange(r, false) });
+            made++;
+          } catch (e) { report(`js_error hlseed ${e}`); }
+        }
+      }
+      const all = await invoke('hl_list', { kind: 'epub', sid: E.sid });
+      report(`epub_hlseed made=${made} stored=${all.length}`);
+    }
+    if (dbg.hltest) {
+      // 確認用（S9。R-028）: 画面の中の関数とボタンの click で、選択 → 色 → 押して色の変更・メモ → 文字の大きさ・縦横の
+      // 切替の後も同じ文字に出る → 一覧 → 削除を確かめる（OS の合成の操作は送らない）。hltest=keep は削除しない
+      const out = {};
+      const wait = async (pred, ms) => { const t0 = performance.now(); while (!pred() && performance.now() - t0 < (ms || 3000)) await sleep(30); return pred(); };
+      const viewOf = (h) => { const c = HlCore.chapterOf(h.anchor.cfi); return shownViews().find((v) => v.c === c && v.hlRanges && v.hlRanges.some((o) => o.h.id === h.id)); };
+      const probe = (h) => {
+        const v = viewOf(h);
+        if (!v) return { visible: false, text: null };
+        const o = v.hlRanges.find((q) => q.h.id === h.id);
+        const rect = clientRectOf(v, o.r), st = stage.getBoundingClientRect();
+        const reg = v.win.CSS.highlights.get(HlCore.highlightName(h.color));
+        return { visible: rect.right > st.left && rect.left < st.right && rect.bottom > st.top && rect.top < st.bottom, text: EpubCore.textOfRange(o.r, false), inRegistry: !!reg && reg.has(o.r) };
+      };
+      try {
+        await wait(() => HL.loaded);
+        const v = shownViews().find((x) => x.doc && x.doc.body && !x.fixed);
+        // 見えているページの最初の段落の 2〜14 文字目を選ぶ
+        const cfi0 = v.cfiAtPage();
+        const r0 = EpubCore.rangeFromCfi(v.doc, cfi0);
+        // そのページの最初の文字から先へ、20 文字より長い文字の節（ルビの読みは除く）を探す
+        let node = r0 && r0.startContainer.nodeType === 3 ? r0.startContainer : null;
+        const okNode = (n) => n && n.data.length > 20 && !(n.parentElement && n.parentElement.closest('rt'));
+        if (!okNode(node)) {
+          const w = v.doc.createTreeWalker(v.doc.body, NodeFilter.SHOW_TEXT);
+          if (node) w.currentNode = node;
+          let n = node ? w.nextNode() : w.nextNode();
+          while (n && !okNode(n)) n = w.nextNode();
+          node = n;
+        }
+        const off = Math.min(r0 && r0.startContainer === node ? r0.startOffset : 0, Math.max(0, node.data.length - 16));
+        const sel = v.doc.getSelection();
+        const rr = v.doc.createRange(); rr.setStart(node, off + 2); rr.setEnd(node, off + 14);
+        sel.removeAllRanges(); sel.addRange(rr);
+        const want = EpubCore.textOfRange(rr, false);
+        onSelectionEnd(v);
+        out.popover = { open: TvHL.isOpen(), ok: TvHL.isOpen() };
+        const n0 = HL.list.length;
+        document.querySelector('#hl-pop [data-color="green"]').click();
+        await wait(() => HL.list.length > n0);
+        const h = HL.list[HL.list.length - 1];
+        await sleep(100);
+        const p1 = probe(h);
+        out.create = { color: h.color, text: h.text, want, saved: p1, ok: h.color === 'green' && h.text === want && p1.text === want && p1.inRegistry && p1.visible };
+        // 押して色の変更（ハイライトの真ん中の点で当たりを取る）
+        const o = v.hlRanges.find((q) => q.h.id === h.id);
+        const q = o.r.getClientRects()[0];
+        const hit = hlAtPoint(v, q.left + q.width / 2, q.top + q.height / 2);
+        openHlEdit(hit.h, v, hit.r);
+        out.hitTest = { ok: !!hit && hit.h.id === h.id && TvHL.isOpen() };
+        document.querySelector('#hl-pop [data-color="blue"]').click();
+        await wait(() => HL.list.find((x) => x.id === h.id).color === 'blue');
+        out.recolor = { ok: HL.list.find((x) => x.id === h.id).color === 'blue' && probe(HL.list.find((x) => x.id === h.id)).inRegistry };
+        // メモ
+        openHlNote(HL.list.find((x) => x.id === h.id), v, o.r);
+        document.querySelector('#hl-note textarea').value = 'test note ' + (dbg.hltest === 'keep' ? 'kept' : '');
+        document.querySelector('#hl-note [data-act="done"]').click();
+        await wait(() => !!HL.list.find((x) => x.id === h.id).note);
+        out.note = { note: HL.list.find((x) => x.id === h.id).note, ok: /^test note/.test(HL.list.find((x) => x.id === h.id).note || '') };
+        // 文字の大きさを変えて（ページ割りが変わる）その位置へ
+        const size0 = T().size;
+        await setText({ size: 150 });
+        await sleep(700);
+        await goToHl(HL.list.find((x) => x.id === h.id));
+        await sleep(400);
+        out.afterSize = Object.assign(probe(HL.list.find((x) => x.id === h.id)), { p: E.p });
+        out.afterSize.ok = out.afterSize.visible && out.afterSize.text === want;
+        await setText({ size: size0 });
+        await sleep(500);
+        // 縦横を切り替えて（章の iframe を作り直す）その位置へ
+        if (!E.fixed) {
+          $('e-wm-btn').click();
+          await sleep(1400);
+          await goToHl(HL.list.find((x) => x.id === h.id));
+          await sleep(500);
+          out.afterWm = Object.assign(probe(HL.list.find((x) => x.id === h.id)), { wm: E.settings.writing_mode });
+          out.afterWm.ok = out.afterWm.visible && out.afterWm.text === want;
+          $('e-wm-btn').click();
+          await sleep(1400);
+        }
+        // サイドバーの一覧
+        setSide('hls');
+        await sleep(200);
+        const items = [...$('e-side-list').querySelectorAll('.hl-item')];
+        out.list = { n: items.length, note: items.length ? (items[items.length - 1].querySelector('.hl-nt') || {}).textContent : null, ok: items.length === HL.list.length && items.some((x) => x.dataset.id === h.id) };
+        items.find((x) => x.dataset.id === h.id).click();
+        await sleep(600);
+        out.listGo = Object.assign(probe(HL.list.find((x) => x.id === h.id)), { ok: probe(HL.list.find((x) => x.id === h.id)).visible });
+        if (dbg.hltest !== 'keep') {
+          const o2 = viewOf(HL.list.find((x) => x.id === h.id));
+          const oo = o2.hlRanges.find((x) => x.h.id === h.id);
+          openHlEdit(oo.h, o2, oo.r);
+          document.querySelector('#hl-pop [data-act="delete"]').click();
+          await wait(() => !HL.list.some((x) => x.id === h.id));
+          const stored = await invoke('hl_list', { kind: 'epub', sid: E.sid });
+          out.remove = { left: HL.list.length, stored: stored.length, ok: !HL.list.some((x) => x.id === h.id) && !stored.some((x) => x.id === h.id) && !probe(h).text };
+        }
+        setSide(null);
+      } catch (e) {
+        out.error = String(e) + ' ' + (e && e.stack);
+      }
+      out.ok = Object.values(out).every((x) => !x || typeof x !== 'object' || x.ok !== false) && !out.error;
+      report('epub_hltest ' + JSON.stringify(out));
+    }
+    if (dbg.hlcheck) {
+      // 確認用（S9）: 開き直したとき、保存したハイライトが同じ文字に塗られるか（hltest=keep の後に開き直して使う）
+      await sleep(300);
+      const res = [];
+      for (const h of HlCore.sortHighlights(HL.list).slice(0, 20)) {
+        const c = HlCore.chapterOf(h.anchor.cfi);
+        const v = viewFor(c);
+        await v.ready;
+        const r = EpubCore.rangeFromCfi(v.doc, h.anchor.cfi);
+        res.push({ id: h.id, same: !!r && EpubCore.textOfRange(r, false) === h.text });
+      }
+      report('epub_hlcheck ' + JSON.stringify({ n: HL.list.length, checked: res.length, ok: res.length > 0 && res.every((x) => x.same), bad: res.filter((x) => !x.same).length }));
+      if (dbg.hlcheck === 'side') { setSide('hls'); await sleep(300); }
+      if (dbg.hlpop === '1') {
+        // 撮影用（S9）: 見えている最初のハイライトの浮き窓を開く
+        for (const v of shownViews()) {
+          const o = (v.hlRanges || [])[0];
+          if (o) { openHlEdit(o.h, v, o.r); break; }
+        }
+      }
     }
     if (env.contrast) {
       await sleep(1200);

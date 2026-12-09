@@ -116,6 +116,14 @@ pub mod ids {
     pub const E_PREV_CHAPTER: &str = "r-e-prev-chapter";
     /// EPUB: 戻る（リンクで移動する前の位置。⌘[）。
     pub const E_BACK: &str = "r-e-back";
+    /// 選んだ文字をハイライト（S9。EPUB・PDF。最後に使った色）。
+    pub const R_HIGHLIGHT: &str = "r-hl";
+    /// メモを足す（S9。選んだ文字か、押したハイライト）。
+    pub const R_NOTE: &str = "r-hl-note";
+    /// ハイライトとメモの一覧（S9。サイドバー）。
+    pub const R_HL_LIST: &str = "r-hl-list";
+    /// カラーを調整（S9。画像の本と PDF。プレビューの「ツール ▸ カラーを調整…」）。
+    pub const R_ADJUST: &str = "r-adjust";
 }
 
 /// 読書の窓のメニューのチェックに使う状態。
@@ -544,6 +552,17 @@ pub fn build_epub<R: Runtime>(
         )?)
         .separator()
         .item(&item(ids::E_FIND, "menu.edit.find", Some("CmdOrCtrl+F"))?)
+        .separator()
+        .item(&item(
+            ids::R_HIGHLIGHT,
+            "menu.hl.highlight",
+            Some("Ctrl+CmdOrCtrl+H"),
+        )?)
+        .item(&item(
+            ids::R_NOTE,
+            "menu.hl.note",
+            Some("Ctrl+CmdOrCtrl+N"),
+        )?)
         .build()?;
 
     let mut layouts = Vec::new();
@@ -635,6 +654,11 @@ pub fn build_epub<R: Runtime>(
         .item(&book_css)
         .separator()
         .item(&toc)
+        .item(&item(
+            ids::R_HL_LIST,
+            "menu.hl.list",
+            Some("Alt+CmdOrCtrl+4"),
+        )?)
         .item(&clock)
         .item(&theme_menu)
         .separator()
@@ -822,6 +846,16 @@ pub fn build_reader<R: Runtime>(
     )?;
     let goto = mk(ids::R_GOTO, "menu.pdf.goto", Some("Alt+CmdOrCtrl+G"))?;
     let back = mk(ids::R_BACK, "menu.epub.back", Some("CmdOrCtrl+["))?;
+    // ハイライトとメモ（S9。PDF だけ。キーはブックの「ハイライト ⌃⌘H」「メモを追加 ⌃⌘N」に合わせた）
+    let hl = mk(
+        ids::R_HIGHLIGHT,
+        "menu.hl.highlight",
+        Some("Ctrl+CmdOrCtrl+H"),
+    )?;
+    let note = mk(ids::R_NOTE, "menu.hl.note", Some("Ctrl+CmdOrCtrl+N"))?;
+    let hl_list = mk(ids::R_HL_LIST, "menu.hl.list", Some("Alt+CmdOrCtrl+4"))?;
+    // カラーを調整（S9。画像の本と PDF。プレビューの ⌥⌘C）
+    let adjust = mk(ids::R_ADJUST, "menu.reader.adjust", Some("Alt+CmdOrCtrl+C"))?;
     let toc = CheckMenuItemBuilder::with_id(ids::R_TOC, s.t("menu.epub.toc"))
         .accelerator("Alt+CmdOrCtrl+3")
         .build(app)?;
@@ -855,6 +889,9 @@ pub fn build_reader<R: Runtime>(
         .item(&find)
         .item(&find_next)
         .item(&find_prev)
+        .separator()
+        .item(&hl)
+        .item(&note)
         .build()?;
 
     let mut layouts = Vec::new();
@@ -918,6 +955,7 @@ pub fn build_reader<R: Runtime>(
         .item(&cover)
         .separator()
         .item(&crop)
+        .item(&adjust)
         .separator()
         .item(&zoom_actual)
         .item(&zoom_fit)
@@ -927,6 +965,7 @@ pub fn build_reader<R: Runtime>(
         .separator()
         .item(&thumbs)
         .item(&toc)
+        .item(&hl_list)
         .item(&annots)
         .item(&theme_menu)
         .separator()
@@ -994,10 +1033,11 @@ pub fn build_reader<R: Runtime>(
                 prev,
                 first,
                 last,
+                adjust,
             ],
             toc,
             annots,
-            pdf_items: vec![find, find_next, find_prev, goto, back],
+            pdf_items: vec![find, find_next, find_prev, goto, back, hl, note, hl_list],
         },
     ))
 }

@@ -214,3 +214,88 @@ body.is-pdf #pageno { cursor: text; }
 #placeholder dt { color: var(--text2); }
 #placeholder dd { margin: 0; word-break: break-all; -webkit-user-select: text; user-select: text; }
 .ph-version { position: fixed; right: 14px; bottom: 10px; font-size: 11px; color: var(--text2); }
+
+/* ---------------------------------------------------------------- ハイライトとメモ（S9。R-028・R-042。参照アプリ: ブック） */
+/* 色の浮き窓（選んだ文字・押したハイライトの上）。EPUB の本文は iframe なので、窓の座標（fixed）に置く */
+.hl-pop {
+  position: fixed; z-index: 60; display: flex; align-items: center; gap: 6px; padding: 6px 8px;
+  background: var(--bg); color: var(--text); border: 1px solid var(--sep); border-radius: 10px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); font-size: 12px; -webkit-user-select: none; user-select: none;
+}
+.hl-pop[hidden], .hl-note[hidden] { display: none; }
+.hl-colors { display: flex; gap: 6px; }
+.hl-dot {
+  width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(0, 0, 0, 0.16); padding: 0;
+  display: flex; align-items: center; justify-content: center; cursor: default;
+}
+.hl-dot.on { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3.5px var(--sel-bg); }
+.hl-c-yellow { background: rgb(255, 214, 10); }
+.hl-c-green { background: rgb(120, 220, 90); }
+.hl-c-blue { background: rgb(90, 170, 255); }
+.hl-c-pink { background: rgb(255, 120, 170); }
+.hl-c-purple { background: rgb(175, 130, 255); }
+.hl-dot.hl-c-underline { background: var(--field-bg); color: var(--text); }
+.hl-dot.hl-c-underline span { font: 600 13px/1 -apple-system, sans-serif; text-decoration: underline 2px rgb(224, 48, 56); text-underline-offset: 2px; }
+.hl-sep { width: 1px; align-self: stretch; background: var(--sep); margin: 0 2px; }
+.hl-act { border: 0; background: transparent; color: var(--text); height: 26px; border-radius: 6px; padding: 0 6px; display: flex; align-items: center; gap: 4px; font-size: 12px; cursor: default; }
+.hl-act:hover { background: var(--hover); }
+.hl-act svg { width: 15px; height: 15px; }
+.hl-act[hidden] { display: none; }
+/* メモ（ブックの付箋に合わせて黄色の紙） */
+.hl-note {
+  position: fixed; z-index: 61; width: 290px; padding: 10px 12px; border-radius: 10px;
+  background: #fff7c2; color: #1d1d1f; border: 1px solid rgba(0, 0, 0, 0.12); box-shadow: 0 8px 28px rgba(0, 0, 0, 0.24);
+}
+.hl-note-quote { font-size: 11px; color: rgba(0, 0, 0, 0.62); margin-bottom: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-note-quote:empty { display: none; }
+.hl-note textarea {
+  width: 100%; box-sizing: border-box; border: 0; background: transparent; resize: vertical; min-height: 90px;
+  font: 13px/1.45 -apple-system, "Hiragino Sans", sans-serif; color: inherit; outline: none; padding: 0;
+}
+.hl-note-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
+.hl-note-foot button { border: 1px solid rgba(0, 0, 0, 0.2); background: rgba(255, 255, 255, 0.7); color: #1d1d1f; border-radius: 5px; height: 22px; padding: 0 10px; font-size: 12px; }
+.hl-note-foot button.primary { background: #0062d6; border-color: #0062d6; color: #fff; }
+@media (prefers-color-scheme: dark) {
+  .hl-note { background: #4b4521; color: #f2f2f4; border-color: rgba(255, 255, 255, 0.12); }
+  .hl-note-quote { color: rgba(255, 255, 255, 0.7); }
+  .hl-note-foot button { background: rgba(255, 255, 255, 0.12); border-color: rgba(255, 255, 255, 0.25); color: #f2f2f4; }
+}
+/* PDF の重ねる層のハイライト（ページの点の矩形を描画の座標に直したもの） */
+.hl-mark { position: absolute; border-radius: 1px; mix-blend-mode: multiply; }
+.hl-mark.hl-c-yellow { background: rgba(255, 214, 10, 0.45); }
+.hl-mark.hl-c-green { background: rgba(120, 220, 90, 0.42); }
+.hl-mark.hl-c-blue { background: rgba(90, 170, 255, 0.40); }
+.hl-mark.hl-c-pink { background: rgba(255, 120, 170, 0.40); }
+.hl-mark.hl-c-purple { background: rgba(175, 130, 255, 0.40); }
+.hl-mark.hl-u { background: transparent; border-bottom: 2px solid rgb(224, 48, 56); mix-blend-mode: normal; border-radius: 0; }
+.hl-mark.hl-u.v { border-bottom: 0; border-right: 2px solid rgb(224, 48, 56); }
+.hl-mark.focus { box-shadow: 0 0 0 1.5px rgba(10, 100, 220, 0.85); }
+@media (prefers-color-scheme: dark) { .hl-mark { mix-blend-mode: normal; opacity: 0.8; } }
+/* サイドバーの一覧（EPUB・PDF） */
+.hl-item { padding: 8px 12px; margin: 0 6px 2px; border-radius: 6px; cursor: default; outline: none; }
+.hl-item:hover { background: var(--hover); }
+.hl-item.cur, .hl-item:focus-visible { background: var(--field-bg); }
+.hl-meta { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text2); min-width: 0; }
+.hl-loc { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hl-sw { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.hl-sw.hl-c-underline { background: transparent; border-radius: 0; height: 7px; border-bottom: 2px solid rgb(224, 48, 56); }
+.hl-tx { font-size: 12.5px; color: var(--text); line-height: 1.4; margin-top: 3px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.hl-tx.u { text-decoration: underline rgb(224, 48, 56); }
+.hl-nt { font-size: 12px; color: var(--text2); margin-top: 4px; padding-left: 8px; border-left: 2px solid var(--sep); white-space: pre-wrap; overflow-wrap: anywhere; }
+.side-seg #side-hls { flex: 1; }
+
+/* ---------------------------------------------------------------- カラーを調整（S9。R-032・R-033。プレビューの ⌥⌘C） */
+#adj-pop { position: absolute; top: 6px; z-index: 25; width: 276px; padding: 10px 12px; font-size: 12px; max-height: calc(100% - 20px); overflow-y: auto; }
+#adj-pop[hidden] { display: none; }
+#adj-pop .adj-title { font-weight: 700; margin-bottom: 4px; }
+#adj-pop .adj-title.sub { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--sep); }
+#adj-pop .adj-row { display: flex; justify-content: space-between; margin-top: 6px; }
+#adj-pop .adj-label { color: var(--text); }
+#adj-pop .adj-val { color: var(--text2); font-variant-numeric: tabular-nums; }
+#adj-pop input[type=range] { width: 100%; accent-color: var(--sel-bg); margin: 3px 0 0; }
+#adj-pop .adj-mono { margin-top: 4px; }
+#adj-pop .adj-mono button { flex: 1; color: var(--text); white-space: nowrap; padding: 0 6px; }
+#adj-pop .adj-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+#adj-pop .adj-note { color: var(--text2); font-size: 11px; }
+#adj-pop .adj-foot button { flex: none; border: 1px solid var(--sep); background: var(--field-bg); color: var(--text); border-radius: 5px; height: 22px; padding: 0 10px; font-size: 12px; }
+#adj-pop .adj-foot button:disabled { opacity: 0.5; }

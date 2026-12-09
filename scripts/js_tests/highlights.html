@@ -1,0 +1,102 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>ハイライトと色調補正の試験</title>
+<style>::highlight(tv-hl-yellow) { background-color: rgba(255, 214, 10, .45); }</style>
+</head>
+<body>
+<!-- ui/highlights.js（HlCore）と ui/adjust.js（AdjustCore）の純粋な関数と、CSS Custom Highlight の範囲（S9）の試験。
+     scripts/run_js_tests.py が画面に出さない WKWebView で開き、結果を受け取る -->
+<div id="doc"><p id="p1">吾輩は猫である。名前はまだ無い。</p><p id="p2">どこで<ruby>生<rt>うま</rt></ruby>れたかとんと見当がつかぬ。</p></div>
+<script>
+window.__TV__ = { strings: {}, env: {} };
+window.__TAURI__ = { core: {}, event: {} };
+</script>
+<script src="../../ui/common.js"></script>
+<script src="../../ui/epub-core.js"></script>
+<script src="../../ui/highlights.js"></script>
+<script src="../../ui/adjust.js"></script>
+<script>
+'use strict';
+const post = (s) => { try { window.webkit.messageHandlers.tv.postMessage(String(s)); } catch (e) { console.log(s); } };
+let pass = 0, fail = 0;
+function ok(cond, name, extra) {
+  if (cond) pass++; else { fail++; post(`FAIL ${name}${extra !== undefined ? ' ' + JSON.stringify(extra) : ''}`); }
+}
+function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, { got: a, want: b }); }
+
+// ---------------------------------------------------------------- 色
+eq(HlCore.ALL, ['yellow', 'green', 'blue', 'pink', 'purple', 'underline'], 'ブックの 5 色と下線');
+ok(HlCore.isColor('green') && HlCore.isColor('#a0b1c2') && !HlCore.isColor('red') && !HlCore.isColor('#abc'), '色の形');
+eq(HlCore.highlightName('blue'), 'tv-hl-blue', '::highlight の名前');
+eq(HlCore.highlightName('#A0B1C2'), 'tv-hl-xa0b1c2', 'ほかの端末の #rrggbb');
+eq(HlCore.highlightName('<x>'), 'tv-hl-yellow', '知らない色は黄色');
+eq(HlCore.fill('#102030', false), 'rgba(16, 32, 48, 0.42)', '#rrggbb の塗り');
+ok(/underline/.test(HlCore.epubCss(false, ['#102030'])) && /tv-hl-x102030/.test(HlCore.epubCss(false, ['#102030'])), '本文の CSS に下線と追加の色');
+
+// ---------------------------------------------------------------- CFI の並べ方
+eq(HlCore.cfiKey('epubcfi(/6/4[c2]!/4/2,/1:10,/1:24)'), [6, 4, 4, 2, 1, 10], '範囲の始め');
+eq(HlCore.cfiKey('epubcfi(/6/4!/4/2/1:3)'), [6, 4, 4, 2, 1, 3], '位置');
+eq(HlCore.cfiKey('epubcfi(/6/4[a^]b]!/4/2,/1:1,/1:2)'), [6, 4, 4, 2, 1, 1], '逃がした ] を含む ID');
+eq(HlCore.chapterOf('epubcfi(/6/4!/4/2,/1:10,/1:24)'), 1, '章（/6/4 → 1）');
+eq(HlCore.chapterOf('epubcfi(/6/2[c1]!/4/2,/1:0,/1:5)'), 0, '章（/6/2 → 0）');
+const list = [
+  { id: 'c', anchor: { kind: 'epub', cfi: 'epubcfi(/6/4!/4/10,/1:0,/1:5)' }, created_at: 3 },
+  { id: 'a', anchor: { kind: 'epub', cfi: 'epubcfi(/6/2!/4/2,/1:20,/1:25)' }, created_at: 2 },
+  { id: 'b', anchor: { kind: 'epub', cfi: 'epubcfi(/6/4!/4/2,/1:3,/1:8)' }, created_at: 1 },
+  { id: 'd', anchor: { kind: 'epub', cfi: 'epubcfi(/6/2!/4/2,/1:20,/1:25)' }, created_at: 9 },
+];
+eq(HlCore.sortHighlights(list).map((h) => h.id), ['a', 'd', 'b', 'c'], 'EPUB は本の中の順（同じ所は作った順）');
+const pdf = [
+  { id: 'y', anchor: { kind: 'pdf', page: 2, start: 5, end: 9 } },
+  { id: 'x', anchor: { kind: 'pdf', page: 0, start: 40, end: 50 } },
+  { id: 'z', anchor: { kind: 'pdf', page: 2, start: 1, end: 3 } },
+];
+eq(HlCore.sortHighlights(pdf).map((h) => h.id), ['x', 'z', 'y'], 'PDF はページ・文字の番号の順');
+
+// ---------------------------------------------------------------- 抜き書き・浮き窓の置き場所
+eq(HlCore.excerpt('  吾輩は\n 猫である ', 100), '吾輩は 猫である', '空白をまとめる');
+eq(HlCore.excerpt('𠮷野家の牛丼', 3), '𠮷野家…', 'サロゲートペアを割らずに切る');
+const area = { left: 0, top: 0, right: 800, bottom: 600 };
+eq(HlCore.placePopover({ left: 300, top: 200, right: 400, bottom: 220 }, 200, 40, area, 8), { left: 250, top: 152, below: false }, '上に出す');
+eq(HlCore.placePopover({ left: 300, top: 20, right: 400, bottom: 40 }, 200, 40, area, 8), { left: 250, top: 48, below: true }, '上に入らなければ下');
+eq(HlCore.placePopover({ left: 760, top: 300, right: 790, bottom: 320 }, 200, 40, area, 8).left, 592, '右の端に収める');
+eq(HlCore.clipRect({ left: -50, top: 10, right: 50, bottom: 30 }, area), { left: 0, top: 10, right: 50, bottom: 30 }, '見えている所に切り詰める');
+eq(HlCore.clipRect({ left: 900, top: 10, right: 950, bottom: 30 }, area), null, '見えなければ null');
+ok(HlCore.isVerticalRect([10, 10, 12, 80]) && !HlCore.isVerticalRect([10, 10, 80, 12]), '縦書きの列の矩形');
+
+// ---------------------------------------------------------------- CFI ⇄ 範囲 ⇄ ::highlight（WebKit の本物の DOM）
+{
+  const p1 = document.getElementById('p1').firstChild;
+  const r = document.createRange(); r.setStart(p1, 4); r.setEnd(p1, 8);
+  const cfi = EpubCore.cfiFromRange(r, 0, 'c1');
+  const back = EpubCore.rangeFromCfi(document, cfi);
+  ok(!!back && back.toString() === 'である。', 'CFI の範囲から同じ範囲に戻る', { cfi, got: back && back.toString() });
+  ok(typeof Highlight === 'function' && CSS.highlights, 'CSS Custom Highlight がある');
+  CSS.highlights.set('tv-hl-yellow', new Highlight(back));
+  ok(CSS.highlights.get('tv-hl-yellow').has(back), '範囲を色の Highlight に入れる');
+  // 押した点が範囲の中か（ハイライトの上のクリック）
+  const rect = back.getClientRects()[0];
+  const cr = document.caretRangeFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2);
+  ok(!!cr && back.isPointInRange(cr.startContainer, cr.startOffset), '範囲の真ん中の点は範囲の中');
+  // ルビを含む範囲（抜き書きは rt を除く）
+  const p2 = document.getElementById('p2');
+  const r2 = document.createRange(); r2.selectNodeContents(p2);
+  const cfi2 = EpubCore.cfiFromRange(r2, 0, 'c1');
+  const back2 = EpubCore.rangeFromCfi(document, cfi2);
+  eq(EpubCore.textOfRange(back2, false), 'どこで生れたかとんと見当がつかぬ。', 'ルビの段落の抜き書き');
+  CSS.highlights.delete('tv-hl-yellow');
+}
+
+// ---------------------------------------------------------------- 色調補正の値の形（Rust の ImageAdjust::to_query と同じ）
+eq(AdjustCore.toQuery({}), '', '補正なしは URL に入れない');
+eq(AdjustCore.toQuery({ contrast: 40, white: 70, mono: 'gray' }), '0,40,0,0,0,0,0,70,1', '並びと白黒の番号');
+eq(AdjustCore.toQuery({ brightness: -12, gamma: 5, saturation: -100, temperature: 40, sharpen: 60, denoise: 10, mono: 'bw' }), '-12,0,5,-100,40,60,10,0,2', '全部の項目');
+eq(AdjustCore.normalize({ brightness: 500, sharpen: -4, gamma: 'x', mono: 'sepia' }), { brightness: 100, contrast: 0, gamma: 0, saturation: 0, temperature: 0, sharpen: 0, denoise: 0, white: 0, mono: 'none' }, '範囲に丸める');
+eq(AdjustCore.compact({ contrast: 20, sharpen: 0, mono: 'none' }), { contrast: 20 }, '保存は 0 の項目を省く');
+ok(AdjustCore.isIdentity(null) && AdjustCore.isIdentity({ mono: 'none' }) && !AdjustCore.isIdentity({ mono: 'bw' }), '補正なしの判定');
+eq(AdjustCore.label('gamma', 50), '2.00', 'ガンマは指数で出す');
+eq(AdjustCore.label('contrast', 15), '+15', '正の値に + を付ける');
+eq(AdjustCore.label('sharpen', 15), '15', 'フィルターは符号なし');
+
+post(`done pass=${pass} fail=${fail}`);
+</script>
+</body></html>

@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 use serde::{Deserialize, Serialize};
 use tv_core::inspect::{BookFormat, PdfHandler};
 use tv_core::library::Library;
-use tv_core::record::{BookSettings, Locator, PageLayout, ReadingDirection};
+use tv_core::record::{
+    BookSettings, Highlight, HighlightAnchor, Locator, PageLayout, ReadingDirection,
+};
 use tv_core::view::PageDims;
 use tv_core::{Error, Result};
 
@@ -110,6 +112,8 @@ pub struct SettingsPatch {
     pub crop_pad: Option<tv_core::record::CropPad>,
     /// 窓いっぱいに表示する（S8b。R-056）。
     pub fill: Option<bool>,
+    /// 色調補正とフィルター（S9。R-032・R-033。すべて 0 なら補正を消す）。
+    pub adjust: Option<tv_core::adjust::ImageAdjust>,
 }
 
 /// 画像の本か（S6 で読める種類）。
@@ -559,6 +563,10 @@ impl AppCore {
             if let Some(f) = patch.fill {
                 g.fill = Some(f);
             }
+            if let Some(a) = patch.adjust {
+                a.validate()?;
+                g.adjust = (!a.is_identity()).then_some(a);
+            }
             g.clone()
         };
         let device = self.device_id()?;
@@ -568,6 +576,79 @@ impl AppCore {
             *g = written;
         }
         Ok(s.effective())
+    }
+
+    // ------------------------------------------------------------ ハイライトとメモ（S9。R-028・R-042）
+
+    /// 窓の本（`kind` は `epub`・`pdf`）の書籍 ID と、範囲を確かめる上限（EPUB は spine の数、PDF はページ数）。
+    fn hl_target(&self, kind: &str, sid: u64) -> Result<(tv_core::bookid::BookId, HlBound)> {
+        match kind {
+            "epub" => {
+                let s = self.epub_session(sid)?;
+                Ok((s.book_id.clone(), HlBound::Spine(s.epub.spine().len())))
+            }
+            "pdf" => {
+                let s = self
+                    .reader
+                    .session(sid)
+                    .filter(|s| self.pdf.get(s.id).is_some())
+                    .ok_or_else(|| Error::NotFound(format!("No PDF session: {sid}")))?;
+                Ok((s.book_id.clone(), HlBound::Pages(s.page_count())))
+            }
+            _ => Err(Error::Unsupported(format!(
+                "Highlights are not available: {kind}"
+            ))),
+        }
+    }
+
+    /// 窓の本のハイライト（削除の印は除く）。
+    pub fn highlights(&self, kind: &str, sid: u64) -> Result<Vec<Highlight>> {
+        let (id, _) = self.hl_target(kind, sid)?;
+        self.with_lib(|l| l.highlights(&id, false))
+    }
+
+    /// ハイライトを足す。範囲は本の種類に合う形か（EPUB は CFI の範囲で章が本の中、PDF はページが本の中で
+    /// 始め < 終わり）を確かめる。抜き書きは長ければ切る。本のファイルには書かない（§4.1）。
+    pub fn add_highlight(
+        &self,
+        kind: &str,
+        sid: u64,
+        anchor: HighlightAnchor,
+        color: &str,
+        note: Option<&str>,
+        text: Option<&str>,
+    ) -> Result<Highlight> {
+        let (id, bound) = self.hl_target(kind, sid)?;
+        let anchor = check_anchor(anchor, bound)?;
+        let text: Option<String> = text.map(|t| {
+            t.chars()
+                .take(tv_core::record::MAX_TEXT_CHARS)
+                .collect::<String>()
+        });
+        let note = note.filter(|n| !n.is_empty());
+        let device = self.device_id()?;
+        self.with_lib(|l| l.add_highlight(&id, anchor, color, note, text.as_deref(), &device))
+    }
+
+    /// ハイライトの色・メモを変える（`note` の `Some("")` はメモを消す）。
+    pub fn update_highlight(
+        &self,
+        kind: &str,
+        sid: u64,
+        hid: &str,
+        color: Option<&str>,
+        note: Option<&str>,
+    ) -> Result<Highlight> {
+        let (id, _) = self.hl_target(kind, sid)?;
+        let device = self.device_id()?;
+        self.with_lib(|l| l.update_highlight(&id, hid, color, note, &device))
+    }
+
+    /// ハイライトを消す（記録は消さず削除の印にする。同期で復活させないため。§4.3）。
+    pub fn delete_highlight(&self, kind: &str, sid: u64, hid: &str) -> Result<Highlight> {
+        let (id, _) = self.hl_target(kind, sid)?;
+        let device = self.device_id()?;
+        self.with_lib(|l| l.delete_highlight(&id, hid, &device))
     }
 
     fn with_lib<T>(&self, f: impl FnOnce(&Library) -> Result<T>) -> Result<T> {
@@ -618,6 +699,55 @@ impl AppCore {
                 opened: now,
             })
         })
+    }
+}
+
+/// ハイライトの範囲を確かめる上限。
+#[derive(Debug, Clone, Copy)]
+enum HlBound {
+    /// EPUB の spine の数。
+    Spine(usize),
+    /// PDF のページ数。
+    Pages(usize),
+}
+
+/// 画面から来たハイライトの範囲を確かめる（本の種類に合う形・本の中・範囲であること）。CFI は正規の形に直す。
+fn check_anchor(anchor: HighlightAnchor, bound: HlBound) -> Result<HighlightAnchor> {
+    match (anchor, bound) {
+        (HighlightAnchor::Epub { cfi }, HlBound::Spine(n)) => {
+            let c = tv_core::cfi::Cfi::parse(&cfi)?;
+            if !c.is_range() {
+                return Err(Error::Corrupt("A highlight needs a CFI range".into()));
+            }
+            if c.spine_index().is_none_or(|i| i >= n) {
+                return Err(Error::Corrupt(format!("CFI chapter out of range: {cfi}")));
+            }
+            Ok(HighlightAnchor::Epub { cfi: c.to_string() })
+        }
+        (
+            HighlightAnchor::Pdf {
+                page,
+                start,
+                end,
+                rects,
+            },
+            HlBound::Pages(n),
+        ) => {
+            if page as usize >= n || start >= end {
+                return Err(Error::Corrupt(format!(
+                    "PDF highlight out of range: page {page}, {start}..{end}"
+                )));
+            }
+            Ok(HighlightAnchor::Pdf {
+                page,
+                start,
+                end,
+                rects,
+            })
+        }
+        _ => Err(Error::Corrupt(
+            "The highlight does not match the book".into(),
+        )),
     }
 }
 

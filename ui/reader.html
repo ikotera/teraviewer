@@ -52,6 +52,10 @@
     <button id="btn-pad" class="tb-btn" type="button" hidden data-t-title="reader.tb.pad" data-t-aria-label="reader.tb.pad" aria-haspopup="dialog" aria-expanded="false">
       <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="1.5" width="13" height="13" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.3"/><rect x="5" y="5" width="6" height="6" fill="currentColor"/></svg>
     </button>
+    <!-- カラーを調整（S9。R-032・R-033。プレビューの ⌥⌘C）: 明るさ・コントラスト・ガンマ・彩度・色温度とフィルター -->
+    <button id="btn-adjust" class="tb-btn" type="button" data-t-title="reader.tb.adjust" data-t-aria-label="reader.tb.adjust" aria-haspopup="dialog" aria-expanded="false">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h7M12 4h2M2 8h2M7 8h7M2 12h5M10 12h4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><circle cx="10.5" cy="4" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="5.5" cy="8" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8.5" cy="12" r="1.6" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+    </button>
     <!-- 窓いっぱい（S8b。R-056）: 連続スクロールは窓の幅、ページは 1〜2 ページの全体を窓に合わせる -->
     <button id="btn-fill" class="tb-btn" type="button" data-t-aria-label="reader.tb.fill" aria-pressed="false">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
@@ -74,6 +78,7 @@
           <button id="side-thumbs" type="button" data-t="pdf.side.thumbs" data-t-title="reader.tb.thumbs"></button>
           <button id="side-toc" type="button" data-t="pdf.side.toc" data-t-title="pdf.tb.toc"></button>
           <button id="side-hits" type="button" hidden data-t="pdf.side.hits"></button>
+          <button id="side-hls" type="button" data-t="pdf.side.hls" data-t-title="hl.tb.list"></button>
         </div>
         <div id="side-head-note"></div>
         <div id="side-progress" hidden></div>
@@ -134,6 +139,10 @@
     <div class="tb-left" data-tauri-drag-region>
       <button id="e-toc-btn" class="tb-btn" type="button" data-t-title="epub.tb.toc" data-t-aria-label="epub.tb.toc">
         <svg viewBox="0 0 18 16" aria-hidden="true"><path d="M2 3.5h1.6M2 8h1.6M2 12.5h1.6M6 3.5h10M6 8h10M6 12.5h10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+      <!-- ハイライトとメモの一覧（S9。R-028。ブックの「メモ」） -->
+      <button id="e-hl-btn" class="tb-btn" type="button" data-t-title="hl.tb.list" data-t-aria-label="hl.tb.list">
+        <svg viewBox="0 0 18 16" aria-hidden="true"><path d="M3 2.5h12v8.5l-3.5 3.5H3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M11.5 14.5V11H15" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M5.5 5.5h7M5.5 8h4.5" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
       </button>
       <button id="e-back" class="tb-btn wide" type="button" hidden data-t="epub.back" data-t-title="epub.tb.back"></button>
     </div>
@@ -265,6 +274,8 @@
 </div>
 <script src="common.js"></script>
 <script src="wheel.js"></script>
+<script src="highlights.js"></script>
+<script src="adjust.js"></script>
 <script src="epub-core.js"></script>
 <script src="epub.js"></script>
 <script src="pdf-core.js"></script>

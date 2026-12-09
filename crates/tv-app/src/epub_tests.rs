@@ -532,3 +532,106 @@ fn book_text_prefs_and_language_group() {
     epub::apply_patch(&mut s, &patch(Some(TextPrefs::default()), true)).unwrap();
     assert!(s.text.is_none(), "空の上書きは残さない");
 }
+
+#[test]
+fn epub_highlights_are_validated_saved_updated_and_tombstoned() {
+    use tv_core::record::HighlightAnchor;
+    let t = Tmp::new("hl");
+    let (core, row) = core_with_epub(&t);
+    let boot = core.open_reader(row).unwrap();
+    let sid = boot.epub.as_ref().unwrap().sid;
+    assert!(core.highlights("epub", sid).unwrap().is_empty());
+    let a = HighlightAnchor::Epub {
+        cfi: "epubcfi(/6/4[c2]!/4/2,/1:0,/1:3)".into(),
+    };
+    let h = core
+        .add_highlight("epub", sid, a.clone(), "green", None, Some("羅生門"))
+        .unwrap();
+    assert_eq!(
+        (h.color.as_str(), h.text.as_deref()),
+        ("green", Some("羅生門"))
+    );
+    assert_eq!(core.highlights("epub", sid).unwrap(), vec![h.clone()]);
+    // 色とメモ（空文字はメモを消す）
+    let h2 = core
+        .update_highlight("epub", sid, &h.id, Some("underline"), Some("メモ"))
+        .unwrap();
+    assert_eq!(
+        (h2.color.as_str(), h2.note.as_deref()),
+        ("underline", Some("メモ"))
+    );
+    assert!(h2.updated_at > h.updated_at);
+    let h3 = core
+        .update_highlight("epub", sid, &h.id, None, Some(""))
+        .unwrap();
+    assert!(h3.note.is_none() && h3.color == "underline");
+    assert!(
+        core.update_highlight("epub", sid, &h.id, Some("red"), None)
+            .is_err()
+    );
+    // 範囲を確かめる: 位置だけの CFI・本の外の章・PDF の形・知らない種類
+    for bad in [
+        HighlightAnchor::Epub {
+            cfi: "epubcfi(/6/4!/4/2/1:3)".into(),
+        },
+        HighlightAnchor::Epub {
+            cfi: "epubcfi(/6/40!/4/2,/1:0,/1:3)".into(),
+        },
+        HighlightAnchor::Pdf {
+            page: 0,
+            start: 0,
+            end: 2,
+            rects: vec![],
+        },
+    ] {
+        assert!(
+            core.add_highlight("epub", sid, bad.clone(), "yellow", None, None)
+                .is_err(),
+            "{bad:?}"
+        );
+    }
+    assert!(
+        core.add_highlight("pdf", sid, a.clone(), "yellow", None, None)
+            .is_err()
+    );
+    assert!(
+        core.add_highlight("image", sid, a.clone(), "yellow", None, None)
+            .is_err()
+    );
+    // 長い抜き書きは切る
+    let long = "あ".repeat(tv_core::record::MAX_TEXT_CHARS + 50);
+    let hl = core
+        .add_highlight("epub", sid, a.clone(), "pink", None, Some(&long))
+        .unwrap();
+    assert_eq!(
+        hl.text.unwrap().chars().count(),
+        tv_core::record::MAX_TEXT_CHARS
+    );
+    // 削除は記録を残す（削除の印。メモ・抜き書きは消す）
+    let d = core.delete_highlight("epub", sid, &h.id).unwrap();
+    assert!(d.deleted && d.note.is_none() && d.text.is_none());
+    let left = core.highlights("epub", sid).unwrap();
+    assert_eq!(left.len(), 1);
+    assert_ne!(left[0].id, h.id);
+    let id = tv_core::bookid::BookId::parse(&boot.info.id).unwrap();
+    let lib = tv_core::library::Library::open(&t.0.join("data")).unwrap();
+    let all = lib.highlights(&id, true).unwrap();
+    assert!(
+        all.iter().any(|x| x.id == h.id && x.deleted),
+        "削除の印が残る"
+    );
+    assert!(
+        core.update_highlight("epub", sid, &h.id, Some("blue"), None)
+            .is_err(),
+        "消したものは変えない"
+    );
+    // 本のフォルダには何も書かない（§4.1）
+    let names: Vec<String> = std::fs::read_dir(t.0.join("books/試し.epub.d"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    assert!(
+        !names.iter().any(|n| n.starts_with(".teraviewer")),
+        "{names:?}"
+    );
+}

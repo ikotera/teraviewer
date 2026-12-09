@@ -91,13 +91,17 @@ function startViewer() {
     firstShown: false,
   };
 
-  // ページの画像（ImageBitmap）: page → { bmp, w, h, cw, ch（中身の元の画素）, crop, full }
+  // 色調補正（S9。R-032・R-033）: 動かしている間の値（live）と、動かしている間か（見えているページだけを描き直す）
+  const ADJ = { live: null, dragging: false, timer: 0, last: 0, applied: null, chain: null };
+  const curAdjust = () => ADJ.live || S.settings.adjust || null;
+  const adjKey = () => AdjustCore.toQuery(curAdjust());
+  // ページの画像（ImageBitmap）: page → { bmp, w, h, cw, ch（中身の元の画素）, crop, adj（補正の値の URL の形）, full }
   const cache = new Map();
   const inflight = new Map(); // key → true
   const errors = new Set();
   const M = { // 計測
     fetch: [], decode: [], render: [], encode: [], wait: [], bytes: 0, requests: 0, stale: 0,
-    flips: 0, hits: 0, misses: 0, dom: [], paint: [], missWait: [], pendingFlip: null,
+    flips: 0, hits: 0, misses: 0, dom: [], paint: [], missWait: [], pendingFlip: null, adjust: [],
   };
 
   $('viewer').hidden = false;
@@ -253,11 +257,11 @@ function startViewer() {
   function paintedSig(p) {
     const cv = isCont() ? contPool.get(p) : null;
     const g = cv && cv._sig;
-    return g && g.p === p && g.crop === S.settings.crop && g.pad === padKey() ? g : null;
+    return g && g.p === p && g.crop === S.settings.crop && g.pad === padKey() && g.adj === adjKey() ? g : null;
   }
   function goodEnough(p, needW, needH) {
     const c = cache.get(p);
-    if (c && c.crop === S.settings.crop && fits(c.w, c.h, c.full, needW, needH)) return true;
+    if (c && c.crop === S.settings.crop && c.adj === adjKey() && fits(c.w, c.h, c.full, needW, needH)) return true;
     const g = paintedSig(p);
     return !!g && fits(g.w, g.h, g.full, needW, needH);
   }
@@ -265,6 +269,8 @@ function startViewer() {
   /** p を枠 cssW×cssH（CSS 画素）に倍率 scale（既定は画面の倍率）で描いた画像を求める */
   function request(p, cssW, cssH, scale) {
     if (p < 0 || p >= S.n || errors.has(p)) return;
+    // 補正のスライダーを動かしている間は、見えているページだけ（S9。先読みは離してから）
+    if (ADJ.dragging && !shownNow(p)) return;
     // パッドの分を除いた中身の大きさで描く（R-058）
     const [fx, fy] = padFrac();
     cssW /= 1 + 2 * fx;
@@ -276,12 +282,13 @@ function startViewer() {
     const h = Math.max(16, Math.floor(cssH * sc));
     if (goodEnough(p, w, h)) return;
     const crop = S.settings.crop;
-    const key = `${p}|${crop ? 1 : 0}`;
+    const ak = adjKey();
+    const key = `${p}|${crop ? 1 : 0}|${ak}`;
     const want = inflight.get(key);
     if (want && want.w >= w * 0.85 && want.h >= h * 0.85) return;
     const [lo, hi] = windowBounds();
     const seq = ++S.seq;
-    const url = `${PAGE_BASE}${S.sid}/${p}?w=${w}&h=${h}&crop=${crop ? 1 : 0}&fmt=${WIRE}&cur=${S.page}&lo=${lo}&hi=${hi}&seq=${seq}`;
+    const url = `${PAGE_BASE}${S.sid}/${p}?w=${w}&h=${h}&crop=${crop ? 1 : 0}&fmt=${WIRE}&cur=${S.page}&lo=${lo}&hi=${hi}&seq=${seq}${ak ? '&adj=' + ak : ''}`;
     inflight.set(key, { w, h, seq });
     M.requests++;
     const t0 = performance.now();
@@ -309,13 +316,14 @@ function startViewer() {
       const t2 = performance.now();
       M.fetch.push(tFetched - t0); M.decode.push(t2 - tFetched);
       const r = hdr('X-Render-Ms'); if (!isNaN(r)) M.render.push(r);
+      const am = hdr('X-Adjust-Ms'); if (!isNaN(am) && ak) M.adjust.push(am);
       const e = hdr('X-Encode-Ms'); if (!isNaN(e)) M.encode.push(e);
       const wt = hdr('X-Wait-Ms'); if (!isNaN(wt)) M.wait.push(wt);
       const cw = hdr('X-Content-W'), ch = hdr('X-Content-H');
       const full = res.headers.get('X-Full') === '1';
       const xc = (res.headers.get('X-Crop') || '').split(',').map(Number);
       const frac = xc.length === 4 && xc.every((v) => isFinite(v)) ? { x: xc[0], y: xc[1], w: xc[2], h: xc[3] } : null;
-      if (crop !== S.settings.crop) { bmp.close(); return; }
+      if (crop !== S.settings.crop || ak !== adjKey()) { bmp.close(); return; }
       // canvas に同じか大きい絵がもう描いてあれば要らない（スクロール中の低い解像度が後から届いた等）
       const g = paintedSig(p);
       if (g && g.w >= bw && g.h >= bh) { bmp.close(); return; }
@@ -326,7 +334,7 @@ function startViewer() {
         old.bmp.close();
       }
       const dimsChanged = !old || old.cw !== cw || old.ch !== ch;
-      cache.set(p, { bmp, w: bw, h: bh, cw: isNaN(cw) ? bw : cw, ch: isNaN(ch) ? bh : ch, crop, full, frac });
+      cache.set(p, { bmp, w: bw, h: bh, cw: isNaN(cw) ? bw : cw, ch: isNaN(ch) ? bh : ch, crop, adj: ak, full, frac });
       onArrive(p, dimsChanged && crop);
     }).catch((err) => {
       report(`js_error page_fetch p=${p} ${err}`);
@@ -425,15 +433,16 @@ function startViewer() {
     showEl(cv, true);
     const c = cache.get(p);
     const sig = cv._sig;
-    const same = sig && sig.p === p && sig.crop === S.settings.crop && sig.pad === `${fx},${fy}`;
-    if (!c || c.crop !== S.settings.crop || (same && sig.w >= c.w && sig.h >= c.h)) {
+    const ak = adjKey();
+    const same = sig && sig.p === p && sig.crop === S.settings.crop && sig.pad === `${fx},${fy}` && sig.adj === ak;
+    if (!c || c.crop !== S.settings.crop || c.adj !== ak || (same && sig.w >= c.w && sig.h >= c.h)) {
       // 画像がまだ無い（canvas に同じページの絵があれば残す）。同じか大きい絵が描いてあれば描き直さない
       if (same) { cv.classList.remove('blank'); return true; }
       if (cv.dataset.p !== String(p)) { emptyEl(cv); cv.dataset.p = String(p); }
       cv.classList.add('blank');
       return false;
     }
-    const id = `${p}|${c.w}x${c.h}|${c.crop}|${fx},${fy}`;
+    const id = `${p}|${c.w}x${c.h}|${c.crop}|${fx},${fy}|${c.adj}`;
     if (cv.dataset.b !== id) {
       const pw = Math.round(c.w * (1 + 2 * fx)), ph = Math.round(c.h * (1 + 2 * fy));
       if (cv.width !== pw || cv.height !== ph) { cv.width = pw; cv.height = ph; }
@@ -442,14 +451,14 @@ function startViewer() {
       ctx.drawImage(c.bmp, Math.round(c.w * fx), Math.round(c.h * fy));
       cv.dataset.b = id;
       cv.dataset.p = String(p);
-      cv._sig = { p, w: c.w, h: c.h, crop: c.crop, pad: `${fx},${fy}`, full: c.full };
+      cv._sig = { p, w: c.w, h: c.h, crop: c.crop, pad: `${fx},${fy}`, adj: c.adj, full: c.full };
     }
     cv.classList.remove('blank');
     return true;
   }
 
   function allReady(si) {
-    return (S.L.visual[si] || []).every((p) => { const c = cache.get(p); return (c && c.crop === S.settings.crop) || errors.has(p); });
+    return (S.L.visual[si] || []).every((p) => { const c = cache.get(p); return (c && c.crop === S.settings.crop && c.adj === adjKey()) || errors.has(p); });
   }
 
   /** 今の組み合わせを描く。画像が揃っていなければ（揃うまで前の絵を残して）false */
@@ -929,6 +938,62 @@ function startViewer() {
     if (!padPop.hidden && !padPop.contains(e.target) && !$('btn-pad').contains(e.target)) togglePad(false);
   }, true);
 
+  // ------------------------------------------------------------ 色調補正とフィルター（S9。R-032・R-033）
+  // 補正は Rust が縮小して復号した後の画素に掛ける（docs/steps/S9.md の比較）。値を変えたら、持っている画像を捨てて
+  // 描き直す。canvas には描き直すまで前の絵を残す（ちらつかない）。動かしている間は 0.09 秒に 1 回、見えているページだけ
+
+  function shownNow(p) {
+    if (!S.L) return true;
+    if (isCont()) return !!CG && inView(p);
+    return (S.L.visual[S.si] || []).includes(p);
+  }
+  function dropImages() {
+    for (const [, c] of cache) c.bmp.close();
+    cache.clear();
+    errors.clear();
+  }
+  function applyAdjustNow() {
+    ADJ.last = performance.now();
+    ADJ.applied = adjKey();
+    dropImages();
+    if (!S.L) return;
+    if (isCont()) drawCont(); else drawCurrent();
+    prefetch();
+  }
+  function adjustLive(v) {
+    ADJ.live = AdjustCore.isIdentity(v) ? null : v;
+    ADJ.dragging = true;
+    clearTimeout(ADJ.timer);
+    const wait = Math.max(0, 90 - (performance.now() - ADJ.last));
+    ADJ.timer = setTimeout(applyAdjustNow, wait);
+  }
+  // 保存は 1 つずつ順に（続けて変えたとき、先に送った保存が後から終わって新しい値を上書きしないように）
+  function adjustCommit(v) {
+    clearTimeout(ADJ.timer);
+    ADJ.live = AdjustCore.isIdentity(v) ? null : v;
+    ADJ.chain = (ADJ.chain || Promise.resolve()).then(() => adjustSave(v));
+    return ADJ.chain;
+  }
+  async function adjustSave(v) {
+    try {
+      S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { adjust: AdjustCore.compact(v) } });
+    } catch (e) { report(`js_error adjust ${e}`); }
+    if (ADJ.live && ADJ.live !== v) return; // もっと新しい値を待っている
+    ADJ.live = null;
+    ADJ.dragging = false;
+    if (adjKey() !== ADJ.applied || !cache.size) applyAdjustNow(); else prefetch();
+    adjPanel.render();
+    report(`reader_adjust saved=${adjKey() || '-'}`);
+  }
+  const adjPanel = createAdjustPanel({
+    get: () => curAdjust() || {},
+    live: adjustLive,
+    commit: adjustCommit,
+    anchor: $('btn-adjust'),
+    host: $('body'),
+  });
+  $('btn-adjust').addEventListener('click', () => adjPanel.toggle());
+
   function zoomBy(mult, anchor) {
     const f = currentH() / Math.max(1, fitH());
     setZoom('custom', f * mult, anchor);
@@ -1071,6 +1136,7 @@ function startViewer() {
     // 右開きではページのスライダーも右から左へ進む（一般的なコミックビューワーに合わせる）
     slider.dir = S.settings.direction === 'rtl' ? 'rtl' : 'ltr';
     $('btn-crop').classList.toggle('on', !!S.settings.crop);
+    adjPanel.render();
     $('btn-thumbs').classList.toggle('on', !!S.side);
     renderPad();
     renderNav();
@@ -1105,6 +1171,7 @@ function startViewer() {
     else if (id === 'r-zoom-in') zoomBy(1.25);
     else if (id === 'r-zoom-out') zoomBy(0.8);
     else if (id === 'r-thumbs') setSide(S.side === 'thumbs' ? null : 'thumbs');
+    else if (id === 'r-adjust') adjPanel.toggle();
     else if (id === 'r-next') step(1);
     else if (id === 'r-prev') step(-1);
     else if (id === 'r-first') goPage(0);
@@ -1280,7 +1347,7 @@ function startViewer() {
     report('autoflip_done ' + JSON.stringify({
       n: ev.payload, received: M.flips, pos, expected, ok: pos === expected, hits: M.hits, misses: M.misses,
       dom: stats(M.dom), paint: stats(M.paint), missWait: stats(M.missWait),
-      fetch: stats(M.fetch), decode: stats(M.decode), render: stats(M.render), encode: stats(M.encode), wait: stats(M.wait),
+      fetch: stats(M.fetch), decode: stats(M.decode), render: stats(M.render), adjust: stats(M.adjust), adj: adjKey() || null, encode: stats(M.encode), wait: stats(M.wait),
       requests: M.requests, stale: M.stale, mb: +(M.bytes / 1048576).toFixed(1), cached, cachedMb: +(bytes / 1048576).toFixed(1),
       layout: S.L.layout, wire: WIRE, visibility: document.visibilityState, dpr: dpr(), view: viewSize(), gfx: G, budgetMb: PIXEL_BUDGET / 1048576,
     }));
@@ -1358,6 +1425,44 @@ function startViewer() {
     report('reader_uitest ' + JSON.stringify(out));
   }
 
+  // 画面の中の確認（S9。TERAVIEWER_READER=adjtest=1）: スライダーの input・change を画面の中で送り、Rust が補正した
+  // 画像に入れ替わるか・保存されるか・リセットで戻るかを確かめる（OS の合成の操作は送らない）
+  async function adjTest() {
+    const out = {};
+    const settle = async () => { const t0 = performance.now(); while ((S.pending || ![...(isCont() ? visibleRange() : S.L.visual[S.si])].every((p) => cache.has(p) || paintedSig(p))) && performance.now() - t0 < 8000) await sleep(40); await sleep(150); };
+    const pageSig = () => { const p = S.page; const c = cache.get(p); return c ? c.adj : (paintedSig(p) || {}).adj; };
+    try {
+      await settle();
+      adjPanel.toggle(true);
+      out.open = { ok: adjPanel.isOpen() };
+      const el = adjPanel.el.querySelector('input[data-k="contrast"]');
+      for (const v of [10, 20, 30, 40]) { el.value = String(v); el.dispatchEvent(new Event('input')); await sleep(30); }
+      out.live = { key: adjKey(), dragging: ADJ.dragging, ok: ADJ.dragging && adjKey() === '0,40,0,0,0,0,0,0,0' };
+      el.dispatchEvent(new Event('change'));
+      await sleep(300); await settle();
+      out.commit = { saved: S.settings.adjust, painted: pageSig(), ok: !!S.settings.adjust && S.settings.adjust.contrast === 40 && pageSig() === '0,40,0,0,0,0,0,0,0' };
+      const w = adjPanel.el.querySelector('input[data-k="white"]');
+      w.value = '70'; w.dispatchEvent(new Event('input')); w.dispatchEvent(new Event('change'));
+      adjPanel.el.querySelector('[data-mono="gray"]').click();
+      await sleep(400); await settle();
+      out.filters = { saved: S.settings.adjust, painted: pageSig(), ok: S.settings.adjust.white === 70 && S.settings.adjust.mono === 'gray' && pageSig() === '0,40,0,0,0,0,0,70,1' };
+      // めくっても補正のまま
+      const before = S.page;
+      step(1); await settle();
+      out.flip = { from: before, to: S.page, painted: pageSig(), ok: S.page !== before && pageSig() === '0,40,0,0,0,0,0,70,1' };
+      adjPanel.el.querySelector('.adj-reset').click();
+      await sleep(400); await settle();
+      out.reset = { saved: S.settings.adjust, painted: pageSig(), ok: S.settings.adjust == null && !pageSig() };
+      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      out.close = { ok: !adjPanel.isOpen() && !$('btn-adjust').classList.contains('on') };
+    } catch (e) {
+      out.error = { ok: false, message: String(e) + ' ' + (e && e.stack) };
+    }
+    out.ok = Object.values(out).every((v) => v && v.ok);
+    report('reader_adjtest ' + JSON.stringify(out));
+    if (DBG.adjtest === 'pop') { adjPanel.toggle(true); }
+  }
+
   // ------------------------------------------------------------ 開始
 
   (async () => {
@@ -1374,6 +1479,24 @@ function startViewer() {
       S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { crop_pad: { x: x || 0, y: y || 0 } } });
     }
     if (RX.fill != null) S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { fill: RX.fill === '1' } });
+    if (RX.adjust != null) {
+      // 確認・計測用（S9）: adjust=明るさ:コントラスト:ガンマ:彩度:色温度:シャープ:ノイズ除去:白:白黒（0 で補正なし）
+      const v = RX.adjust.split(':').map(Number);
+      const a = {};
+      AdjustCore.KEYS.forEach((k, i) => { if (v[i]) a[k] = v[i]; });
+      if (v[8]) a.mono = AdjustCore.MONO[v[8]] || 'none';
+      S.settings = await invoke('reader_save_settings', { sid: S.sid, patch: { adjust: a } });
+    }
+    // 計測用（S9）: 補正を WebView の CSS の filter で掛けた場合と比べる（cssfilter=CSS の値、svgsharp=1 は SVG の畳み込み）
+    if (RX.cssfilter) pagesIn.style.filter = RX.cssfilter;
+    if (RX.svgsharp === '1') {
+      const ns = 'http://www.w3.org/2000/svg';
+      const svg = document.createElementNS(ns, 'svg');
+      svg.setAttribute('width', '0'); svg.setAttribute('height', '0'); svg.style.position = 'absolute';
+      svg.innerHTML = '<filter id="tv-sharp" color-interpolation-filters="sRGB"><feConvolveMatrix order="3" kernelMatrix="0 -1 0 -1 5 -1 0 -1 0" preserveAlpha="true"/></filter>';
+      document.body.appendChild(svg);
+      pagesIn.style.filter = (RX.cssfilter ? RX.cssfilter + ' ' : '') + 'url(#tv-sharp)';
+    }
     if (env.zoom) {
       const z = env.zoom;
       if (z === 'fit' || z === 'width' || z === 'actual') S.zoom = { mode: z, factor: 1 };
@@ -1393,6 +1516,8 @@ function startViewer() {
     if (isCont() && B.start_y && CG) scroller.scrollTop = CG.ys[S.page] + B.start_y * CG.hs[S.page];
     scroller.focus({ preventScroll: true });
     if (RX.padpop) togglePad(true);
+    if (RX.adjpop) adjPanel.toggle(true);
+    if (RX.adjtest) await adjTest();
     if (env.contrast) {
       await sleep(1500);
       report('contrast_reader ' + JSON.stringify(checkContrast(['#title', '#tb-page', '#pageno', '.version', '#btn-dir', '#zoom-pct', '.th .num',

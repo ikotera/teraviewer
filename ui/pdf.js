@@ -141,11 +141,27 @@ function startPdf(V) {
 
   function buildLayer(p, place, el) {
     el.textContent = '';
-    const t = P.text.get(p);
-    if (!t) return;
     const local = { x: 0, y: 0, w: place.w, h: place.h };
     const size = sizeOf(p);
     const frac = fracOf(p);
+    // ハイライト（S9）: 保存した矩形（ページの点）を描画の座標に重ねる。拡大・余白の削除・並べ方が変わっても
+    // ページの点から計算し直すので、正しい所に出る
+    for (const h of HLP.byPage.get(p) || []) {
+      const focus = HLP.focus && HLP.focus.id === h.id;
+      for (const r of hlRects(h)) {
+        const css = PdfCore.toCss(r, local, size, frac);
+        let cls = 'hl-mark';
+        if (h.color === 'underline') cls += HlCore.isVerticalRect(r) ? ' hl-u v' : ' hl-u';
+        else cls += ' hl-c-' + (HlCore.ALL.includes(h.color) ? h.color : 'x');
+        if (focus) cls += ' focus';
+        const d = rectEl(cls, css);
+        if (!HlCore.ALL.includes(h.color)) d.style.background = HlCore.fill(h.color, matchMedia('(prefers-color-scheme: dark)').matches);
+        d.dataset.hl = h.id;
+        el.appendChild(d);
+      }
+    }
+    const t = P.text.get(p);
+    if (!t) return;
     P.hits.forEach((h, i) => {
       if (h.page !== p) return;
       for (const r of PdfCore.rangeRects(t.rects, h.start, h.start + h.len)) {
@@ -311,6 +327,7 @@ function startPdf(V) {
       return true;
     }
     const a = PdfCore.caretAt(t.rects, h.pt[0], h.pt[1]);
+    const onHl = e.shiftKey ? null : hlAt(h); // ハイライトの上を押して離したら、色の変更・メモ・削除（S9）
     if (!e.shiftKey || !P.sel || P.sel.p !== p) setSel({ p, a, b: a });
     else setSel({ p, a: P.sel.a, b: a });
     const onMove = (ev) => {
@@ -322,8 +339,13 @@ function startPdf(V) {
     const onUp = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
-      if (P.sel && P.sel.a === P.sel.b) setSel(null);
-      else if (P.sel) report(`pdf_select page=${P.sel.p} chars=${Math.abs(P.sel.b - P.sel.a)}`);
+      if (P.sel && P.sel.a === P.sel.b) {
+        setSel(null);
+        if (onHl) openPdfHlEdit(onHl, p);
+      } else if (P.sel) {
+        report(`pdf_select page=${P.sel.p} chars=${Math.abs(P.sel.b - P.sel.a)}`);
+        showSelPop(); // 選び終えたら色の浮き窓（S9。ブックと同じ）
+      }
     };
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
@@ -336,6 +358,8 @@ function startPdf(V) {
       if (l) { followLink(l); return true; }
       const ann = annotAt(h);
       if (ann) { P.pinned = ann; showAnnot(ann, h.p); return true; }
+      const hh = hlAt(h);
+      if (hh) { openPdfHlEdit(hh, h.p); return true; }
     }
     if (P.pinned || !pop.hidden) { hideAnnot(true); return true; }
     if (P.sel) { setSel(null); return true; }
@@ -467,25 +491,198 @@ function startPdf(V) {
   }
   window.__tvPdf = { selectionAnchor, wordAt, state: () => ({ page: S.page, sel: P.sel, hits: P.hits.length, back: P.back.length }) };
 
+  // ------------------------------------------------------------ ハイライトとメモ（S9。R-042。参照アプリ: ブック）
+  // 保存は Rust（S4 の形式。ページ＋文字の番号の範囲＋矩形（ページの点）。本のファイルには書かない）。描くのは重ねる層
+  // （buildLayer）で、矩形をページの点から描画の座標に直す（拡大・余白の削除・並べ方が変わっても正しい所に出る）。
+
+  const HLP = { list: [], byPage: new Map(), focus: null, head: false };
+  function hlReindex() {
+    HLP.byPage = new Map();
+    for (const h of HLP.list) {
+      if (!h.anchor || h.anchor.kind !== 'pdf') continue;
+      if (!HLP.byPage.has(h.anchor.page)) HLP.byPage.set(h.anchor.page, []);
+      HLP.byPage.get(h.anchor.page).push(h);
+    }
+  }
+  /** ハイライトの矩形（ページの点）。保存した矩形が無ければ（ほかの端末の古い記録等）、文字の矩形から作る */
+  function hlRects(h) {
+    const a = h.anchor;
+    if (a.rects && a.rects.length) return a.rects;
+    const t = P.text.get(a.page);
+    return t ? PdfCore.rangeRects(t.rects, a.start, a.end) : [];
+  }
+  async function loadHls() {
+    const t0 = performance.now();
+    try {
+      HLP.list = await invoke('hl_list', { kind: 'pdf', sid: S.sid });
+    } catch (e) { HLP.list = []; report(`js_error hl_list ${e}`); }
+    hlReindex();
+    bump();
+    if (P.side === 'hls') renderHlList();
+    report(`pdf_hl_loaded n=${HLP.list.length} ms=${(performance.now() - t0).toFixed(1)}`);
+  }
+  loadHls();
+
+  /** 押した所（ページの点）のハイライト（重なっていれば後に作った方） */
+  function hlAt(h) {
+    let best = null;
+    for (const x of HLP.byPage.get(h.p) || []) {
+      if (hlRects(x).some((r) => PdfCore.contains(r, h.pt[0], h.pt[1], 1)) && (!best || (x.created_at || 0) >= (best.created_at || 0))) best = x;
+    }
+    return best;
+  }
+  /** ページの点の矩形の並びを、窓の座標（client）の外接矩形にする（見えている所に切り詰める） */
+  function clientRectOfRects(p, rects) {
+    const place = V.placed.get(p);
+    if (!place || !rects.length) return null;
+    const sr = sheet.getBoundingClientRect();
+    let box = null;
+    for (const r of rects) {
+      const [x, y, w, hh] = PdfCore.toCss(r, place, sizeOf(p), fracOf(p));
+      const q = { left: sr.left + x, top: sr.top + y, right: sr.left + x + w, bottom: sr.top + y + hh };
+      box = box ? { left: Math.min(box.left, q.left), top: Math.min(box.top, q.top), right: Math.max(box.right, q.right), bottom: Math.max(box.bottom, q.bottom) } : q;
+    }
+    const vr = scroller.getBoundingClientRect();
+    return HlCore.clipRect(box, vr) || box;
+  }
+  function selRects() {
+    if (!P.sel) return [];
+    const t = P.text.get(P.sel.p);
+    if (!t) return [];
+    const [s, e] = PdfCore.ordered(P.sel.a, P.sel.b);
+    return PdfCore.rangeRects(t.rects, s, e);
+  }
+  /** 文字を選び終えた: 色の浮き窓 */
+  function showSelPop() {
+    if (!P.sel || P.sel.a === P.sel.b) return;
+    const rect = clientRectOfRects(P.sel.p, selRects());
+    if (!rect) return;
+    TvHL.open({
+      rect, mode: 'new',
+      onColor: (c) => { createPdfHl(c, false); },
+      onNote: () => { createPdfHl(TvHL.lastColor(), true); },
+      onCopy: () => { try { document.execCommand('copy'); } catch (e) { report(`js_error hl_copy ${e}`); } },
+    });
+    report(`pdf_hl_popover mode=new page=${P.sel.p}`);
+  }
+  async function createPdfHl(color, withNote) {
+    TvHL.close();
+    if (!P.sel || P.sel.a === P.sel.b) return null;
+    try {
+      const a = await selectionAnchor();
+      if (!a) return null;
+      const h = await invoke('hl_add', { kind: 'pdf', sid: S.sid, anchor: a.anchor, color, note: null, text: a.text });
+      TvHL.setLastColor(color);
+      HLP.list.push(h);
+      hlReindex();
+      setSel(null);
+      if (P.side === 'hls') renderHlList();
+      report(`pdf_hl_added id=${h.id} color=${color} page=${h.anchor.page} rects=${h.anchor.rects ? h.anchor.rects.length : 0}`);
+      if (withNote) openPdfHlNote(h);
+      return h;
+    } catch (e) {
+      report(`js_error hl_add ${e}`);
+      showMsgBriefly(t('hl.error'));
+      return null;
+    }
+  }
+  function setHlFocus(h) { HLP.focus = h || null; bump(); }
+  function openPdfHlEdit(h, p) {
+    setHlFocus(h);
+    const rect = clientRectOfRects(p, hlRects(h));
+    if (!rect) return;
+    TvHL.open({
+      rect, mode: 'edit', color: h.color, hasNote: !!h.note,
+      onColor: (c) => pdfHlUpdate(h, { color: c }),
+      onNote: () => openPdfHlNote(h),
+      onDelete: () => pdfHlDelete(h),
+      onClose: () => setHlFocus(null),
+    });
+    report(`pdf_hl_popover mode=edit id=${h.id}`);
+  }
+  function openPdfHlNote(h) {
+    setHlFocus(h);
+    const vr = scroller.getBoundingClientRect();
+    const rect = clientRectOfRects(h.anchor.page, hlRects(h)) || { left: vr.left + vr.width / 2 - 1, right: vr.left + vr.width / 2 + 1, top: vr.top + 60, bottom: vr.top + 61 };
+    TvHL.openNote({
+      rect, text: h.note || '', quote: h.text || '',
+      onSave: (text) => { pdfHlUpdate(h, { note: text }); setHlFocus(null); },
+      onCancel: () => setHlFocus(null),
+    });
+  }
+  function hlReplace(n) {
+    const i = HLP.list.findIndex((x) => x.id === n.id);
+    if (i >= 0) HLP.list[i] = n; else HLP.list.push(n);
+    if (HLP.focus && HLP.focus.id === n.id) HLP.focus = n;
+    hlReindex();
+  }
+  async function pdfHlUpdate(h, patch) {
+    try {
+      const n = await invoke('hl_update', { kind: 'pdf', sid: S.sid, id: h.id, color: patch.color || null, note: patch.note != null ? patch.note : null });
+      hlReplace(n);
+      if (patch.color) TvHL.setLastColor(patch.color);
+      bump();
+      if (P.side === 'hls') renderHlList();
+      report(`pdf_hl_updated id=${n.id} color=${n.color} note=${n.note ? [...n.note].length : 0}`);
+      return n;
+    } catch (e) { report(`js_error hl_update ${e}`); return null; }
+  }
+  async function pdfHlDelete(h) {
+    try {
+      await invoke('hl_delete', { kind: 'pdf', sid: S.sid, id: h.id });
+      HLP.list = HLP.list.filter((x) => x.id !== h.id);
+      if (HLP.focus && HLP.focus.id === h.id) HLP.focus = null;
+      hlReindex();
+      bump();
+      if (P.side === 'hls') renderHlList();
+      report(`pdf_hl_deleted id=${h.id}`);
+    } catch (e) { report(`js_error hl_delete ${e}`); }
+  }
+  function renderHlList() {
+    HLP.head = true;
+    $('side-head-note').textContent = TvHL.headText(HLP.list.length);
+    $('side-progress').hidden = true;
+    const items = HlCore.sortHighlights(HLP.list).map((h) => ({ h, location: fmt('hl.page', { label: labelOf(h.anchor.page) }) }));
+    TvHL.renderList($('side-list'), items, { current: HLP.focus && HLP.focus.id, onClick: (h) => goToPdfHl(h) });
+  }
+  function goToPdfHl(h) {
+    const rs = hlRects(h);
+    const y = rs.length ? Math.max(0, Math.min(...rs.map((r) => r[1])) - 24) : null;
+    goTo(h.anchor.page, y, false);
+    setHlFocus(h);
+    clearTimeout(HLP.flash);
+    HLP.flash = setTimeout(() => { if (HLP.focus && HLP.focus.id === h.id && !TvHL.isOpen() && !TvHL.isNoteOpen()) setHlFocus(null); }, 1500);
+    scroller.focus({ preventScroll: true });
+    report(`pdf_hl_goto id=${h.id} page=${h.anchor.page}`);
+  }
+
   // ------------------------------------------------------------ サイドバー: 目次（R-036）・検索の結果
 
   function setTabs(mode) {
     $('side-thumbs').classList.toggle('on', mode === 'thumbs');
     $('side-toc').classList.toggle('on', mode === 'toc');
     $('side-hits').classList.toggle('on', mode === 'search');
+    $('side-hls').classList.toggle('on', mode === 'hls');
     $('side-hits').hidden = !P.query;
   }
   H.side = (mode) => {
     P.side = mode;
     setTabs(mode);
     const list = $('side-list');
-    list.hidden = !(mode === 'toc' || mode === 'search');
+    list.hidden = !(mode === 'toc' || mode === 'search' || mode === 'hls');
     if (mode === 'toc') renderToc();
     if (mode === 'search') renderHits();
+    if (mode === 'hls') renderHlList();
+    else if (mode !== 'search' && HLP.head) {
+      // 一覧の見出し（件数）を、検索の見出しに戻す
+      HLP.head = false;
+      if (P.query) updateHead(); else $('side-head-note').textContent = '';
+    }
   };
   $('side-thumbs').addEventListener('click', () => V.setSide('thumbs'));
   $('side-toc').addEventListener('click', () => V.setSide('toc'));
   $('side-hits').addEventListener('click', () => V.setSide('search'));
+  $('side-hls').addEventListener('click', () => V.setSide('hls'));
 
   async function renderToc() {
     const list = $('side-list');
@@ -633,6 +830,7 @@ function startPdf(V) {
   });
 
   function updateHead() {
+    if (P.side === 'hls') { $('side-head-note').textContent = TvHL.headText(HLP.list.length); $('side-progress').hidden = true; return; }
     let s;
     if (!P.query) s = t('pdf.search');
     else s = fmt(P.truncated ? 'pdf.hitsMore' : P.hits.length === 1 ? 'pdf.hitsOne' : 'pdf.hits', { count: formatNumber(P.hits.length), query: P.query });
@@ -752,6 +950,12 @@ function startPdf(V) {
       case 'r-find-prev': nextHit(-1); return true;
       case 'r-toc': V.setSide(S.side === 'toc' ? null : 'toc'); return true;
       case 'r-goto': openGoto(); return true;
+      case 'r-hl': if (P.sel && P.sel.a !== P.sel.b) createPdfHl(TvHL.lastColor(), false); return true;
+      case 'r-hl-note':
+        if (P.sel && P.sel.a !== P.sel.b) createPdfHl(TvHL.lastColor(), true);
+        else if (HLP.focus) openPdfHlNote(HLP.focus);
+        return true;
+      case 'r-hl-list': V.setSide(S.side === 'hls' ? null : 'hls'); return true;
       case 'r-back': goBack(); return true;
       case 'r-annots':
         P.annots = !P.annots;
@@ -822,6 +1026,95 @@ function startPdf(V) {
       const [pg, x, y] = dbg.word.split(':').map(Number);
       const tx = await ensureText(pg);
       report('pdf_word ' + JSON.stringify(tx ? PdfCore.textAtPoint(tx.chars, tx.rects, x, y) : null));
+    }
+    if (dbg.hltest) {
+      // 確認用（S9。R-042）: 画面の中の関数とボタンの click で、選択 → 色 → 重ねた矩形が文字の矩形と同じ所か（拡大・連続
+      // スクロール・余白の削除の後も）→ 色の変更・メモ → 一覧 → 削除（hltest=keep は削除しない）を確かめる
+      const out = {};
+      const wait = async (pred, ms) => { const t0 = performance.now(); while (!pred() && performance.now() - t0 < (ms || 4000)) await sleep(40); return pred(); };
+      const pg = S.page;
+      try {
+        await wait(() => V.placed.has(pg));
+        const tx = await ensureText(pg);
+        const a0 = Math.min(3, Math.max(0, tx.chars.length - 2)), b0 = Math.min(tx.chars.length, a0 + 12);
+        setSel({ p: pg, a: a0, b: b0 });
+        showSelPop();
+        out.popover = { ok: TvHL.isOpen() };
+        const n0 = HLP.list.length;
+        document.querySelector('#hl-pop [data-color="yellow"]').click();
+        await wait(() => HLP.list.length > n0);
+        const id = HLP.list[HLP.list.length - 1].id;
+        const cur = () => HLP.list.find((x) => x.id === id);
+        // 重ねた矩形と、文字の矩形から計算した窓の座標が 1.5 px 以内か
+        const check = async (tag) => {
+          await sleep(500);
+          await wait(() => V.placed.has(pg));
+          syncLayers();
+          const marks = [...document.querySelectorAll(`#ovl .hl-mark[data-hl="${id}"]`)];
+          const t2 = P.text.get(pg) || await ensureText(pg);
+          const exp = PdfCore.rangeRects(t2.rects, a0, b0);
+          const place = V.placed.get(pg), sr = sheet.getBoundingClientRect();
+          let maxd = 0;
+          exp.forEach((r, i) => {
+            const [x, y, w, hh] = PdfCore.toCss(r, place, sizeOf(pg), fracOf(pg));
+            const m = marks[i] && marks[i].getBoundingClientRect();
+            if (!m) { maxd = Infinity; return; }
+            maxd = Math.max(maxd, Math.abs(m.left - (sr.left + x)), Math.abs(m.top - (sr.top + y)), Math.abs(m.width - w), Math.abs(m.height - hh));
+          });
+          out[tag] = { marks: marks.length, rects: exp.length, maxDiff: +maxd.toFixed(2), ok: marks.length === exp.length && marks.length > 0 && maxd <= 1.5 };
+        };
+        out.create = { text: cur().text, rects: (cur().anchor.rects || []).length, ok: cur().color === 'yellow' && cur().anchor.start === a0 && cur().anchor.end === b0 && (cur().text || '').length > 0 };
+        await check('placed');
+        V.setZoom('custom', 1.8);
+        goToPdfHl(cur());
+        await check('zoomed');
+        $('lay-continuous').click();
+        await sleep(900);
+        goToPdfHl(cur());
+        await check('continuous');
+        $('btn-crop').click();
+        await sleep(1500);
+        goToPdfHl(cur());
+        await check('cropped');
+        $('btn-crop').click();
+        await sleep(800);
+        $('lay-single').click();
+        await sleep(800);
+        V.setZoom('fit', 1);
+        goToPdfHl(cur());
+        await sleep(500);
+        // 押したときの当たり（ハイライトの真ん中の点）と色の変更
+        const r0 = hlRects(cur())[0];
+        const hitH = hlAt({ p: pg, pt: [r0[0] + r0[2] / 2, r0[1] + r0[3] / 2] });
+        openPdfHlEdit(hitH, pg);
+        out.hitTest = { ok: !!hitH && hitH.id === id && TvHL.isOpen() };
+        document.querySelector('#hl-pop [data-color="pink"]').click();
+        await wait(() => cur().color === 'pink');
+        out.recolor = { ok: cur().color === 'pink' && !!document.querySelector(`#ovl .hl-mark.hl-c-pink[data-hl="${id}"]`) };
+        openPdfHlNote(cur());
+        document.querySelector('#hl-note textarea').value = 'pdf note';
+        document.querySelector('#hl-note [data-act="done"]').click();
+        await wait(() => cur().note === 'pdf note');
+        out.note = { ok: cur().note === 'pdf note' };
+        V.setSide('hls');
+        await sleep(200);
+        const items = [...$('side-list').querySelectorAll('.hl-item')];
+        out.list = { n: items.length, head: $('side-head-note').textContent, ok: items.length === HLP.list.length && items.some((x) => x.dataset.id === id) };
+        if (dbg.hltest !== 'keep') {
+          openPdfHlEdit(cur(), pg);
+          document.querySelector('#hl-pop [data-act="delete"]').click();
+          await wait(() => !cur());
+          const stored = await invoke('hl_list', { kind: 'pdf', sid: S.sid });
+          out.remove = { ok: !cur() && !stored.some((x) => x.id === id) && !document.querySelector(`#ovl .hl-mark[data-hl="${id}"]`) };
+        }
+        if (dbg.hlside !== '1') V.setSide(null);
+        // 撮影用（S9）: 最後に押したハイライトの浮き窓を開いたままにする
+        if (dbg.hlpop === '1' && cur()) openPdfHlEdit(cur(), pg);
+      } catch (e) {
+        out.error = String(e) + ' ' + (e && e.stack);
+      }
+      out.ok = Object.values(out).every((x) => !x || typeof x !== 'object' || x.ok !== false) && !out.error;
+      report('pdf_hltest ' + JSON.stringify(out));
     }
     if (dbg.annot === '1') {
       await sleep(300);

@@ -406,3 +406,73 @@ fn pdf_inside_a_zip_opens_and_renders() {
     assert!(core.extract.dir().starts_with(&t.0));
     assert_eq!(std::fs::read_dir(t.0.join("books")).unwrap().count(), 1);
 }
+
+#[test]
+fn pdf_highlights_use_page_ranges_and_reject_bad_anchors() {
+    if !pdfium() {
+        return;
+    }
+    use tv_core::record::HighlightAnchor;
+    let t = Tmp::new("hl");
+    let core = library_with(&t, &[("a.pdf", testpdf::build(&sample()))]);
+    let row = row_of(&core, "a.pdf");
+    let sid = core.open_reader(row).unwrap().sid.unwrap();
+    let an = core
+        .pdf_book(sid)
+        .unwrap()
+        .anchor(1, 2, 4)
+        .unwrap()
+        .unwrap();
+    let h = core
+        .add_highlight(
+            "pdf",
+            sid,
+            an.anchor.clone(),
+            "yellow",
+            Some("メモ"),
+            Some(&an.text),
+        )
+        .unwrap();
+    assert_eq!(h.text.as_deref(), Some("は猫"));
+    assert_eq!(h.anchor, an.anchor, "矩形も保存する");
+    assert_eq!(core.highlights("pdf", sid).unwrap().len(), 1);
+    for bad in [
+        HighlightAnchor::Pdf {
+            page: 9,
+            start: 0,
+            end: 2,
+            rects: vec![],
+        },
+        HighlightAnchor::Pdf {
+            page: 1,
+            start: 4,
+            end: 4,
+            rects: vec![],
+        },
+        HighlightAnchor::Epub {
+            cfi: "epubcfi(/6/2!/4/2,/1:0,/1:3)".into(),
+        },
+    ] {
+        assert!(
+            core.add_highlight("pdf", sid, bad.clone(), "yellow", None, None)
+                .is_err(),
+            "{bad:?}"
+        );
+    }
+    assert!(
+        core.highlights("epub", sid).is_err(),
+        "PDF の窓は EPUB として扱わない"
+    );
+    let d = core.delete_highlight("pdf", sid, &h.id).unwrap();
+    assert!(d.deleted);
+    assert!(core.highlights("pdf", sid).unwrap().is_empty());
+    // 補正（S9）は PDF の描画にも掛かる: 白黒にすると 0 か 255 だけ
+    let r = core.reader.answer_now(
+        &format!("/{sid}/1"),
+        Some("w=120&h=160&adj=0,0,0,0,0,0,0,0,2"),
+    );
+    let PageResponse::Image { body, .. } = r else {
+        panic!("{r:?}");
+    };
+    assert!(body[16..].chunks_exact(4).all(|p| p[0] == 0 || p[0] == 255));
+}

@@ -133,6 +133,9 @@ pub struct BookSettings {
     /// 窓いっぱいに表示するか（S8b。R-056。連続スクロールは窓の幅、ページは 1〜2 ページの全体を窓に合わせる）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fill: Option<bool>,
+    /// 画像の色調補正とフィルター（S9。R-032・R-033。画像の本と PDF）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjust: Option<crate::adjust::ImageAdjust>,
     /// 更新時刻。
     #[serde(default)]
     pub updated_at: i64,
@@ -412,6 +415,9 @@ impl BookSettings {
         if let Some(p) = &self.crop_pad {
             p.validate()?;
         }
+        if let Some(a) = &self.adjust {
+            a.validate()?;
+        }
         Ok(())
     }
 
@@ -435,6 +441,7 @@ impl BookSettings {
             && self.text == other.text
             && self.crop_pad == other.crop_pad
             && self.fill == other.fill
+            && self.adjust == other.adjust
     }
 }
 

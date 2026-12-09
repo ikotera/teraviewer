@@ -17,6 +17,7 @@ use std::sync::{Arc, Condvar, Mutex, PoisonError};
 use std::time::Instant;
 
 use serde::Serialize;
+use tv_core::adjust::ImageAdjust;
 use tv_core::bookid::BookId;
 use tv_core::pages::{
     CropMemo, ImageSource, PageSource, PlatformDecoder, SharedSource, WireFormat, encode_wire,
@@ -119,13 +120,14 @@ impl std::fmt::Debug for Session {
     }
 }
 
-/// 画面が最後に知らせた「今」と範囲（`seq` の大きい方が新しい）。
+/// 画面が最後に知らせた「今」と範囲（`seq` の大きい方が新しい）と、色調補正（S9。古い補正の要求は描かない）。
 #[derive(Debug, Clone, Copy, Default)]
 struct Want {
     seq: u64,
     cur: usize,
     lo: usize,
     hi: usize,
+    adj: ImageAdjust,
 }
 
 impl Session {
@@ -195,6 +197,7 @@ impl Session {
             crop: s.crop.unwrap_or(self.defaults.crop),
             crop_pad: s.crop_pad.unwrap_or_default(),
             fill: s.fill.unwrap_or(false),
+            adjust: s.adjust.filter(|a| !a.is_identity()),
         }
     }
 }
@@ -214,6 +217,8 @@ pub struct EffectiveSettings {
     pub crop_pad: tv_core::record::CropPad,
     /// 窓いっぱいに表示する（S8b。R-056）。
     pub fill: bool,
+    /// 色調補正とフィルター（S9。R-032・R-033。補正なしは `None`）。
+    pub adjust: Option<ImageAdjust>,
 }
 
 /// 画面が求めた並べ方の計算の結果。
@@ -311,6 +316,8 @@ pub struct PageRequest {
     pub hi: usize,
     /// 画面の要求の通し番号（大きい方が新しい）。
     pub seq: u64,
+    /// 色調補正とフィルター（S9。`adj=` が無ければ補正なし）。
+    pub adjust: ImageAdjust,
 }
 
 /// URL（パスとクエリ）を読む。形が違えば `None`（400）。
@@ -338,6 +345,11 @@ pub fn parse_request(path: &str, query: Option<&str>) -> Option<PageRequest> {
     };
     let to_usize = |v: u64| usize::try_from(v).unwrap_or(usize::MAX);
     let cur = num("cur").map_or(page, to_usize);
+    // 色調補正（S9）: 9 つの整数（範囲の外は丸める。形が違えば 400）
+    let adjust = match q.get("adj") {
+        Some(v) => ImageAdjust::from_query(&v.replace("%2C", ",").replace("%2c", ","))?,
+        None => ImageAdjust::default(),
+    };
     Some(PageRequest {
         sid,
         page,
@@ -350,6 +362,7 @@ pub fn parse_request(path: &str, query: Option<&str>) -> Option<PageRequest> {
         lo: num("lo").map_or(page, to_usize),
         hi: num("hi").map_or(page, to_usize),
         seq: num("seq").unwrap_or(0),
+        adjust,
     })
 }
 
@@ -364,6 +377,8 @@ pub enum PageResponse {
         body: Vec<u8>,
         /// 描いた（復号・切り抜き）時間（ms）。
         render_ms: f64,
+        /// 色調補正の時間（ms。S9。補正なしは 0）。
+        adjust_ms: f64,
         /// 書き出しの時間（ms）。
         encode_ms: f64,
         /// 列で待った時間（ms）。
@@ -498,6 +513,7 @@ impl ReaderService {
                 cur: start,
                 lo: start.saturating_sub(2),
                 hi: start + 8,
+                adj: ImageAdjust::default(),
             }),
             thumbs: Mutex::new(Want::default()),
             closed: AtomicBool::new(false),
@@ -569,6 +585,7 @@ impl ReaderService {
                     cur: req.cur,
                     lo: req.lo.min(req.hi),
                     hi: req.hi.max(req.lo),
+                    adj: req.adjust,
                 };
             }
         }
@@ -619,7 +636,8 @@ impl ReaderService {
                 None => true,
                 Some(s) => {
                     let w = *lock(if r.thumb { &s.thumbs } else { &s.want });
-                    r.seq < w.seq && (r.page < w.lo || r.page > w.hi)
+                    // 範囲の外の古い要求と、補正を変える前の古い要求（S9。スライダーを動かす間に積もる）は描かない
+                    r.seq < w.seq && (r.page < w.lo || r.page > w.hi || r.adjust != w.adj)
                 }
             };
             if drop {
@@ -693,7 +711,7 @@ fn render(sess: &Session, req: &PageRequest, queued: Instant) -> PageResponse {
         return PageResponse::NotFound;
     }
     let t = Instant::now();
-    let img = match render_page(
+    let mut img = match render_page(
         sess.source.as_ref(),
         req.page,
         (req.w, req.h),
@@ -705,6 +723,13 @@ fn render(sess: &Session, req: &PageRequest, queued: Instant) -> PageResponse {
         Err(e) => return PageResponse::Failed(e.to_string()),
     };
     let render_ms = t.elapsed().as_secs_f64() * 1000.0;
+    // 色調補正とフィルター（S9）: 縮小して復号した後の画素に掛ける（余白の検出は補正の前の画像で済んでいる）
+    let t = Instant::now();
+    if !req.adjust.is_identity() {
+        let (w, h) = (img.width, img.height);
+        tv_core::adjust::apply(&mut img.rgba, w, h, &req.adjust);
+    }
+    let adjust_ms = t.elapsed().as_secs_f64() * 1000.0;
     // 描いたついでに寸法を覚える（裏の読み取りより先に分かることがある）
     {
         let mut d = lock(&sess.dims);
@@ -733,6 +758,7 @@ fn render(sess: &Session, req: &PageRequest, queued: Instant) -> PageResponse {
             mime: req.fmt.mime(),
             body,
             render_ms,
+            adjust_ms,
             encode_ms: t.elapsed().as_secs_f64() * 1000.0,
             wait_ms,
             content,
