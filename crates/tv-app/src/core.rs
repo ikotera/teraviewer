@@ -42,6 +42,12 @@ pub struct ReaderInfo {
     pub path: String,
     /// 書庫の中の本なら、書庫の中の名前（S8b。R-060）。
     pub member: Option<String>,
+    /// フォルダの場所（絶対パスか SMB の URL。S10）。
+    pub folder: String,
+    /// フォルダの中の相対パス（書庫の中の本は `<書庫>//<項目>`。S10）。
+    pub rel: String,
+    /// SMB のフォルダの本（S10）。
+    pub remote: bool,
     /// 開いた時刻（UNIX 時間のミリ秒）。
     pub opened: i64,
 }
@@ -65,8 +71,10 @@ pub struct AppCore {
     pub epub: EpubService,
     /// PDF の窓の本（S8。描画は `reader` の列を通る）。
     pub pdf: PdfService,
-    /// 書庫の中の大きな EPUB・PDF を取り出す一時領域（S8b。R-060）。
+    /// 書庫の中の大きな EPUB・PDF を取り出す一時領域（S8b。R-060）。SMB の rar もここ（S10）。
     pub extract: tv_core::archive::ExtractCache,
+    /// SMB の接続とパスワード（S10）。
+    pub remote: Arc<crate::remote::RemoteService>,
     device: Mutex<Option<String>>,
 }
 
@@ -147,11 +155,18 @@ impl AppCore {
         pdf: Option<Arc<dyn PdfHandler + Send + Sync>>,
     ) -> Result<Self> {
         let lib = Library::open(data_dir)?;
+        let remote = Arc::new(crate::remote::RemoteService::new(Arc::new(
+            crate::remote::Keychain,
+        )));
+        let covers = CoverService::new(data_dir, pdf.clone())?;
+        covers.set_remote(Arc::clone(&remote) as Arc<dyn tv_core::remote::RemoteStorages>);
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
             lib: Mutex::new(lib),
-            covers: CoverService::new(data_dir, pdf.clone())?,
-            scan: ScanService::new(data_dir, pdf),
+            covers,
+            scan: ScanService::new(data_dir, pdf)
+                .with_remote(Arc::clone(&remote) as Arc<dyn tv_core::remote::RemoteStorages>),
+            remote,
             state: StateStore::load(data_dir),
             env,
             reader: ReaderService::new(),
@@ -208,7 +223,14 @@ impl AppCore {
         }
         let id = tv_core::bookid::BookId::parse(&boot.info.id)?;
         let (pos, settings) = self.with_lib(|l| Ok((l.position(&id)?, l.settings(&id)?)))?;
-        let source = match reader::open_image_source(Path::new(&boot.info.path)) {
+        let opened = if boot.info.remote {
+            // SMB の本（S10）: 保管場所を通して開く（rar は一時領域に取り出す）
+            self.book_storage(&boot.info)
+                .and_then(|(s, rel)| reader::open_image_source_in(s, &rel))
+        } else {
+            reader::open_image_source(Path::new(&boot.info.path))
+        };
+        let source = match opened {
             Ok(s) => s,
             Err(e) => {
                 boot.error = Some(crate::strings::core_error(e));
@@ -234,6 +256,18 @@ impl AppCore {
         &self,
         info: &ReaderInfo,
     ) -> Result<(Arc<dyn tv_core::storage::Storage>, String)> {
+        if info.remote {
+            let st = tv_core::remote::open_location(
+                &info.folder,
+                Some(self.remote.as_ref() as &dyn tv_core::remote::RemoteStorages),
+            )?;
+            return tv_core::archive::open_book_in(
+                st,
+                &info.rel,
+                tv_core::archive::MemberLimits::default(),
+                Some(&self.extract),
+            );
+        }
         tv_core::archive::open_book_at(
             Path::new(&info.path),
             info.member.as_deref(),
@@ -267,7 +301,7 @@ impl AppCore {
             password: password.map(str::to_string),
             ..tv_pdf::OpenOptions::default()
         };
-        let opened = if boot.info.member.is_some() {
+        let opened = if boot.info.member.is_some() || boot.info.remote {
             self.book_storage(&boot.info)
                 .and_then(|(s, rel)| tv_pdf::PdfDoc::open(s.as_ref(), &rel, &opts))
         } else {
@@ -354,7 +388,7 @@ impl AppCore {
     fn open_epub_reader(&self, row: i64, mut boot: ReaderBoot) -> Result<ReaderBoot> {
         let id = tv_core::bookid::BookId::parse(&boot.info.id)?;
         let (pos, settings) = self.with_lib(|l| Ok((l.position(&id)?, l.settings(&id)?)))?;
-        let opened = if boot.info.member.is_some() {
+        let opened = if boot.info.member.is_some() || boot.info.remote {
             self.book_storage(&boot.info).and_then(|(s, rel)| {
                 tv_core::epub::Epub::open(s, &rel, tv_core::epub::EpubLimits::default())
                     .map(Arc::new)
@@ -674,9 +708,66 @@ impl AppCore {
         self.with_lib(|l| Ok(FolderDto::from(&l.add_folder(path)?)))
     }
 
-    /// フォルダを外す（本の行は消えるが、読書の記録・本のファイルは残る）。
+    /// フォルダを外す（本の行は消えるが、読書の記録・本のファイルは残る）。SMB のフォルダなら使い回している
+    /// 接続も捨てる（キーチェーンのパスワードは残す。Finder と同じ）。
     pub fn remove_folder(&self, id: i64) -> Result<bool> {
-        self.with_lib(|l| l.remove_folder(id))
+        let url = self.with_lib(|l| {
+            Ok(l.folders()?
+                .into_iter()
+                .find(|f| f.id == id && f.is_remote())
+                .map(|f| f.location()))
+        })?;
+        let r = self.with_lib(|l| l.remove_folder(id))?;
+        if let Some(u) = url {
+            self.remote.forget(&u);
+        }
+        Ok(r)
+    }
+
+    /// 「Connect to Server」（S10）: SMB の共有のフォルダにつないで確かめ、ライブラリに加える（走査は呼ぶ側が始める）。
+    /// 時間がかかる（接続 10 秒まで）ので画面のスレッドでは呼ばない。
+    pub fn connect_server(
+        &self,
+        req: &crate::remote::ConnectRequest,
+    ) -> std::result::Result<FolderDto, crate::remote::ConnectFailure> {
+        let r = self.remote.connect(req)?;
+        self.with_lib(|l| Ok(FolderDto::from(&l.add_remote_folder(&r.url)?)))
+            .map_err(|e| crate::remote::ConnectFailure::of(&e))
+    }
+
+    /// 本の中身が手元に無いか（iCloud Drive。S10）。無ければ（パス・題名・フォルダの番号）を返す。SMB の本・
+    /// 書庫の中の本は書庫で見る。
+    pub fn offline_book(&self, row: i64) -> Result<Option<(PathBuf, String, i64)>> {
+        let e = self
+            .with_lib(|l| l.entry_by_row(row))?
+            .ok_or_else(|| Error::NotFound(format!("Book not in library: {row}")))?;
+        if e.is_remote() {
+            return Ok(None);
+        }
+        let offline = e.cloud || crate::remote::is_offline(&e.path);
+        Ok(offline.then(|| (e.path.clone(), e.title.clone(), e.folder_id)))
+    }
+
+    /// 1 つのフォルダを今のスレッドで走査し直す（S10: ダウンロードが済んだ本の書籍 ID・表紙を作り直す）。
+    pub fn rescan_folder(&self, folder_id: i64) -> Result<()> {
+        let lib = Library::open(&self.data_dir)?;
+        let Some(f) = lib.folders()?.into_iter().find(|f| f.id == folder_id) else {
+            return Ok(());
+        };
+        let pdf = pdf_handler();
+        let opts = tv_core::library::ScanOptions {
+            pdf: pdf.as_deref().map(|h| h as &dyn PdfHandler),
+            extract: Some(&self.extract),
+            remote: Some(self.remote.as_ref() as &dyn tv_core::remote::RemoteStorages),
+            ..tv_core::library::ScanOptions::default()
+        };
+        lib.scan_folder(
+            &f,
+            &opts,
+            &std::sync::atomic::AtomicBool::new(false),
+            &mut |_| {},
+        )?;
+        Ok(())
     }
 
     /// 本を開いた時刻を記録し、読書の窓に渡す情報を返す。
@@ -687,6 +778,7 @@ impl AppCore {
                 .ok_or_else(|| Error::NotFound(format!("Book not in library: {row}")))?;
             let now = tv_core::fsutil::now_ms();
             l.mark_opened(&e.book_id, now)?;
+            let remote = e.is_remote();
             Ok(ReaderInfo {
                 row: e.row,
                 id: e.book_id.as_str().to_string(),
@@ -694,8 +786,11 @@ impl AppCore {
                 authors: e.authors,
                 kind: e.format.as_str(),
                 pages: e.pages,
+                remote,
                 path: e.path.display().to_string(),
                 member: e.member,
+                folder: e.folder.display().to_string(),
+                rel: e.rel_path,
                 opened: now,
             })
         })

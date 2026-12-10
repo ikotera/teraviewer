@@ -14,6 +14,7 @@ pub mod epub;
 pub mod menu;
 pub mod pdf;
 pub mod reader;
+pub mod remote;
 pub mod scan;
 pub mod snapshot;
 pub mod state;
@@ -56,6 +57,8 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const LIBRARY: &str = "library";
 /// 設定の窓のラベル。
 pub const SETTINGS: &str = "settings";
+/// 「Connect to Server」の窓のラベル（S10）。
+pub const CONNECT: &str = "connect";
 
 static PROCESS_START: OnceLock<Instant> = OnceLock::new();
 
@@ -78,6 +81,8 @@ pub struct Shared {
     thumbs: Mutex<std::collections::HashMap<String, bool>>,
     /// PDF の窓ごとのサイドバーの中身（`thumbs`・`toc`・`search`。S8。メニューのチェック）。
     sides: Mutex<std::collections::HashMap<String, String>>,
+    /// iCloud Drive の本のダウンロードの中止の印（行ごと。S10）。
+    downloads: Mutex<std::collections::HashMap<i64, Arc<std::sync::atomic::AtomicBool>>>,
 }
 
 /// メニューの種類（前面の窓に合わせて切り替える）。
@@ -166,6 +171,57 @@ async fn remove_folder(app: AppHandle, st: St<'_>, id: i64) -> Result<bool, Stri
     let r = blocking(move || core.remove_folder(id).map_err(core_error)).await?;
     let _ = app.emit("library-changed", ());
     Ok(r)
+}
+
+/// 「Connect to Server」（S10）: SMB の共有のフォルダにつなぎ、ライブラリに加えて走査を始める。失敗は英語の文言で返す。
+/// パスワードはログ・計測の行に出さない。
+#[tauri::command]
+async fn smb_connect(
+    app: AppHandle,
+    st: St<'_>,
+    req: remote::ConnectRequest,
+) -> Result<FolderDto, String> {
+    let core = Arc::clone(&st.core);
+    let strings = st.strings;
+    st.measure("smb_connect_start");
+    let r = blocking(move || core.connect_server(&req).map_err(|f| strings.t(f.key()))).await;
+    st.measure(&format!("smb_connect_end ok={}", r.is_ok()));
+    let f = r?;
+    if let Some(w) = app.get_webview_window(CONNECT) {
+        let _ = w.close();
+    }
+    let _ = app.emit("folders-added", vec![f.clone()]);
+    let _ = app.emit("library-changed", ());
+    let st2: Arc<Shared> = Arc::clone(&st);
+    start_scan(&app, &st2);
+    Ok(f)
+}
+
+/// 「Connect to Server」の窓を出す（S10。ライブラリのサイドバーのボタン）。
+#[tauri::command]
+async fn open_connect(app: AppHandle, st: St<'_>) -> Result<(), String> {
+    let st2: Arc<Shared> = Arc::clone(&st);
+    show_connect(&app, &st2).map_err(unexpected)
+}
+
+/// 「Connect to Server」の窓を閉じる（S10。Cancel・Esc）。
+#[tauri::command]
+async fn close_connect(app: AppHandle) -> Result<(), String> {
+    if let Some(w) = app.get_webview_window(CONNECT) {
+        let _ = w.close();
+    }
+    Ok(())
+}
+
+/// iCloud のダウンロードを待つのをやめる（S10。OS のダウンロードは裏で続くことがある）。
+#[tauri::command]
+async fn cancel_download(st: St<'_>, row: i64) -> Result<(), String> {
+    if let Ok(m) = st.downloads.lock()
+        && let Some(c) = m.get(&row)
+    {
+        c.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+    Ok(())
 }
 
 #[tauri::command]
@@ -1075,6 +1131,14 @@ async fn open_reader(app: &AppHandle, st: Arc<Shared>, row: i64) -> Result<(), S
         return Ok(());
     }
     st.measure(&format!("reader_open_start row={row}"));
+    // iCloud Drive の手元に無い本（S10）: 先にダウンロードし、済んだら開く（中身を読むと OS が黙って待たせるため）
+    let core = Arc::clone(&st.core);
+    if let Some((path, title, folder)) =
+        blocking(move || core.offline_book(row).map_err(core_error)).await?
+    {
+        start_download(app, &st, row, path, title, folder);
+        return Ok(());
+    }
     let core = Arc::clone(&st.core);
     let boot: ReaderBoot = blocking(move || core.open_reader(row).map_err(core_error)).await?;
     st.measure(&format!(
@@ -1217,6 +1281,97 @@ fn start_autoflip(st: &Arc<Shared>, win: &WebviewWindow) {
         });
 }
 
+/// iCloud Drive の本のダウンロードを裏のスレッドで始め、進み具合をライブラリの窓へ `cloud-download` で送る（S10）。
+/// 済んだらそのフォルダを走査し直して（書籍 ID・表紙）本を開く。
+fn start_download(
+    app: &AppHandle,
+    st: &Arc<Shared>,
+    row: i64,
+    path: PathBuf,
+    title: String,
+    folder: i64,
+) {
+    let cancel = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    if let Ok(mut m) = st.downloads.lock() {
+        if m.contains_key(&row) {
+            return; // 既に待っている
+        }
+        m.insert(row, Arc::clone(&cancel));
+    }
+    let app2 = app.clone();
+    let st2 = Arc::clone(st);
+    st.measure(&format!("cloud_download_start row={row}"));
+    let _ = std::thread::Builder::new()
+        .name("icloud-download".into())
+        .spawn(move || {
+            let t0 = Instant::now();
+            let emit = |e: &remote::DownloadEvent| {
+                let _ = app2.emit_to(LIBRARY, "cloud-download", e);
+            };
+            emit(&remote::DownloadEvent::Progress {
+                row,
+                title: title.clone(),
+                fraction: None,
+            });
+            let end = remote::download(&path, row, &title, &cancel, &mut |e| emit(&e));
+            if let Ok(mut m) = st2.downloads.lock() {
+                m.remove(&row);
+            }
+            st2.measure(&format!(
+                "cloud_download_end row={row} ms={} ok={}",
+                t0.elapsed().as_millis(),
+                matches!(end, remote::DownloadEvent::Done { .. })
+            ));
+            if matches!(end, remote::DownloadEvent::Done { .. }) {
+                if let Err(e) = st2.core.rescan_folder(folder) {
+                    emit(&remote::DownloadEvent::Failed {
+                        row,
+                        message: core_error(e),
+                    });
+                    return;
+                }
+                let _ = app2.emit("library-changed", ());
+                emit(&end);
+                let app3 = app2.clone();
+                let st3 = Arc::clone(&st2);
+                tauri::async_runtime::spawn(async move {
+                    if let Err(e) = open_reader(&app3, st3, row).await {
+                        let _ = app3.emit("error", e);
+                    }
+                });
+            } else {
+                emit(&end);
+            }
+        });
+}
+
+/// 「Connect to Server」の窓（S10。Finder の「サーバへ接続」に倣う小さな窓）。
+fn show_connect(app: &AppHandle, st: &Arc<Shared>) -> tauri::Result<()> {
+    if let Some(w) = app.get_webview_window(CONNECT) {
+        let _ = w.show();
+        let _ = w.set_focus();
+        return Ok(());
+    }
+    let win = WebviewWindowBuilder::new(app, CONNECT, WebviewUrl::App("connect.html".into()))
+        .title(st.strings.t("connect.title"))
+        .inner_size(480.0, 330.0)
+        .resizable(false)
+        .minimizable(false)
+        .maximizable(false)
+        .focused(!st.core.env.background)
+        .center()
+        .initialization_script(boot_script(st, "connect", serde_json::Value::Null))
+        .build()?;
+    let st2 = Arc::clone(st);
+    let w2 = win.clone();
+    win.on_window_event(move |ev| {
+        if let tauri::WindowEvent::Focused(true) = ev {
+            on_focus(w2.app_handle(), &st2, w2.label());
+        }
+    });
+    Ok(())
+}
+
 fn show_settings(app: &AppHandle, st: &Arc<Shared>) -> tauri::Result<()> {
     if let Some(w) = app.get_webview_window(SETTINGS) {
         let _ = w.show();
@@ -1260,6 +1415,9 @@ fn on_menu(app: &AppHandle, id: &str) {
         ids::ADD_FOLDER => {
             let _ = open_library_window(app, &st);
             pick_folders(app, &st);
+        }
+        ids::CONNECT_SERVER => {
+            let _ = show_connect(app, &st);
         }
         ids::RESCAN => {
             start_scan(app, &st);
@@ -1321,6 +1479,7 @@ pub fn run() {
         focused: Mutex::new(None),
         thumbs: Mutex::new(std::collections::HashMap::new()),
         sides: Mutex::new(std::collections::HashMap::new()),
+        downloads: Mutex::new(std::collections::HashMap::new()),
     });
     shared.measure("rust_main");
 
@@ -1479,7 +1638,11 @@ pub fn run() {
             system_fonts,
             open_external,
             debug_snapshot,
-            report
+            report,
+            smb_connect,
+            open_connect,
+            close_connect,
+            cancel_download
         ])
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
         .on_page_load(|w, p| {
@@ -1527,6 +1690,9 @@ pub fn run() {
                 });
             if st.core.env.settings {
                 let _ = show_settings(&handle, &st);
+            }
+            if st.core.env.connect.is_some() {
+                let _ = show_connect(&handle, &st);
             }
             Ok(())
         });

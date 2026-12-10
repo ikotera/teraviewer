@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde::Serialize;
 use tv_core::inspect::PdfHandler;
 use tv_core::library::{Library, ScanOptions, ScanPhase};
+use tv_core::remote::RemoteStorages;
 
 /// 走査の知らせ（画面へのイベント `scan` の中身）。
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -45,6 +46,10 @@ pub enum ScanEvent {
         errors: usize,
         /// 中止した。
         cancelled: bool,
+        /// 中身が手元に無い（iCloud）ので読まずに載せた本（S10）。
+        cloud: usize,
+        /// つながらなかった SMB のフォルダ（S10）。
+        unreachable: usize,
         /// かかった時間（ミリ秒）。
         ms: u64,
     },
@@ -76,6 +81,8 @@ struct Shared {
 pub struct ScanService {
     data_dir: PathBuf,
     pdf: Option<Arc<dyn PdfHandler + Send + Sync>>,
+    /// SMB のフォルダの保管場所を作るもの（S10）。
+    remote: Option<Arc<dyn RemoteStorages>>,
     shared: Arc<Mutex<Shared>>,
 }
 
@@ -94,8 +101,15 @@ impl ScanService {
         Self {
             data_dir: data_dir.to_path_buf(),
             pdf,
+            remote: None,
             shared: Arc::new(Mutex::new(Shared::default())),
         }
+    }
+
+    /// SMB のフォルダも走査する（S10）。
+    pub fn with_remote(mut self, remote: Arc<dyn RemoteStorages>) -> Self {
+        self.remote = Some(remote);
+        self
     }
 
     /// 走っているか。
@@ -119,10 +133,11 @@ impl ScanService {
         let c = Arc::clone(&cancel);
         let data_dir = self.data_dir.clone();
         let pdf = self.pdf.clone();
+        let remote = self.remote.clone();
         let shared = Arc::clone(&self.shared);
         let spawned = std::thread::Builder::new()
             .name("scan".into())
-            .spawn(move || run(&data_dir, pdf.as_deref(), &c, &shared, &emit));
+            .spawn(move || run(&data_dir, pdf.as_deref(), remote.as_deref(), &c, &shared, &emit));
         match spawned {
             Ok(handle) => {
                 g.active = true;
@@ -160,6 +175,7 @@ impl ScanService {
 fn run(
     data_dir: &Path,
     pdf: Option<&(dyn PdfHandler + Send + Sync)>,
+    remote: Option<&dyn RemoteStorages>,
     cancel: &AtomicBool,
     shared: &Mutex<Shared>,
     emit: &Emit,
@@ -188,6 +204,7 @@ fn run(
         let opts = ScanOptions {
             pdf: pdf.map(|h| h as &dyn PdfHandler),
             extract: Some(&extract),
+            remote,
             ..ScanOptions::default()
         };
         let mut last: Option<Instant> = None;
@@ -216,6 +233,8 @@ fn run(
                     missing: rep.missing,
                     errors: rep.errors.len(),
                     cancelled: rep.cancelled,
+                    cloud: rep.cloud,
+                    unreachable: rep.unreachable,
                     ms: u64::try_from(t0.elapsed().as_millis()).unwrap_or(u64::MAX),
                 },
                 rep.cancelled,

@@ -20,6 +20,9 @@ pub fn core_error(e: Error) -> String {
         Error::Timeout(_) => "error.timeout",
         Error::Library(_) => "error.library",
         Error::Database(_) => "error.database",
+        Error::Auth(_) => "error.auth",
+        Error::Network(_) => "error.network",
+        Error::Offline(_) => "error.offline",
     };
     Strings::english().t(key)
 }

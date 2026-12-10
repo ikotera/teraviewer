@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en-US">
+<head>
+<meta charset="utf-8">
+<meta name="color-scheme" content="light dark">
+<title>teraviewer</title>
+<link rel="stylesheet" href="common.css">
+<style>
+  /* 「Connect to Server」の窓（S10。Finder の「サーバへ接続」と認証の画面を 1 つにまとめた形） */
+  body { padding: 20px 24px 16px; }
+  form { display: grid; grid-template-columns: 118px 1fr; gap: 10px 10px; align-items: center; }
+  .label { text-align: right; }
+  input[type=text], input[type=password] {
+    width: 100%; height: 24px; padding: 2px 7px; font: inherit; color: var(--text);
+    background: var(--bg); border: 1px solid var(--sep); border-radius: 5px; outline: none;
+  }
+  input[type=text]:focus, input[type=password]:focus { border-color: var(--sel-bg); box-shadow: 0 0 0 3px var(--focus); }
+  input:disabled { opacity: 0.5; }
+  .radios { display: flex; gap: 16px; }
+  .radios label, .check { display: flex; align-items: center; gap: 6px; }
+  input[type=radio], input[type=checkbox] { margin: 0; accent-color: var(--sel-bg); }
+  .full { grid-column: 2; }
+  #status { grid-column: 1 / -1; min-height: 32px; font-size: 12px; color: var(--text2); line-height: 1.35; }
+  #status.error { color: #c4141b; }
+  @media (prefers-color-scheme: dark) { #status.error { color: #ff6b6b; } }
+  .buttons { grid-column: 1 / -1; display: flex; justify-content: flex-end; gap: 10px; }
+  button {
+    min-width: 84px; height: 24px; padding: 0 12px; font: inherit; border-radius: 6px;
+    border: 1px solid var(--sep); background: var(--field-bg); color: var(--text);
+  }
+  button.default { background: var(--sel-bg); color: var(--sel-text); border-color: var(--sel-bg); }
+  button:disabled { opacity: 0.5; }
+  .note { grid-column: 1 / -1; font-size: 11px; color: var(--text2); }
+</style>
+</head>
+<body>
+<form id="form" autocomplete="off">
+  <label class="label" for="url" data-t="connect.address"></label>
+  <input id="url" type="text" spellcheck="false" autocapitalize="off" data-t-placeholder="connect.placeholder">
+  <div class="label" data-t="connect.as"></div>
+  <div class="radios" role="radiogroup">
+    <label><input type="radio" name="as" id="as-guest" value="guest" checked><span data-t="connect.guest"></span></label>
+    <label><input type="radio" name="as" id="as-user" value="user"><span data-t="connect.user"></span></label>
+  </div>
+  <label class="label" for="user" data-t="connect.name"></label>
+  <input id="user" type="text" spellcheck="false" autocapitalize="off">
+  <label class="label" for="password" data-t="connect.password"></label>
+  <input id="password" type="password">
+  <label class="check full"><input type="checkbox" id="remember" checked><span data-t="connect.remember"></span></label>
+  <div id="status" role="status" aria-live="polite"></div>
+  <div class="note" data-t="connect.note"></div>
+  <div class="buttons">
+    <button id="cancel" type="button" data-t="connect.cancel"></button>
+    <button id="connect" type="submit" class="default" data-t="connect.connect"></button>
+  </div>
+</form>
+<script src="common.js"></script>
+<script src="connect.js"></script>
+</body>
+</html>

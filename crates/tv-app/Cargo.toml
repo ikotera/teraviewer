@@ -23,6 +23,8 @@ tv-core = { path = "../tv-core" }
 tv-pdf = { path = "../tv-pdf" }
 # S6: HEIC・AVIF の復号（macOS の ImageIO。他 OS では「読めない」を返す）
 tv-mac = { path = "../tv-mac" }
+# S10: SMB の共有を直に読む（純 Rust の smb2）
+tv-smb = { path = "../tv-smb" }
 # custom-protocol: 画面（ui/）を実行ファイルに埋め込む（開発用のサーバーを使わないので、cargo run でも同じ）
 tauri = { version = "2.13.0", features = ["custom-protocol"] }
 # フォルダの選択画面（NSOpenPanel）。Rust 側からだけ呼ぶ（画面の JS には権限を与えない）

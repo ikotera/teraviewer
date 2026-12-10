@@ -45,6 +45,12 @@ pub enum Error {
     Library(String),
     /// ライブラリのデータベース（SQLite）の失敗。
     Database(String),
+    /// 保管場所（SMB）の認証が要る・違う（S10）。
+    Auth(String),
+    /// 保管場所（SMB）につながらない・接続が切れた（S10）。
+    Network(String),
+    /// 中身が手元に無い（iCloud Drive の「最適化」でダウンロードされていない。S10）。
+    Offline(String),
 }
 
 impl fmt::Display for Error {
@@ -71,6 +77,9 @@ impl fmt::Display for Error {
             Error::Timeout(m) => write!(f, "時間の上限を超えた: {m}"),
             Error::Library(m) => write!(f, "ライブラリを使えない: {m}"),
             Error::Database(m) => write!(f, "データベースの失敗: {m}"),
+            Error::Auth(m) => write!(f, "認証が要る・違う: {m}"),
+            Error::Network(m) => write!(f, "接続できない: {m}"),
+            Error::Offline(m) => write!(f, "中身が手元に無い（ダウンロードされていない）: {m}"),
         }
     }
 }

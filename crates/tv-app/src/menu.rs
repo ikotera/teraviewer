@@ -20,6 +20,8 @@ pub mod ids {
     pub const QUIT: &str = "quit";
     /// フォルダを追加（⌘O）。
     pub const ADD_FOLDER: &str = "add-folder";
+    /// サーバーへ接続（⌘K。S10。Finder と同じキー）。
+    pub const CONNECT_SERVER: &str = "connect-server";
     /// 選んでいる本を開く（⌘↓。Enter・ダブルクリックと同じ）。
     pub const OPEN: &str = "open";
     /// ライブラリを更新（⌘R）。
@@ -226,6 +228,11 @@ pub fn build<R: Runtime>(
         .item(
             &MenuItemBuilder::with_id(ids::ADD_FOLDER, s.t("menu.file.addFolder"))
                 .accelerator("CmdOrCtrl+O")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id(ids::CONNECT_SERVER, s.t("menu.file.connectServer"))
+                .accelerator("CmdOrCtrl+K")
                 .build(app)?,
         )
         .item(
@@ -519,6 +526,11 @@ pub fn build_epub<R: Runtime>(
         .item(
             &MenuItemBuilder::with_id(ids::ADD_FOLDER, s.t("menu.file.addFolder"))
                 .accelerator("CmdOrCtrl+O")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id(ids::CONNECT_SERVER, s.t("menu.file.connectServer"))
+                .accelerator("CmdOrCtrl+K")
                 .build(app)?,
         )
         .separator()
@@ -821,6 +833,11 @@ pub fn build_reader<R: Runtime>(
         .item(
             &MenuItemBuilder::with_id(ids::ADD_FOLDER, s.t("menu.file.addFolder"))
                 .accelerator("CmdOrCtrl+O")
+                .build(app)?,
+        )
+        .item(
+            &MenuItemBuilder::with_id(ids::CONNECT_SERVER, s.t("menu.file.connectServer"))
+                .accelerator("CmdOrCtrl+K")
                 .build(app)?,
         )
         .separator()

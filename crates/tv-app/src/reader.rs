@@ -792,6 +792,19 @@ impl ReaderService {
 /// 画像の本を開いて「ページの画像を返すもの」にする。
 pub fn open_image_source(path: &std::path::Path) -> Result<SharedSource> {
     let book = tv_core::book::open_local(path, tv_core::book::Limits::default())?;
+    image_source_of(book)
+}
+
+/// 保管場所の中の画像の本を開く（S10。SMB の本）。
+pub fn open_image_source_in(
+    storage: Arc<dyn tv_core::storage::Storage>,
+    rel: &str,
+) -> Result<SharedSource> {
+    let book = tv_core::book::open(storage, rel, tv_core::book::Limits::default())?;
+    image_source_of(book)
+}
+
+fn image_source_of(book: Box<dyn tv_core::book::Container>) -> Result<SharedSource> {
     if book.is_empty() {
         return Err(Error::Empty);
     }

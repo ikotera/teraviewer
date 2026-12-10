@@ -39,7 +39,7 @@ impl BookId {
     /// 文字列から作る（形を確かめる）。
     pub fn parse(s: &str) -> Result<Self> {
         let ok = s.len() == 35
-            && (s.starts_with("q1-") || s.starts_with("f1-"))
+            && (s.starts_with("q1-") || s.starts_with("f1-") || s.starts_with("c1-"))
             && s[3..]
                 .bytes()
                 .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c));
@@ -58,6 +58,25 @@ impl BookId {
     /// 全体のハッシュから作った ID か。
     pub fn is_full(&self) -> bool {
         self.0.starts_with("f1-")
+    }
+
+    /// 中身を読めない本（iCloud Drive でダウンロードされていない本。S10）の仮の ID か。仮の ID には読書の記録を
+    /// 付けず、同期ファイルにも書かない（中身から作る ID ではないので、端末をまたぐと別の本を指しうる）。
+    pub fn is_placeholder(&self) -> bool {
+        self.0.starts_with("c1-")
+    }
+
+    /// 仮の ID（S10）: `c1-` ＋「フォルダの場所・NFC の相対パス・大きさ」の SHA-256 の先頭 128 ビット。
+    /// 中身を読むと OS がダウンロードを始めるため、ダウンロードされるまでこれで一覧に載せる。
+    pub fn placeholder(folder: &str, rel_key: &str, size: u64) -> Self {
+        let mut h = Sha256::new();
+        h.update(b"teraviewer-placeholder/1\0");
+        h.update(folder.as_bytes());
+        h.update(b"\0");
+        h.update(rel_key.as_bytes());
+        h.update(b"\0");
+        h.update(size.to_le_bytes());
+        Self::from_digest("c1-", h)
     }
 
     fn from_digest(prefix: &str, h: Sha256) -> Self {
@@ -253,6 +272,17 @@ mod tests {
         (0..n)
             .map(|i| (i as u32).wrapping_mul(2_654_435_761).to_le_bytes()[1] ^ seed)
             .collect()
+    }
+
+    #[test]
+    fn placeholder_ids() -> Result<()> {
+        let a = BookId::placeholder("/icloud/books", "a.epub", 10);
+        assert!(a.is_placeholder() && !a.is_full());
+        assert_eq!(BookId::parse(a.as_str())?, a);
+        assert_ne!(a, BookId::placeholder("/icloud/books", "a.epub", 11));
+        assert_ne!(a, BookId::placeholder("/icloud/other", "a.epub", 10));
+        assert!(!quick_id_of_bytes(b"x").is_placeholder());
+        Ok(())
     }
 
     #[test]

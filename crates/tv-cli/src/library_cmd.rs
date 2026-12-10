@@ -243,10 +243,15 @@ fn lib_add(args: &[String]) -> CliResult<()> {
     }
     let lib = open_library(&o)?;
     for p in &o.positional {
-        let f = lib.add_folder(Path::new(p))?;
+        // smb:// の URL はそのまま加える（S10。つなぐのはアプリ。CLI の走査は SMB につながず「つながらない」と出す）
+        let f = if tv_core::remote::is_remote(p) {
+            lib.add_remote_folder(p)?
+        } else {
+            lib.add_folder(Path::new(p))?
+        };
         println!("フォルダ {}: {}", f.id, f.path.display());
     }
-    println!("次に tv lib scan で走査する");
+    println!("次に tv lib scan で走査する（SMB のフォルダはアプリで走査する）");
     Ok(())
 }
 
@@ -291,14 +296,16 @@ fn lib_scan(args: &[String]) -> CliResult<()> {
     })?;
     let t_scan = t0.elapsed();
     println!(
-        "見つけた本 {}（新しく {}、読み直し {}、変わらず {}、動いた {}、見つからない {}、ID の衝突 {}）",
+        "見つけた本 {}（新しく {}、読み直し {}、変わらず {}、動いた {}、見つからない {}、ID の衝突 {}、手元に無い（iCloud）{}、つながらない SMB のフォルダ {}）",
         report.found,
         report.added,
         report.updated,
         report.unchanged,
         report.moved,
         report.missing,
-        report.collisions
+        report.collisions,
+        report.cloud,
+        report.unreachable
     );
     for (rel, e) in &report.errors {
         println!("  読めない: {rel}（{e}）");
@@ -313,6 +320,10 @@ fn lib_scan(args: &[String]) -> CliResult<()> {
             hide_missing: true,
             ..BookQuery::default()
         })? {
+            // 中身が手元に無い iCloud の本（読むとダウンロードが始まる）・SMB の本（CLI はつながない）は飛ばす（S10）
+            if b.cloud || b.is_remote() {
+                continue;
+            }
             let was_cached = cache.get(&b.book_id).is_some();
             let tb = Instant::now();
             let st = cache.get_or_create(&b.book_id, || {
