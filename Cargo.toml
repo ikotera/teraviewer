@@ -11,7 +11,7 @@ default-members = ["crates/tv-core", "crates/tv-pdf", "crates/tv-mac", "crates/t
 version = "0.14.0"
 edition = "2024"
 rust-version = "1.95"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 
 [workspace.lints.rust]
 # OS の API を呼ぶモジュールだけ #![allow(unsafe_code)] とし、理由を書く
