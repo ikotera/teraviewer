@@ -3,7 +3,7 @@ name = "tv-s0-tauri"
 version = "0.0.1"
 description = "teraviewer S0: Tauri 2 の最小試作（計測用。本体のワークスペースには入れない）"
 edition = "2024"
-license = "MIT"
+license = "MIT OR Apache-2.0"
 publish = false
 
 # 親（teraviewer のルート）の Cargo ワークスペースに入らないよう、独立したワークスペースにする
