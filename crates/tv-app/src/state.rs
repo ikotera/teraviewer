@@ -547,6 +547,11 @@ pub struct EnvOverrides {
     /// 画像・PDF の読書の窓の確認用の指定（`TERAVIEWER_READER=fill=1,pad=5:10,padpop=1,shift=1,uitest=1`。
     /// 画面の JS（ui/reader.js）が読む。確認用。docs/steps/S8b.md）。
     pub reader: Option<String>,
+    /// 起動の後に「Connect to Server」の窓を開き、アドレスを入れておく（`TERAVIEWER_CONNECT=<URL>`、`1` なら空。
+    /// 確認用。S10）。
+    pub connect: Option<String>,
+    /// 「Connect to Server」の窓のアドレスの初期値（画面の JS が読む。`connect` から作る）。
+    pub connect_url: Option<String>,
 }
 
 impl EnvOverrides {
@@ -604,6 +609,8 @@ impl EnvOverrides {
                 .filter(|v| *v >= 0.0)
                 .map(|v| v as usize),
             settings: flag("TERAVIEWER_SETTINGS"),
+            connect: s("TERAVIEWER_CONNECT"),
+            connect_url: s("TERAVIEWER_CONNECT").filter(|v| tv_core::remote::is_remote(v)),
             no_scan: flag("TERAVIEWER_NO_SCAN"),
             autoflip: num("TERAVIEWER_AUTOFLIP").map_or(0, |v| v.clamp(0.0, 100_000.0) as u32),
             autoflip_delay_ms: num("TERAVIEWER_AUTOFLIP_DELAY_MS")

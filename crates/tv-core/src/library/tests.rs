@@ -859,3 +859,248 @@ fn migration_rereads_archives_once() -> Result<()> {
     assert_eq!((r.found, r.unchanged), (1, 1), "{r:?}");
     Ok(())
 }
+// ---------------------------------------------------------------------------
+// S10: SMB のフォルダ（保管場所を通す走査・rar の取り出し・同期ファイル）と、中身が手元に無い本
+
+/// SMB の共有の代わり（ローカルのフォルダを、実体のパスを持たない保管場所として見せる）。`offline` の名前は
+/// 「手元に無い」として一覧に出し、中身を読もうとしたら失敗する（走査が読まないことを確かめるため）。
+struct FakeSmb {
+    inner: LocalStorage,
+    url: String,
+    offline: std::sync::Mutex<HashSet<String>>,
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+impl FakeSmb {
+    fn is_offline(&self, path: &str) -> bool {
+        self.offline.lock().unwrap().contains(path)
+    }
+}
+
+impl Storage for FakeSmb {
+    fn list(&self, dir: &str) -> Result<Vec<crate::storage::Entry>> {
+        let mut v = self.inner.list(dir)?;
+        for e in &mut v {
+            let rel = if dir.is_empty() {
+                e.name.clone()
+            } else {
+                format!("{dir}/{}", e.name)
+            };
+            e.offline = self.is_offline(&rel);
+        }
+        Ok(v)
+    }
+    fn metadata(&self, path: &str) -> Result<crate::storage::Metadata> {
+        let mut m = self.inner.metadata(path)?;
+        m.offline = self.is_offline(path);
+        Ok(m)
+    }
+    fn open(&self, path: &str) -> Result<Box<dyn crate::storage::ReadSeek>> {
+        if self.is_offline(path) {
+            return Err(Error::Offline(path.into()));
+        }
+        self.reads.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        self.inner.open(path)
+    }
+    fn location(&self, path: &str) -> String {
+        crate::remote::join_url(&self.url, path)
+    }
+    fn write_app_file(&self, path: &str, data: &[u8]) -> Result<()> {
+        let parts = crate::storage::check_app_path(path)?;
+        let p = parts
+            .iter()
+            .fold(self.inner.root().to_path_buf(), |p, x| p.join(x));
+        std::fs::create_dir_all(p.parent().unwrap())?;
+        crate::fsutil::write_atomic(&p, data)
+    }
+}
+
+struct FakeRemotes {
+    map: HashMap<String, Arc<FakeSmb>>,
+}
+
+impl RemoteStorages for FakeRemotes {
+    fn open_folder(&self, url: &str) -> Result<Arc<dyn Storage>> {
+        self.map
+            .get(url)
+            .map(|s| Arc::clone(s) as Arc<dyn Storage>)
+            .ok_or_else(|| Error::Network(format!("つながらない: {url}")))
+    }
+}
+
+#[test]
+fn remote_folders_are_scanned_through_the_storage() -> Result<()> {
+    let dir = TempDir::new("lib-remote")?;
+    let share = dir.path().join("share");
+    std::fs::create_dir_all(share.join("sub"))?;
+    std::fs::write(share.join("sub/本.epub"), epub("SMB の本", "著者"))?;
+    std::fs::write(share.join("comic.cbz"), cbz(9, 3))?;
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/sample.rar"),
+        share.join("sample.cbr"),
+    )?;
+    std::fs::write(share.join("cloud-x.epub"), epub("まだ無い本", "著者"))?;
+    let url = "smb://user@nas/share/books";
+    let fake = Arc::new(FakeSmb {
+        inner: LocalStorage::new(&share),
+        url: url.into(),
+        offline: std::sync::Mutex::new(HashSet::from(["cloud-x.epub".to_string()])),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let remotes = FakeRemotes {
+        map: HashMap::from([(url.to_string(), Arc::clone(&fake))]),
+    };
+    let data = dir.path().join("data");
+    let lib = Library::open(&data)?;
+    // パスワードを含む URL は受け付けない
+    assert!(lib.add_remote_folder("smb://user:pw@nas/share").is_err());
+    assert!(lib.add_remote_folder("/not/smb").is_err());
+    let f = lib.add_remote_folder(url)?;
+    assert!(f.is_remote());
+    let cache = ExtractCache::for_data_dir(&data);
+    let opts = ScanOptions {
+        extract: Some(&cache),
+        remote: Some(&remotes),
+        ..ScanOptions::default()
+    };
+    let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!((r.found, r.added, r.cloud), (4, 4, 1), "{r:?}");
+    assert!(r.errors.is_empty(), "{:?}", r.errors);
+    let all = lib.books(&BookQuery::default())?;
+    let by_rel: HashMap<&str, &BookEntry> = all.iter().map(|b| (b.rel_path.as_str(), b)).collect();
+    assert_eq!(by_rel["sub/本.epub"].title, "SMB の本");
+    assert_eq!(
+        by_rel["sub/本.epub"].path,
+        PathBuf::from("smb://user@nas/share/books/sub/本.epub")
+    );
+    assert_eq!(by_rel["comic.cbz"].pages, Some(3));
+    // rar は一時領域に丸ごと取り出して読んだ（S1 の見本は 2 ページ）
+    let rar = by_rel["sample.cbr"];
+    assert_eq!(rar.format, BookFormat::Rar);
+    assert!(rar.pages.is_some_and(|p| p > 0), "{rar:?}");
+    assert!(rar.error.is_none(), "{rar:?}");
+    assert!(std::fs::read_dir(cache.dir())?.count() >= 1);
+    // 手元に無い本は読まずに、仮の ID・ファイル名の題名・「In iCloud」の印で載る
+    let c = by_rel["cloud-x.epub"];
+    assert!(c.cloud && c.book_id.is_placeholder(), "{c:?}");
+    assert_eq!((c.title.as_str(), c.format), ("cloud-x", BookFormat::Epub));
+    assert!(c.authors.is_none() && c.pages.is_none());
+    // 仮の ID には記録を付けない
+    assert!(matches!(
+        lib.set_position(&c.book_id, Locator::Page { page: 0, x: None, y: 0.0 }, 0.0, "0123456789abcdef"),
+        Err(Error::Offline(_))
+    ));
+
+    // ダウンロードされた: 次の走査で中身から ID を作り直す
+    fake.offline.lock().unwrap().clear();
+    let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!((r.cloud, r.updated, r.unchanged), (0, 1, 3), "{r:?}");
+    let c = lib.find_by_rel(f.id, "cloud-x.epub")?;
+    assert!(!c.cloud && !c.book_id.is_placeholder(), "{c:?}");
+    assert_eq!(c.title, "まだ無い本");
+    let real = c.book_id.clone();
+    lib.set_position(&real, Locator::Page { page: 2, x: None, y: 0.5 }, 0.5, "0123456789abcdef")?;
+
+    // 手元から消えた（最適化）: 中身から作った ID と記録を保つ
+    fake.offline.lock().unwrap().insert("cloud-x.epub".into());
+    let reads = fake.reads.load(std::sync::atomic::Ordering::Relaxed);
+    let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!(r.cloud, 1);
+    assert_eq!(fake.reads.load(std::sync::atomic::Ordering::Relaxed), reads, "読んでいない");
+    let c = lib.find_by_rel(f.id, "cloud-x.epub")?;
+    assert!(c.cloud);
+    assert_eq!(c.book_id, real);
+    assert!(lib.position(&real)?.is_some());
+    Ok(())
+}
+
+#[test]
+fn unreachable_remote_folders_keep_their_books() -> Result<()> {
+    let dir = TempDir::new("lib-remote-down")?;
+    let share = dir.path().join("share");
+    std::fs::create_dir_all(&share)?;
+    std::fs::write(share.join("a.epub"), epub("A", "B"))?;
+    let url = "smb://nas/share";
+    let fake = Arc::new(FakeSmb {
+        inner: LocalStorage::new(&share),
+        url: url.into(),
+        offline: std::sync::Mutex::new(HashSet::new()),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let up = FakeRemotes {
+        map: HashMap::from([(url.to_string(), fake)]),
+    };
+    let down = FakeRemotes {
+        map: HashMap::new(),
+    };
+    let lib = Library::open(&dir.path().join("data"))?;
+    lib.add_remote_folder(url)?;
+    let opts = |r: &'static FakeRemotes| ScanOptions {
+        remote: Some(r),
+        ..ScanOptions::default()
+    };
+    let up: &'static FakeRemotes = Box::leak(Box::new(up));
+    let down: &'static FakeRemotes = Box::leak(Box::new(down));
+    assert_eq!(lib.scan(&opts(up), &AtomicBool::new(false), &mut |_| {})?.added, 1);
+    let r = lib.scan(&opts(down), &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!((r.unreachable, r.missing), (1, 0), "{r:?}");
+    assert!(r.errors[0].1.contains("つながらない"));
+    let b = &lib.books(&BookQuery::default())?[0];
+    assert!(!b.missing);
+    // SMB を読む仕組みが無いときも同じ
+    let r = lib.scan(&ScanOptions::default(), &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!(r.unreachable, 1);
+    Ok(())
+}
+
+#[test]
+fn remote_folders_sync_only_inside_the_app_dir() -> Result<()> {
+    let dir = TempDir::new("lib-remote-sync")?;
+    let share = dir.path().join("share");
+    std::fs::create_dir_all(&share)?;
+    std::fs::write(share.join("a.epub"), epub("A", "B"))?;
+    let url = "smb://nas/share";
+    let fake = Arc::new(FakeSmb {
+        inner: LocalStorage::new(&share),
+        url: url.into(),
+        offline: std::sync::Mutex::new(HashSet::new()),
+        reads: std::sync::atomic::AtomicUsize::new(0),
+    });
+    let remotes = FakeRemotes {
+        map: HashMap::from([(url.to_string(), Arc::clone(&fake))]),
+    };
+    let mac = Library::open(&dir.path().join("mac"))?;
+    let ipad = Library::open(&dir.path().join("ipad"))?;
+    let opts = ScanOptions {
+        remote: Some(&remotes),
+        ..ScanOptions::default()
+    };
+    let mut folders = Vec::new();
+    for l in [&mac, &ipad] {
+        folders.push(l.add_remote_folder(url)?);
+        l.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
+    }
+    let d1 = load_or_create(&dir.path().join("mac"), Some("Mac"))?;
+    let d2 = load_or_create(&dir.path().join("ipad"), Some("iPad"))?;
+    let id = mac.books(&BookQuery::default())?[0].book_id.clone();
+    mac.set_position(&id, Locator::Page { page: 3, x: None, y: 0.0 }, 0.3, &d1.id)?;
+    let r = mac.sync_storage_folder(&folders[0], fake.as_ref(), &d1, false)?;
+    assert!(r.own_file_written);
+    assert_eq!(r.own_file, PathBuf::from(format!(".teraviewer/sync/{}.json", d1.id)));
+    // 変わらなければ書かない
+    assert!(!mac.sync_storage_folder(&folders[0], fake.as_ref(), &d1, false)?.own_file_written);
+    let r = ipad.sync_storage_folder(&folders[1], fake.as_ref(), &d2, false)?;
+    assert_eq!(r.files.len(), 1);
+    assert!(matches!(
+        ipad.position(&id)?.map(|p| p.locator),
+        Some(Locator::Page { page: 3, .. })
+    ));
+    // 共有に増えたのは .teraviewer だけ（本は書き換えない）
+    let mut top: Vec<String> = std::fs::read_dir(&share)?
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    top.sort();
+    assert_eq!(top, [".teraviewer", "a.epub"]);
+    assert_eq!(std::fs::read_dir(share.join(".teraviewer/sync"))?.count(), 2);
+    Ok(())
+}

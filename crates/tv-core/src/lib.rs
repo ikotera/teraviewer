@@ -40,6 +40,7 @@ pub mod library;
 pub mod natord;
 pub mod pages;
 pub mod record;
+pub mod remote;
 pub mod storage;
 pub mod sync;
 pub mod textsearch;

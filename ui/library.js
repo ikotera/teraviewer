@@ -75,8 +75,11 @@ function renderFolders() {
     d.className = 'nav-item' + (f.missing ? ' missing' : '');
     d.setAttribute('role', 'option');
     d.dataset.section = 'folder:' + f.id;
-    d.title = f.path + (f.missing ? '（' + t('sidebar.missingFolder') + '）' : '');
-    d.innerHTML = '<svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.4 1.5h5.6c.7 0 1.2.5 1.2 1.2v6.6c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span></span>';
+    d.title = f.path + (f.missing ? '（' + t('sidebar.missingFolder') + '）' : '') + (f.remote ? ' — ' + t('sidebar.serverFolder') : '');
+    d.innerHTML = f.remote
+      // SMB の共有のフォルダ（S10）: Finder のサーバーの絵に近い箱
+      ? '<svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="4.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="8.8" width="12" height="4.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="11.5" cy="5.1" r=".8" fill="currentColor"/><circle cx="11.5" cy="10.9" r=".8" fill="currentColor"/></svg><span></span>'
+      : '<svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.8 4.2c0-.7.5-1.2 1.2-1.2h3l1.4 1.5h5.6c.7 0 1.2.5 1.2 1.2v6.6c0 .7-.5 1.2-1.2 1.2H3c-.7 0-1.2-.5-1.2-1.2z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg><span></span>';
     d.querySelector('span').textContent = f.name;
     box.appendChild(d);
   }
@@ -312,11 +315,13 @@ function fillTile(d, b) {
   ph.style.background = PALETTE[hash(b.title) % PALETTE.length];
   d.querySelector('.title').textContent = b.title;
   d.title = b.title + (b.authors ? '\n' + b.authors : '');
-  d.querySelector('.meta').textContent = b.missing ? t('book.missing') : b.error ? t('book.error')
+  // 中身が手元に無い iCloud の本（S10）は「In iCloud」の印（ブックの雲の印に相当）
+  d.querySelector('.meta').textContent = b.missing ? t('book.missing') : b.cloud ? '\u2601\uFE0E ' + t('book.inCloud') : b.error ? t('book.error')
     : b.progress != null ? fmt('book.progress', { percent: Math.round(b.progress * 100) })
     : b.opened ? '' : t('book.new');
   d.classList.toggle('missing', b.missing);
-  if (b.cover === 2 || b.missing) {
+  d.classList.toggle('cloud', !!b.cloud);
+  if (b.cover === 2 || b.missing || (b.cloud && b.cover !== 1)) {
     img.hidden = true; img.removeAttribute('src');
     ph.hidden = false; ph.classList.remove('blank');
   } else {
@@ -347,12 +352,18 @@ function makeRow() {
 function fillRow(d, b) {
   const cells = d.children;
   cells[0].textContent = b.title;
+  if (b.cloud) {
+    const c = document.createElement('span');
+    c.className = 'cloud-badge';
+    c.textContent = '\u2601\uFE0E ' + t('book.inCloud');
+    cells[0].appendChild(c);
+  }
   cells[1].textContent = b.authors || '—';
   cells[2].textContent = t('kind.' + b.kind);
   cells[3].textContent = fmtSize(b.size);
   cells[4].textContent = fmtDate(b.added);
   cells[5].textContent = fmtDate(b.opened);
-  d.title = b.missing ? t('book.missing') : b.error ? t('book.error') : '';
+  d.title = b.missing ? t('book.missing') : b.cloud ? t('book.inCloud') : b.error ? t('book.error') : '';
   d.classList.toggle('missing', b.missing);
 }
 
@@ -435,6 +446,7 @@ function onScan(ev) {
     let msg = ev.type === 'failed' ? fmt('error.generic', { message: ev.message })
       : ev.cancelled ? t('scan.cancelled') : fmt(ev.found === 1 ? 'scan.doneOne' : 'scan.done', { found: formatNumber(ev.found) });
     if (ev.errors) msg += ' — ' + fmt(ev.errors === 1 ? 'scan.errorsOne' : 'scan.errors', { count: formatNumber(ev.errors) });
+    if (ev.unreachable) msg += ' — ' + fmt(ev.unreachable === 1 ? 'scan.unreachableOne' : 'scan.unreachable', { count: formatNumber(ev.unreachable) });
     $('scan-text').textContent = msg;
     scanHideTimer = setTimeout(() => { box.hidden = true; }, ev.errors || ev.type === 'failed' ? 8000 : 2500);
   }
@@ -572,6 +584,38 @@ listen('library-changed', () => {
   changeTimer = setTimeout(() => { reload(); reloadFolders(); }, 150);
 });
 listen('scan', (ev) => onScan(ev.payload));
+
+// iCloud Drive の本のダウンロード（S10）: サイドバーの下に進み具合と「Stop Waiting」
+let dlHideTimer = null;
+listen('cloud-download', (ev) => {
+  const e = ev.payload;
+  const box = $('download-status');
+  clearTimeout(dlHideTimer);
+  box.hidden = false;
+  box.dataset.row = e.row;
+  const done = e.state !== 'progress';
+  box.classList.toggle('done', done);
+  box.classList.toggle('indeterminate', e.state === 'progress' && e.fraction == null);
+  $('download-cancel').hidden = done;
+  if (e.state === 'progress') {
+    S.dlTitle = e.title;
+    $('download-text').textContent = e.fraction == null ? fmt('download.progressUnknown', { title: e.title })
+      : fmt('download.progress', { title: e.title, percent: Math.floor(e.fraction * 100) });
+    $('download-fill').style.width = e.fraction == null ? '' : (e.fraction * 100) + '%';
+  } else if (e.state === 'done') {
+    box.hidden = true;
+  } else {
+    $('download-text').textContent = e.state === 'cancelled' ? t('download.cancelled')
+      : fmt('download.failed', { title: S.dlTitle || '', message: e.message });
+    dlHideTimer = setTimeout(() => { box.hidden = true; }, 8000);
+  }
+  report(`cloud_download state=${e.state} row=${e.row}` + (e.fraction != null ? ` fraction=${e.fraction.toFixed(3)}` : ''));
+});
+$('download-cancel').addEventListener('click', () => {
+  const row = Number($('download-status').dataset.row);
+  if (row) invoke('cancel_download', { row }).catch(() => {});
+});
+$('connect-server').addEventListener('click', () => invoke('open_connect').catch(showError));
 listen('error', (ev) => showError(ev.payload));
 
 // ------------------------------------------------------------ 計測・確認（TERAVIEWER_MEASURE・TERAVIEWER_CONTRAST・TERAVIEWER_AUTOSCROLL）

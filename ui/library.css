@@ -59,6 +59,17 @@
 #scan-fill { height: 100%; width: 0; background: var(--sel-bg); }
 #scan-status.indeterminate #scan-fill { width: 30%; }
 #scan-status.done .scan-bar { visibility: hidden; }
+/* iCloud のダウンロード（S10）。走査の表示と同じ形 */
+#download-status { padding: 8px 16px 4px; font-size: 11px; color: var(--text2); }
+#download-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#download-cancel {
+  border: 0; background: var(--field-bg); color: var(--text); border-radius: 50%;
+  width: 16px; height: 16px; line-height: 14px; font-size: 12px; padding: 0;
+}
+#download-fill { height: 100%; width: 0; background: var(--sel-bg); }
+#download-status.indeterminate #download-fill { width: 30%; animation: tv-slide 1.2s ease-in-out infinite alternate; }
+@keyframes tv-slide { from { margin-left: 0; } to { margin-left: 70%; } }
+#download-status.done .scan-bar { visibility: hidden; }
 .version { padding: 6px 16px 10px; font-size: 11px; color: var(--text2); flex: none; }
 
 /* ---------------------------------------------------------------- 本体 */
@@ -137,6 +148,9 @@
 #content:focus .tile.selected .cover-box { box-shadow: 0 0 0 4px var(--focus); background: var(--focus); }
 #content:focus .tile.selected .title { background: var(--sel-bg); color: var(--sel-text); }
 .tile.missing .cover-box { opacity: 0.45; }
+/* 中身が手元に無い iCloud の本（S10）: 表紙を少し薄く、印は .meta の「In iCloud」 */
+.tile.cloud .cover-box { opacity: 0.8; }
+.cloud-badge { margin-left: 8px; font-size: 11px; color: var(--text2); }
 
 /* ---------------------------------------------------------------- リスト（R-009） */
 .cols {

@@ -55,6 +55,8 @@ pub struct BookDto {
     pub progress: Option<f64>,
     /// 表紙: 0 = まだ作っていない、1 = ある、2 = 表紙なし。
     pub cover: u8,
+    /// 中身が手元に無い（iCloud Drive でダウンロードされていない。画面は「In iCloud」の印。S10）。
+    pub cloud: bool,
 }
 
 /// 一覧の結果。
@@ -79,12 +81,26 @@ pub struct FolderDto {
     pub name: String,
     /// 絶対パス。
     pub path: String,
-    /// 今は見つからない（外したディスク等）。
+    /// 今は見つからない（外したディスク等）。SMB のフォルダは確かめない（つなぐのに時間がかかるため）。
     pub missing: bool,
+    /// SMB の共有のフォルダ（S10。`path` は URL）。
+    pub remote: bool,
 }
 
 impl From<&Folder> for FolderDto {
     fn from(f: &Folder) -> Self {
+        if f.is_remote() {
+            let loc = f.location();
+            let name = tv_smb::SmbUrl::parse(&loc)
+                .map_or_else(|_| loc.clone(), |u| u.display_name().to_string());
+            return Self {
+                id: f.id,
+                name,
+                path: loc,
+                missing: false,
+                remote: true,
+            };
+        }
         Self {
             id: f.id,
             name: f.path.file_name().map_or_else(
@@ -93,6 +109,7 @@ impl From<&Folder> for FolderDto {
             ),
             path: f.path.display().to_string(),
             missing: !f.path.is_dir(),
+            remote: false,
         }
     }
 }
@@ -117,6 +134,7 @@ fn dto(b: BookEntry, covers: Option<&CoverCache>) -> BookDto {
         error: b.error.is_some(),
         progress: b.progress,
         cover,
+        cloud: b.cloud,
     }
 }
 

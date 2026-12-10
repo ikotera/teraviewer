@@ -25,6 +25,7 @@ use crate::bookid::BookId;
 use crate::error::{Error, Result};
 use crate::fsutil::write_atomic;
 use crate::record::{BookSettings, Highlight, ReadingPosition, is_valid_device_id};
+use crate::storage::{EntryKind, Storage};
 
 /// 形式の名前（ファイルの `format`）。
 pub const SYNC_FORMAT: &str = "teraviewer-sync";
@@ -177,6 +178,11 @@ pub fn parse_sync_file(bytes: &[u8], warnings: &mut Vec<String>) -> Result<SyncF
                 warnings.push(format!("書籍 ID の形ではないキーを読み飛ばした: {key:.40}"));
                 continue;
             };
+            if id.is_placeholder() {
+                // 仮の ID（S10）は端末をまたいで同じ本を指さない
+                warnings.push(format!("仮の書籍 ID を読み飛ばした: {key:.40}"));
+                continue;
+            }
             books.insert(id, parse_record(key, val, warnings));
         }
     }
@@ -531,6 +537,100 @@ pub fn write_own(folder: &Path, file: &SyncFile) -> Result<bool> {
     std::fs::create_dir_all(&dir)?;
     write_atomic(&own_file_path(folder, &file.device.id), &file.to_json()?)?;
     Ok(true)
+}
+
+/// 保管場所（SMB の共有のフォルダ。S10）の同期ファイルを全部読む。規則は [`read_folder`] と同じ（`.` で始まる
+/// 名前・`.json` 以外・64 MiB を超えるものは読まない）。`ReadFile::path` は保管場所の中の相対パス。
+/// シンボリックリンク（SMB の reparse point）は保管場所の実装が一覧から除く。
+pub fn read_storage(storage: &dyn Storage, my_device: &str) -> Result<FolderRead> {
+    let dir = format!("{APP_DIR}/{SYNC_DIR}");
+    let mut out = FolderRead::default();
+    let entries = match storage.list(&dir) {
+        Ok(v) => v,
+        Err(Error::NotFound(_)) => return Ok(out),
+        Err(e) => return Err(e),
+    };
+    let mut names: Vec<(String, u64)> = entries
+        .into_iter()
+        .filter(|e| {
+            e.kind == EntryKind::File
+                && !e.name.starts_with('.')
+                && e.name.to_ascii_lowercase().ends_with(".json")
+        })
+        .map(|e| (e.name, e.size))
+        .collect();
+    names.sort();
+    for (name, len) in names {
+        let rel = format!("{dir}/{name}");
+        let path = PathBuf::from(&rel);
+        let issue = |m: String| SyncIssue {
+            path: path.clone(),
+            message: m,
+        };
+        if len > MAX_SYNC_FILE_BYTES {
+            out.issues
+                .push(issue(format!("{len} バイトで上限を超えたので読まない")));
+            continue;
+        }
+        let bytes = match storage.read_all(&rel, MAX_SYNC_FILE_BYTES) {
+            Ok(b) => b,
+            Err(e) => {
+                out.issues.push(issue(format!("読めない: {e}")));
+                continue;
+            }
+        };
+        let mut warnings = Vec::new();
+        match parse_sync_file(&bytes, &mut warnings) {
+            Ok(file) => {
+                for w in warnings {
+                    out.issues.push(issue(w));
+                }
+                let is_copy = name != format!("{}.json", file.device.id);
+                out.files.push(ReadFile {
+                    path: path.clone(),
+                    is_own: file.device.id == my_device,
+                    is_copy,
+                    file,
+                });
+            }
+            Err(e) => out.issues.push(issue(format!("読み飛ばした: {e}"))),
+        }
+    }
+    Ok(out)
+}
+
+/// 保管場所の中の自分の同期ファイルの相対パス（S10）。
+pub fn own_file_rel(device_id: &str) -> String {
+    format!("{APP_DIR}/{SYNC_DIR}/{device_id}.json")
+}
+
+/// 保管場所（SMB。S10）に自分の同期ファイルを書く（中身が同じなら書かずに `false`）。書き込みは
+/// [`Storage::write_app_file`]（`.teraviewer/` の中だけ・一時ファイル→rename）。
+pub fn write_own_storage(storage: &dyn Storage, file: &SyncFile) -> Result<bool> {
+    if !is_valid_device_id(&file.device.id) {
+        return Err(Error::InvalidPath(format!(
+            "端末 ID の形が不正: {}",
+            file.device.id
+        )));
+    }
+    if !needs_write_storage(storage, file)? {
+        return Ok(false);
+    }
+    storage.write_app_file(&own_file_rel(&file.device.id), &file.to_json()?)?;
+    Ok(true)
+}
+
+/// 保管場所の自分の同期ファイルを書き換える必要があるか（[`needs_write`] と同じ規則。S10）。
+pub fn needs_write_storage(storage: &dyn Storage, file: &SyncFile) -> Result<bool> {
+    let Ok(old) = storage.read_all(&own_file_rel(&file.device.id), MAX_SYNC_FILE_BYTES) else {
+        return Ok(true);
+    };
+    let mut w = Vec::new();
+    match parse_sync_file(&old, &mut w) {
+        Ok(old) => Ok(!(old.books == file.books && old.device == file.device)),
+        Err(Error::Unsupported(m)) => Err(Error::Unsupported(m)),
+        Err(_) => Ok(true),
+    }
 }
 
 /// 自分の同期ファイルを書き換える必要があるか（記録か端末の情報が違う）。書いた時刻だけの違いは見ない

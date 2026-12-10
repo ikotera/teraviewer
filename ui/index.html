@@ -27,10 +27,18 @@
         <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg>
         <span data-t="sidebar.addFolder"></span>
       </button>
+      <button id="connect-server" class="nav-add" type="button">
+        <svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="4.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="8.8" width="12" height="4.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="11.5" cy="5.1" r=".8" fill="currentColor"/><circle cx="11.5" cy="10.9" r=".8" fill="currentColor"/></svg>
+        <span data-t="sidebar.connectServer"></span>
+      </button>
     </nav>
     <div id="scan-status" hidden>
       <div class="scan-row"><span id="scan-text"></span><button id="scan-cancel" type="button" data-t-title="scan.cancel" data-t-aria-label="scan.cancel">×</button></div>
       <div class="scan-bar"><div id="scan-fill"></div></div>
+    </div>
+    <div id="download-status" class="scan-like" hidden>
+      <div class="scan-row"><span id="download-text"></span><button id="download-cancel" type="button" data-t-title="download.cancel" data-t-aria-label="download.cancel">×</button></div>
+      <div class="scan-bar"><div id="download-fill"></div></div>
     </div>
     <div id="version" class="version"></div>
   </aside>

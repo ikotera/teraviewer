@@ -28,6 +28,7 @@ use crate::natord::{natural_cmp, nfc};
 use crate::record::{
     BookSettings, Highlight, HighlightAnchor, Locator, ReadingPosition, is_valid_color, next_stamp,
 };
+use crate::remote::{RemoteStorages, is_remote, is_remote_path, open_location};
 use crate::storage::{EntryKind, LocalStorage, Storage};
 use crate::sync::{self, BookRecord, Change, DeviceRef, Records, SyncFile, SyncIssue};
 use crate::textsearch::normalize_for_search;
@@ -39,7 +40,11 @@ pub const COVERS_DIR: &str = "covers";
 
 /// スキーマの移行。`MIGRATIONS[i]` は版 `i` から `i + 1` への SQL。足すときは末尾に足すだけにし、
 /// 既にある SQL は変えない（配った後のデータベースと食い違うため）。
-pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2];
+pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
+
+/// 版 3（S10。R-005）: 中身が手元に無い本（iCloud Drive でダウンロードされていない）の印 `cloud`。
+/// その本は仮の書籍 ID（`c1-`）で載せ、ダウンロードされた後の走査で中身から ID を作り直す。
+const SCHEMA_V3: &str = "ALTER TABLE books ADD COLUMN cloud INTEGER NOT NULL DEFAULT 0;";
 
 /// 版 2（S8b。R-060）: 書庫の中の EPUB・PDF を本にするので、前の版で読んだ zip・rar を次の走査で 1 回だけ読み直す
 /// （更新時刻を消すと差分の比べで「変わった」になる）。表は変えない。
@@ -159,7 +164,9 @@ pub struct BookEntry {
     pub book_id: BookId,
     /// フォルダの番号。
     pub folder_id: i64,
-    /// 絶対パス。
+    /// フォルダの場所（絶対パスか SMB の URL。S10）。
+    pub folder: PathBuf,
+    /// 絶対パス（SMB のフォルダの本は URL。書庫の中の本は書庫のパス）。
     pub path: PathBuf,
     /// フォルダの中の相対パス（`/` 区切り、見つけたときの名前のまま）。書庫の中の本は `<書庫>//<項目>`。
     pub rel_path: String,
@@ -187,6 +194,43 @@ pub struct BookEntry {
     pub error: Option<String>,
     /// 読書位置の進み具合（0〜1。記録が無ければ無し）。
     pub progress: Option<f64>,
+    /// 中身が手元に無い（iCloud Drive でダウンロードされていない。S10）。書籍 ID は仮（`c1-`）のことがある。
+    pub cloud: bool,
+}
+
+impl BookEntry {
+    /// SMB の共有のフォルダの本か（S10）。
+    pub fn is_remote(&self) -> bool {
+        is_remote_path(&self.folder)
+    }
+
+    /// 読み手に渡す保管場所とその中のパス（S10。ローカル・SMB・書庫の中の本に共通。SMB の rar・書庫の中の大きな本は
+    /// `cache` に取り出す）。SMB のフォルダは `remote` が要る。
+    pub fn open_storage(
+        &self,
+        remote: Option<&dyn RemoteStorages>,
+        limits: MemberLimits,
+        cache: Option<&ExtractCache>,
+    ) -> Result<(Arc<dyn Storage>, String)> {
+        if self.is_remote() {
+            let st = open_location(&self.folder.to_string_lossy(), remote)?;
+            archive::open_book_in(st, &self.rel_path, limits, cache)
+        } else {
+            archive::open_book_at(&self.path, self.member.as_deref(), limits, cache)
+        }
+    }
+}
+
+impl Folder {
+    /// SMB の共有のフォルダか（S10。`path` が `smb://` の URL）。
+    pub fn is_remote(&self) -> bool {
+        is_remote_path(&self.path)
+    }
+
+    /// 場所の文字列（ローカルの絶対パスか URL）。
+    pub fn location(&self) -> String {
+        self.path.to_string_lossy().into_owned()
+    }
 }
 
 /// 並べ方。
@@ -247,8 +291,10 @@ pub struct ScanOptions<'a> {
     pub max_entries: usize,
     /// 書庫の中の本の上限（S8b。R-060）。
     pub members: MemberLimits,
-    /// 書庫の中の大きな本を取り出す一時領域（無ければメモリに読む）。
+    /// 書庫の中の大きな本を取り出す一時領域（無ければメモリに読む）。SMB の rar もここへ取り出す（S10）。
     pub extract: Option<&'a ExtractCache>,
+    /// SMB のフォルダの保管場所を作るもの（S10。無ければ SMB のフォルダは「つながらない」）。
+    pub remote: Option<&'a dyn RemoteStorages>,
 }
 
 impl Default for ScanOptions<'_> {
@@ -259,6 +305,7 @@ impl Default for ScanOptions<'_> {
             max_entries: 1_000_000,
             members: MemberLimits::default(),
             extract: None,
+            remote: None,
         }
     }
 }
@@ -308,6 +355,10 @@ pub struct ScanReport {
     pub errors: Vec<(String, String)>,
     /// 中止した（途中までの結果は保存済み。「見つからない」の印は付けていない）。
     pub cancelled: bool,
+    /// 中身が手元に無い（ダウンロードされていない）ので読まずに載せた本（S10）。
+    pub cloud: usize,
+    /// つながらなかった SMB のフォルダ（S10。本の行はそのまま残し、「見つからない」にしない）。
+    pub unreachable: usize,
 }
 
 impl ScanReport {
@@ -321,6 +372,8 @@ impl ScanReport {
         self.collisions += o.collisions;
         self.errors.extend(o.errors);
         self.cancelled |= o.cancelled;
+        self.cloud += o.cloud;
+        self.unreachable += o.unreachable;
     }
 }
 
@@ -350,6 +403,8 @@ struct Candidate {
     mtime: Option<i64>,
     /// フォルダの本の種類（EPUB か画像のフォルダ）。ファイルなら `None`（中身で判定する）。
     dir_format: Option<BookFormat>,
+    /// 中身が手元に無い（S10）。
+    offline: bool,
 }
 
 /// データベースの本の行（走査で使う分）。
@@ -361,6 +416,7 @@ struct Row {
     size: i64,
     mtime: Option<i64>,
     missing: bool,
+    cloud: bool,
 }
 
 /// 走査で拾う本のファイルの拡張子。
@@ -489,6 +545,35 @@ impl Library {
             .map_err(Error::from)
     }
 
+    /// SMB の共有のフォルダ（`smb://[ユーザー@]ホスト[:ポート]/共有/パス`）を加える（S10。既にあればそれを返す）。
+    /// URL は呼ぶ側が正規化したもの（パスワードを含まない）。つながるかは確かめない（呼ぶ側が先に確かめる）。
+    pub fn add_remote_folder(&self, url: &str) -> Result<Folder> {
+        if !is_remote(url) || url.contains('\0') {
+            return Err(Error::InvalidPath(format!("SMB の URL ではない: {url}")));
+        }
+        // `ユーザー:パスワード@` の形は受け付けない（パスワードはキーチェーンに置く。PLAN §5）
+        let authority = url[crate::remote::SMB_SCHEME.len()..]
+            .split('/')
+            .next()
+            .unwrap_or("");
+        if let Some((user, _)) = authority.rsplit_once('@')
+            && user.contains(':')
+        {
+            return Err(Error::InvalidPath("URL にパスワードを入れない".into()));
+        }
+        self.conn.execute(
+            "INSERT OR IGNORE INTO folders (path, added_at) VALUES (?1, ?2)",
+            params![url, now_ms()],
+        )?;
+        self.conn
+            .query_row(
+                "SELECT id, path, added_at, last_scan FROM folders WHERE path = ?1",
+                params![url],
+                folder_from_row,
+            )
+            .map_err(Error::from)
+    }
+
     /// フォルダを外す。本の行は消すが、読書の記録（書籍 ID ごと）は残す。
     pub fn remove_folder(&self, id: i64) -> Result<bool> {
         Ok(self
@@ -537,6 +622,18 @@ impl Library {
     ) -> Result<ScanReport> {
         let mut report = ScanReport::default();
         let rows = self.folder_rows(folder.id)?;
+        if folder.is_remote() {
+            // SMB（S10）: つながらなければ本の行はそのまま（NAS が眠っている・外にいる等で、本が消えたのではない）
+            let storage = match open_location(&folder.location(), opts.remote) {
+                Ok(s) => s,
+                Err(e) => {
+                    report.unreachable = 1;
+                    report.errors.push((folder.location(), e.to_string()));
+                    return Ok(report);
+                }
+            };
+            return self.scan_storage(folder, storage, rows, opts, cancel, progress, report);
+        }
         if !folder.path.is_dir() {
             // フォルダごと無い（外した外付けのディスク・SMB 等）: 本は全部「見つからない」
             report.missing = self.conn.execute(
@@ -546,6 +643,21 @@ impl Library {
             return Ok(report);
         }
         let storage: Arc<dyn Storage> = Arc::new(LocalStorage::new(&folder.path));
+        self.scan_storage(folder, storage, rows, opts, cancel, progress, report)
+    }
+
+    /// 保管場所の本を走査する（ローカル・SMB に共通）。
+    #[allow(clippy::too_many_arguments)]
+    fn scan_storage(
+        &self,
+        folder: &Folder,
+        storage: Arc<dyn Storage>,
+        rows: Vec<Row>,
+        opts: &ScanOptions<'_>,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(&ScanProgress<'_>),
+        mut report: ScanReport,
+    ) -> Result<ScanReport> {
         let Some(candidates) = enumerate(&*storage, &folder.path, opts, cancel, progress)? else {
             report.cancelled = true;
             return Ok(report);
@@ -584,6 +696,11 @@ impl Library {
                 current: &c.rel,
             });
             let existing = by_key.get(c.key.as_str()).copied();
+            if c.offline {
+                // 中身が手元に無い（S10）: 読むとダウンロードが始まるので、名前と大きさだけで載せる
+                self.store_offline(folder, c, existing, &mut report)?;
+                continue;
+            }
             let members = member_rows.get(c.key.as_str());
             let own_unchanged =
                 existing.is_some_and(|r| r.size == to_i64(c.size) && r.mtime == c.mtime);
@@ -594,9 +711,9 @@ impl Library {
             if own_unchanged || container_unchanged {
                 if let Some(r) = existing {
                     report.unchanged += 1;
-                    if r.missing {
+                    if r.missing || r.cloud {
                         self.conn.execute(
-                            "UPDATE books SET missing = 0, rel_path = ?2 WHERE id = ?1",
+                            "UPDATE books SET missing = 0, cloud = 0, rel_path = ?2 WHERE id = ?1",
                             params![r.id, c.rel],
                         )?;
                     }
@@ -686,7 +803,7 @@ impl Library {
 
     fn folder_rows(&self, folder_id: i64) -> Result<Vec<Row>> {
         let mut st = self.conn.prepare(
-            "SELECT id, rel_key, book_id, size, mtime, missing FROM books WHERE folder_id = ?1",
+            "SELECT id, rel_key, book_id, size, mtime, missing, cloud FROM books WHERE folder_id = ?1",
         )?;
         let rows = st.query_map(params![folder_id], |r| {
             Ok(Row {
@@ -696,9 +813,68 @@ impl Library {
                 size: r.get(3)?,
                 mtime: r.get(4)?,
                 missing: r.get::<_, i64>(5)? != 0,
+                cloud: r.get::<_, i64>(6)? != 0,
             })
         })?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
+    }
+
+    /// 中身が手元に無い本（S10）を、中身を読まずに行にする。前に読めた本で大きさと更新時刻が同じなら、
+    /// 中身から作った書籍 ID（と読書の記録）をそのまま使う（読んだ後に「最適化」で手元から消えた本）。
+    /// そうでなければ仮の ID（`c1-`）で、種類は拡張子、題名はファイル名。更新時刻は入れない（ダウンロードされた
+    /// 後の走査で「変わった」として読み直すため）。
+    fn store_offline(
+        &self,
+        folder: &Folder,
+        c: &Candidate,
+        existing: Option<&Row>,
+        report: &mut ScanReport,
+    ) -> Result<()> {
+        report.cloud += 1;
+        if let Some(r) = existing
+            && !r.book_id.starts_with("c1-")
+            && r.size == to_i64(c.size)
+            && r.mtime == c.mtime
+        {
+            report.unchanged += 1;
+            self.conn.execute(
+                "UPDATE books SET missing = 0, cloud = 1, rel_path = ?2 WHERE id = ?1",
+                params![r.id, c.rel],
+            )?;
+            return Ok(());
+        }
+        let id = BookId::placeholder(&folder.location(), &c.key, c.size);
+        let format = c.dir_format.unwrap_or_else(|| format_from_ext(&c.rel));
+        let title = title_from_path(&c.rel, c.dir_format.is_some());
+        match existing {
+            Some(r) => {
+                self.conn.execute(
+                    "UPDATE books SET rel_path = ?2, rel_key = ?3, book_id = ?4, quick_id = ?4,
+                     full_id = NULL, kind = ?5, title = ?6, authors = NULL, pages = NULL, size = ?7,
+                     mtime = NULL, missing = 0, error = NULL, cloud = 1 WHERE id = ?1",
+                    params![r.id, c.rel, c.key, id.as_str(), format.as_str(), title, to_i64(c.size)],
+                )?;
+                report.updated += 1;
+            }
+            None => {
+                self.conn.execute(
+                    "INSERT INTO books (folder_id, rel_path, rel_key, book_id, quick_id, kind, title,
+                     size, added_at, cloud) VALUES (?1, ?2, ?3, ?4, ?4, ?5, ?6, ?7, ?8, 1)",
+                    params![
+                        folder.id,
+                        c.rel,
+                        c.key,
+                        id.as_str(),
+                        format.as_str(),
+                        title,
+                        to_i64(c.size),
+                        now_ms()
+                    ],
+                )?;
+                report.added += 1;
+            }
+        }
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -736,8 +912,26 @@ impl Library {
                 return Ok(());
             }
         };
+        // SMB の rar は一時領域に取り出してから読む（unRAR はパスでしか開けない。S10）
+        let (storage, rel) = if format == BookFormat::Rar && error.is_none() {
+            match archive::localize_rar(
+                Arc::clone(storage),
+                &c.rel,
+                opts.extract,
+                opts.members.max_member_bytes,
+            ) {
+                Ok(v) => v,
+                Err(e) => {
+                    error = Some(e.to_string());
+                    (Arc::clone(storage), c.rel.clone())
+                }
+            }
+        } else {
+            (Arc::clone(storage), c.rel.clone())
+        };
+        let storage = &storage;
         let info = if error.is_none() {
-            match inspect::inspect(storage.clone(), &c.rel, format, opts.pdf) {
+            match inspect::inspect(storage.clone(), &rel, format, opts.pdf) {
                 Ok(i) => Some(i),
                 // 画像の無い書庫で、中の EPUB・PDF を本にした: 書庫そのものは本にしない（S8b。R-060）
                 Err(Error::Empty) if container => {
@@ -761,7 +955,7 @@ impl Library {
         }
         let (book_id, full) = self.resolve_id(
             storage.as_ref(),
-            &c.rel,
+            &rel,
             &quick,
             existing.map(|r| r.id),
             opts,
@@ -796,8 +990,17 @@ impl Library {
         ) {
             return Ok(0);
         }
-        // 読めない書庫は、書庫の行（scan_one）に理由を残す
-        let Ok(members) = archive::list_members(storage.as_ref(), &c.rel, opts.members) else {
+        // SMB の rar は一時領域に取り出す（S10）。読めない書庫は、書庫の行（scan_one）に理由を残す
+        let Ok((storage, arel)) = archive::localize_rar(
+            Arc::clone(storage),
+            &c.rel,
+            opts.extract,
+            opts.members.max_member_bytes,
+        ) else {
+            return Ok(0);
+        };
+        let storage = &storage;
+        let Ok(members) = archive::list_members(storage.as_ref(), &arel, opts.members) else {
             return Ok(0);
         };
         for m in &members {
@@ -809,13 +1012,14 @@ impl Library {
                 // 書庫の中の本の行には書庫の更新時刻を入れる（書庫が変わったら読み直す）
                 mtime: c.mtime,
                 dir_format: None,
+                offline: false,
             };
             seen.insert(mc.key.clone());
             report.found += 1;
             let existing = by_key.get(mc.key.as_str()).copied();
             let opened = archive::open_member(
                 storage.as_ref(),
-                &c.rel,
+                &arel,
                 &m.name,
                 opts.members,
                 opts.extract,
@@ -917,7 +1121,7 @@ impl Library {
                 self.conn.execute(
                     "UPDATE books SET rel_path = ?2, rel_key = ?3, book_id = ?4, quick_id = ?5,
                      full_id = ?6, kind = ?7, title = ?8, authors = ?9, pages = ?10, size = ?11,
-                     mtime = ?12, missing = 0, error = ?13 WHERE id = ?1",
+                     mtime = ?12, missing = 0, error = ?13, cloud = 0 WHERE id = ?1",
                     params![
                         id,
                         c.rel,
@@ -1001,7 +1205,7 @@ impl Library {
         for (id, fpath, orel, obook, ofull) in others {
             let full = match ofull.and_then(|f| BookId::parse(&f).ok()) {
                 Some(f) => f,
-                None => match full_id_at(Path::new(&fpath), &orel, opts) {
+                None => match full_id_at(&fpath, &orel, opts) {
                     Ok(f) => {
                         self.conn.execute(
                             "UPDATE books SET full_id = ?2 WHERE id = ?1",
@@ -1054,7 +1258,7 @@ impl Library {
         let mut st = self.conn.prepare(
             "SELECT b.id, b.book_id, b.folder_id, f.path, b.rel_path, b.kind, b.title, b.authors,
                     b.pages, b.size, b.mtime, b.added_at, b.last_opened, b.missing, b.error,
-                    p.progress
+                    p.progress, b.cloud
              FROM books b JOIN folders f ON f.id = b.folder_id
              LEFT JOIN positions p ON p.book_id = b.book_id
              WHERE (?1 IS NULL OR b.folder_id = ?1) AND (?2 = 0 OR b.missing = 0)",
@@ -1135,7 +1339,7 @@ impl Library {
             let mut st = self.conn.prepare(
                 "SELECT b.id, b.book_id, b.folder_id, f.path, b.rel_path, b.kind, b.title,
                         b.authors, b.pages, b.size, b.mtime, b.added_at, b.last_opened, b.missing,
-                        b.error, p.progress
+                        b.error, p.progress, b.cloud
                  FROM books b JOIN folders f ON f.id = b.folder_id
                  LEFT JOIN positions p ON p.book_id = b.book_id
                  WHERE b.folder_id = ?1 AND b.rel_key = ?2",
@@ -1148,6 +1352,24 @@ impl Library {
             }
         }
         Ok(None)
+    }
+
+    /// フォルダの中の相対パス（NFC で比べる）から本を探す（S10: SMB のフォルダはパスを canonicalize できない）。
+    pub fn find_by_rel(&self, folder_id: i64, rel: &str) -> Result<BookEntry> {
+        let key = nfc(rel);
+        self.conn
+            .query_row(
+                "SELECT b.id, b.book_id, b.folder_id, f.path, b.rel_path, b.kind, b.title,
+                        b.authors, b.pages, b.size, b.mtime, b.added_at, b.last_opened, b.missing,
+                        b.error, p.progress, b.cloud
+                 FROM books b JOIN folders f ON f.id = b.folder_id
+                 LEFT JOIN positions p ON p.book_id = b.book_id
+                 WHERE b.folder_id = ?1 AND b.rel_key = ?2",
+                params![folder_id, key],
+                entry_from_row,
+            )
+            .optional()?
+            .ok_or_else(|| Error::NotFound(rel.to_string()))
     }
 
     /// ライブラリの本の数（見つからない本を含む。S5: 空のライブラリの表示）。
@@ -1173,7 +1395,7 @@ impl Library {
         let sql = format!(
             "SELECT b.id, b.book_id, b.folder_id, f.path, b.rel_path, b.kind, b.title, b.authors,
                     b.pages, b.size, b.mtime, b.added_at, b.last_opened, b.missing, b.error,
-                    p.progress
+                    p.progress, b.cloud
              FROM books b JOIN folders f ON f.id = b.folder_id
              LEFT JOIN positions p ON p.book_id = b.book_id
              WHERE {cond} ORDER BY b.missing, b.id LIMIT 1"
@@ -1230,6 +1452,9 @@ impl Library {
         progress: f64,
         device: &str,
     ) -> Result<ReadingPosition> {
+        if id.is_placeholder() {
+            return Err(Error::Offline(format!("仮の書籍 ID には記録を付けない: {id}")));
+        }
         let now = now_ms();
         let prev = self.position(id)?.map(|p| p.updated_at);
         let p = ReadingPosition {
@@ -1281,6 +1506,9 @@ impl Library {
         values: &BookSettings,
         device: &str,
     ) -> Result<BookSettings> {
+        if id.is_placeholder() {
+            return Err(Error::Offline(format!("仮の書籍 ID には記録を付けない: {id}")));
+        }
         let prev = self.settings(id)?.map(|s| s.updated_at);
         let s = BookSettings {
             updated_at: next_stamp(now_ms(), prev),
@@ -1361,6 +1589,9 @@ impl Library {
         text: Option<&str>,
         device: &str,
     ) -> Result<Highlight> {
+        if id.is_placeholder() {
+            return Err(Error::Offline(format!("仮の書籍 ID には記録を付けない: {id}")));
+        }
         let now = now_ms();
         let h = Highlight {
             id: random_hex(16),
@@ -1425,7 +1656,8 @@ impl Library {
     /// 書籍 ID ごとの記録（題名はライブラリから）。
     pub fn records(&self, ids: &BTreeSet<BookId>) -> Result<Records> {
         let mut out = Records::new();
-        for id in ids {
+        // 仮の ID（S10）の本は同期しない（端末をまたいで同じ本を指さない）
+        for id in ids.iter().filter(|i| !i.is_placeholder()) {
             let r = BookRecord {
                 title: self.title_of(id)?,
                 position: self.position(id)?,
@@ -1480,6 +1712,9 @@ impl Library {
         let mut ids = BTreeSet::new();
         let mut covered = false;
         for f in self.folders()? {
+            if f.is_remote() {
+                continue;
+            }
             if f.path.starts_with(&abs) || abs.starts_with(&f.path) {
                 covered = true;
                 for b in self.books(&BookQuery {
@@ -1499,6 +1734,58 @@ impl Library {
             )));
         }
         let read = sync::read_folder(&abs, &device.id)?;
+        self.sync_with(
+            ids,
+            read,
+            sync::own_file_path(&abs, &device.id),
+            device,
+            dry_run,
+            &|f| sync::needs_write(&abs, f),
+            &|f| sync::write_own(&abs, f),
+        )
+    }
+
+    /// SMB の共有のフォルダ（S10）で同期を 1 回行う。規則は [`Library::sync_folder`] と同じで、読み書きは保管場所
+    /// を通す（書くのは `.teraviewer/sync/<端末 ID>.json` だけ。一時ファイル→rename）。`storage` は `folder` の根。
+    pub fn sync_storage_folder(
+        &self,
+        folder: &Folder,
+        storage: &dyn Storage,
+        device: &DeviceInfo,
+        dry_run: bool,
+    ) -> Result<SyncReport> {
+        let ids: BTreeSet<BookId> = self
+            .books(&BookQuery {
+                folder: Some(folder.id),
+                ..BookQuery::default()
+            })?
+            .into_iter()
+            .map(|b| b.book_id)
+            .collect();
+        let read = sync::read_storage(storage, &device.id)?;
+        self.sync_with(
+            ids,
+            read,
+            PathBuf::from(sync::own_file_rel(&device.id)),
+            device,
+            dry_run,
+            &|f| sync::needs_write_storage(storage, f),
+            &|f| sync::write_own_storage(storage, f),
+        )
+    }
+
+    /// 同期の共通の手順: 他の端末の記録と併合 → ライブラリに取り込む → 自分のファイルを書く。
+    #[allow(clippy::too_many_arguments)]
+    fn sync_with(
+        &self,
+        mut ids: BTreeSet<BookId>,
+        read: sync::FolderRead,
+        own_file: PathBuf,
+        device: &DeviceInfo,
+        dry_run: bool,
+        needs_write: &dyn Fn(&SyncFile) -> Result<bool>,
+        write_own: &dyn Fn(&SyncFile) -> Result<bool>,
+    ) -> Result<SyncReport> {
         for f in &read.files {
             ids.extend(f.file.books.keys().cloned());
         }
@@ -1538,15 +1825,15 @@ impl Library {
                 })
                 .collect(),
             issues: read.issues,
-            own_file: sync::own_file_path(&abs, &device.id),
+            own_file,
             books_in_file: file.books.len(),
             ..SyncReport::default()
         };
         if dry_run {
-            report.own_file_written = sync::needs_write(&abs, &file)?;
+            report.own_file_written = needs_write(&file)?;
         } else {
             self.apply_records(&file.books)?;
-            report.own_file_written = sync::write_own(&abs, &file)?;
+            report.own_file_written = write_own(&file)?;
         }
         report.changes = changes;
         Ok(report)
@@ -1582,6 +1869,7 @@ fn entry_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<BookEntry> {
         row: r.get(0)?,
         book_id: BookId::parse(&book_id).map_err(|e| bad(1, e.to_string()))?,
         folder_id: r.get(2)?,
+        folder: PathBuf::from(&folder),
         path,
         member,
         rel_path: rel,
@@ -1598,20 +1886,15 @@ fn entry_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<BookEntry> {
         missing: r.get::<_, i64>(13)? != 0,
         error: r.get(14)?,
         progress: r.get(15)?,
+        cloud: r.get::<_, i64>(16)? != 0,
     })
 }
 
-/// フォルダの中の本（書庫の中の本は取り出して）の全体の ID。
-fn full_id_at(folder: &Path, rel: &str, opts: &ScanOptions<'_>) -> Result<BookId> {
-    let st = LocalStorage::new(folder);
-    match split_member_key(rel) {
-        Some((a, m)) => {
-            let x = archive::open_member(&st, a, m, opts.members, opts.extract)?;
-            let (s, r) = x.storage()?;
-            bookid::full_id(s.as_ref(), &r)
-        }
-        None => bookid::full_id(&st, rel),
-    }
+/// フォルダ（ローカルのパスか SMB の URL）の中の本（書庫の中の本は取り出して）の全体の ID。
+fn full_id_at(folder: &str, rel: &str, opts: &ScanOptions<'_>) -> Result<BookId> {
+    let st = open_location(folder, opts.remote)?;
+    let (s, r) = archive::open_book_in(st, rel, opts.members, opts.extract)?;
+    bookid::full_id(s.as_ref(), &r)
 }
 
 /// フォルダをたどって本の候補を集める。中止されたら `None`。
@@ -1684,6 +1967,8 @@ fn enumerate(
                     rel: dir.clone(),
                     size,
                     dir_format: Some(f),
+                    // フォルダの本の中に手元に無いファイルがあれば、読まずに載せる
+                    offline: entries.iter().any(|e| e.kind == EntryKind::File && e.offline),
                 });
                 progress(&ScanProgress {
                     folder: root,
@@ -1712,10 +1997,12 @@ fn enumerate(
                     }
                     out.push(Candidate {
                         key: nfc(&rel),
-                        mtime: mtime(&rel),
+                        // 一覧に更新時刻があれば使う（SMB で 1 件ずつ問い合わせない。S10）
+                        mtime: e.modified.map(system_time_ms).or_else(|| mtime(&rel)),
                         rel,
                         size: e.size,
                         dir_format: None,
+                        offline: e.offline,
                     });
                 }
             }

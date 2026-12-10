@@ -409,6 +409,8 @@ impl Storage for MemStorage {
             name: self.name.clone(),
             kind: EntryKind::File,
             size: self.data.len() as u64,
+            modified: self.modified,
+            offline: false,
         }])
     }
 
@@ -418,6 +420,7 @@ impl Storage for MemStorage {
                 kind: EntryKind::Dir,
                 size: 0,
                 modified: self.modified,
+                offline: false,
             });
         }
         self.check(path)?;
@@ -425,6 +428,7 @@ impl Storage for MemStorage {
             kind: EntryKind::File,
             size: self.data.len() as u64,
             modified: self.modified,
+            offline: false,
         })
     }
 
@@ -510,6 +514,49 @@ pub fn open_book_at(
     }
 }
 
+/// ライブラリの本（保管場所 `storage` の中の相対パス `rel`。書庫の中の本は `<書庫>//<項目>`）を、読み手に
+/// 渡す保管場所とその中のパスにする（S10。SMB のフォルダの本も同じ）。rar は実体のパスが要るので、無ければ
+/// 書庫ごと一時領域に取り出す（[`localize_rar`]）。
+pub fn open_book_in(
+    storage: Arc<dyn Storage>,
+    rel: &str,
+    limits: MemberLimits,
+    cache: Option<&ExtractCache>,
+) -> Result<(Arc<dyn Storage>, String)> {
+    match split_member_key(rel) {
+        None => localize_rar(storage, rel, cache, limits.max_member_bytes),
+        Some((a, m)) => {
+            let (s, r) = localize_rar(storage, a, cache, limits.max_member_bytes)?;
+            open_member(s.as_ref(), &r, m, limits, cache)?.storage()
+        }
+    }
+}
+
+/// rar の書庫で実体のパスが無い保管場所（SMB）なら、書庫ごと一時領域に取り出してその保管場所を返す（S10）。
+/// unRAR はパスでしか開けないため（S1）。rar でなければ・実体のパスがあればそのまま。取り出しは `max_bytes`
+/// まで（超えたら [`Error::Limit`]）。名前は場所・大きさ・更新時刻のハッシュで、同じ書庫なら使い回す。
+pub fn localize_rar(
+    storage: Arc<dyn Storage>,
+    rel: &str,
+    cache: Option<&ExtractCache>,
+    max_bytes: u64,
+) -> Result<(Arc<dyn Storage>, String)> {
+    if storage.local_path(rel).is_some()
+        || storage.metadata(rel).is_ok_and(|m| m.kind == EntryKind::Dir)
+        || !matches!(archive_kind(storage.as_ref(), rel), Ok(ArchiveKind::Rar))
+    {
+        return Ok((storage, rel.to_string()));
+    }
+    let Some(cache) = cache else {
+        return Err(Error::Unsupported(format!(
+            "rar は実体のパスか一時領域が要る: {rel}"
+        )));
+    };
+    let p = cache.get_or_copy(storage.as_ref(), rel, max_bytes)?;
+    let (s, r) = crate::storage::LocalStorage::for_path(&p)?;
+    Ok((Arc::new(s), r))
+}
+
 /// 既定の一時領域（macOS は `~/Library/Caches/teraviewer`、Windows は `%LOCALAPPDATA%\teraviewer\cache`、ほかは
 /// `$XDG_CACHE_HOME/teraviewer` か `~/.cache/teraviewer`）。
 pub fn default_cache_dir() -> Option<PathBuf> {
@@ -565,10 +612,7 @@ impl ExtractCache {
         let meta = storage.metadata(path).ok();
         let mut h = Sha256::new();
         h.update(b"teraviewer-extract/1\0");
-        let where_ = storage
-            .local_path(path)
-            .map_or_else(|| path.to_string(), |p| p.display().to_string());
-        h.update(where_.as_bytes());
+        h.update(storage.location(path).as_bytes());
         h.update(b"\0");
         h.update(m.name.as_bytes());
         h.update(b"\0");
@@ -633,6 +677,59 @@ impl ExtractCache {
                     )?;
                 }
             }
+            std::fs::rename(&tmp, &dest)?;
+            Ok(())
+        })();
+        if r.is_err() {
+            let _ = std::fs::remove_file(&tmp);
+        }
+        r?;
+        let _ = self.prune(&[dest.as_path()]);
+        Ok(dest)
+    }
+
+    /// 書庫のファイルを丸ごと取り出したもの（S10。SMB の rar。あれば使い回す）。名前は場所・大きさ・更新時刻の
+    /// ハッシュ。`max_bytes` を超えるファイルは取り出さない。
+    pub fn get_or_copy(&self, storage: &dyn Storage, path: &str, max_bytes: u64) -> Result<PathBuf> {
+        let meta = storage.metadata(path)?;
+        if meta.size > max_bytes {
+            return Err(Error::Limit(format!(
+                "{path} が {max_bytes} バイトを超えた"
+            )));
+        }
+        let mut h = Sha256::new();
+        h.update(b"teraviewer-copy/1\0");
+        h.update(storage.location(path).as_bytes());
+        h.update(b"\0");
+        h.update(meta.size.to_le_bytes());
+        let t = meta
+            .modified
+            .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        h.update(t.to_le_bytes());
+        let dest = self
+            .dir
+            .join(format!("{}.rar", crate::fsutil::hex(&h.finalize()[..16])));
+        if let Ok(m) = std::fs::metadata(&dest)
+            && m.len() == meta.size
+        {
+            touch(&dest);
+            return Ok(dest);
+        }
+        std::fs::create_dir_all(&self.dir)?;
+        let tmp = self
+            .dir
+            .join(format!(".tmp-{}", crate::fsutil::random_hex(8)));
+        let r = (|| -> Result<()> {
+            let mut out = std::fs::File::create(&tmp)?;
+            let mut r = storage.open(path)?;
+            let n = std::io::copy(&mut (&mut r).take(max_bytes.saturating_add(1)), &mut out)?;
+            if n > max_bytes {
+                return Err(Error::Limit(format!(
+                    "{path} が {max_bytes} バイトを超えた"
+                )));
+            }
+            out.flush()?;
             std::fs::rename(&tmp, &dest)?;
             Ok(())
         })();

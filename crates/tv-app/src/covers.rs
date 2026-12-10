@@ -57,6 +57,8 @@ struct Inner {
     cv: Condvar,
     started: Mutex<bool>,
     pdf: Option<Arc<dyn PdfHandler + Send + Sync>>,
+    /// SMB のフォルダの保管場所を作るもの（S10）。
+    remote: Mutex<Option<Arc<dyn tv_core::remote::RemoteStorages>>>,
 }
 
 /// 表紙を返す仕組み。
@@ -104,8 +106,16 @@ impl CoverService {
                 cv: Condvar::new(),
                 started: Mutex::new(false),
                 pdf,
+                remote: Mutex::new(None),
             }),
         })
+    }
+
+    /// SMB のフォルダの本の表紙も作る（S10）。
+    pub fn set_remote(&self, remote: Arc<dyn tv_core::remote::RemoteStorages>) {
+        if let Ok(mut g) = self.inner.remote.lock() {
+            *g = Some(remote);
+        }
     }
 
     /// キャッシュ。
@@ -214,17 +224,18 @@ fn answer(inner: &Inner, lib: &mut Option<Library>, uri_path: &str) -> CoverResp
         Ok(None) => return CoverResponse::NotFound,
         Err(e) => return CoverResponse::Failed(e.to_string()),
     };
-    if entry.missing {
-        // 見つからない本は作れない（印も置かない。戻れば作る）
+    if entry.missing || entry.cloud {
+        // 見つからない本・中身が手元に無い本（iCloud。読むとダウンロードが始まる。S10）は作れない
+        // （印も置かない。戻れば・ダウンロードされれば作る）
         return CoverResponse::NoCover;
     }
+    let remote = inner.remote.lock().ok().and_then(|g| g.clone());
     let pdf: Option<&dyn PdfHandler> = inner.pdf.as_deref().map(|h| h as &dyn PdfHandler);
     let st = inner.cache.get_or_create(&id, || {
-        // 書庫の中の本（S8b。R-060）は取り出してから（大きければ一時領域）
+        // 書庫の中の本（S8b。R-060）は取り出してから（大きければ一時領域）。SMB の本は保管場所を通す（S10）
         let extract = tv_core::archive::ExtractCache::for_data_dir(&inner.data_dir);
-        let (s, rel) = tv_core::archive::open_book_at(
-            &entry.path,
-            entry.member.as_deref(),
+        let (s, rel) = entry.open_storage(
+            remote.as_deref(),
             tv_core::archive::MemberLimits::default(),
             Some(&extract),
         )?;

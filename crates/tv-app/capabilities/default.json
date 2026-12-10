@@ -2,7 +2,7 @@
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
   "description": "teraviewer の窓に与える権限。アプリ自身のコマンドと、イベント・窓の移動（ツールバーをつかんで動かす）だけ。ファイル・選択画面のプラグインの JS の API は与えない（Rust 側から呼ぶ）",
-  "windows": ["library", "settings", "reader-*"],
+  "windows": ["library", "settings", "connect", "reader-*"],
   "permissions": [
     "core:default",
     "core:window:allow-start-dragging",

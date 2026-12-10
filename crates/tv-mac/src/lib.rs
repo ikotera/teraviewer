@@ -1,4 +1,5 @@
-//! teraviewer の macOS 固有の処理（PLAN §8.1）。S6 では HEIC・AVIF の復号（R-029）だけ。
+//! teraviewer の macOS 固有の処理（PLAN §8.1）。S6 では HEIC・AVIF の復号（R-029）、S8a で OS のフォント、
+//! S10 で iCloud Drive の項目の状態とダウンロード（[`cloud`]）・SMB のパスワードのキーチェーン（[`keychain`]）。
 //!
 //! - [`decode`] は ImageIO の `CGImageSourceCreateThumbnailAtIndex` で、表示の大きさに縮小しながら復号する
 //!   （元の画像の全体を復号しないので、4K の HEIC でもメモリのピークが小さい）。向き（`irot`・EXIF）は ImageIO が当てる。
@@ -10,6 +11,9 @@
 
 use tv_core::img::{DecodeOptions, DecodedImage};
 use tv_core::{Error, Result};
+
+pub mod cloud;
+pub mod keychain;
 
 /// この OS で使えるか（macOS なら `true`）。
 pub const AVAILABLE: bool = cfg!(target_os = "macos");

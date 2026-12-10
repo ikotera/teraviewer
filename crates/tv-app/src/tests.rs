@@ -375,6 +375,65 @@ fn ui_state_is_kept_in_data_dir() {
     assert!(data.join(crate::state::STATE_FILE).is_file());
 }
 
+/// S10: 本物の SMB サーバー（ローカルの試験用 Samba。crates/tv-smb/tests/live.rs の冒頭の手順で立て、見本の本を
+/// 置いておく）で「Connect to Server」→ 走査 → 本を開く、を AppCore で通す。既定では動かさない:
+///
+/// ```sh
+/// TV_SMB_TEST_URL="smb://$(whoami)@127.0.0.1:4455/authshare/s10" TV_SMB_TEST_PASSWORD_FILE=$D/testpass.txt \
+///   cargo test -j 4 -p tv-app smb_connect_scan_open -- --ignored --nocapture
+/// ```
+///
+/// パスワードは覚えない（キーチェーンに書かない）で試す。
+#[test]
+#[ignore = "本物の SMB サーバーが要る"]
+fn smb_connect_scan_open() {
+    use crate::remote::{ConnectFailure, ConnectRequest};
+    let Ok(url) = std::env::var("TV_SMB_TEST_URL") else {
+        eprintln!("TV_SMB_TEST_URL が無いので飛ばす");
+        return;
+    };
+    let pw = std::env::var("TV_SMB_TEST_PASSWORD_FILE")
+        .map(|f| std::fs::read_to_string(f).unwrap().trim().to_string())
+        .unwrap_or_default();
+    let named = tv_smb::SmbUrl::parse(&url).unwrap().user.is_some();
+    let t = Tmp::new("smb-app");
+    let core = AppCore::open(&t.0.join("data"), EnvOverrides::default(), None).unwrap();
+    if named {
+        let bad = core.connect_server(&ConnectRequest {
+            url: url.clone(),
+            password: "wrong-password".into(),
+            ..ConnectRequest::default()
+        });
+        assert_eq!(bad.err(), Some(ConnectFailure::Auth));
+    }
+    let t0 = std::time::Instant::now();
+    let f = core
+        .connect_server(&ConnectRequest {
+            url: url.clone(),
+            guest: !named,
+            password: pw,
+            remember: false,
+            ..ConnectRequest::default()
+        })
+        .unwrap();
+    eprintln!("connect_server {:?} {:?}", f.remote, t0.elapsed());
+    assert!(f.remote && !f.missing);
+    let t0 = std::time::Instant::now();
+    core.rescan_folder(f.id).unwrap();
+    eprintln!("rescan {:?}", t0.elapsed());
+    let list = core.list_books(&q("all", SortKey::Title, false, None)).unwrap();
+    assert!(!list.books.is_empty());
+    for b in &list.books {
+        let t0 = std::time::Instant::now();
+        let boot = core.open_reader(b.row).unwrap();
+        assert!(boot.error.is_none(), "{}: {:?}", b.kind, boot.error);
+        assert!(boot.sid.is_some() || boot.epub.is_some() || boot.pdf.is_some());
+        eprintln!("open {} pages={} {:?}", b.kind, boot.page_count, t0.elapsed());
+    }
+    // フォルダを外すと接続も捨てる（本の行が消える）
+    assert!(core.remove_folder(f.id).unwrap());
+}
+
 #[test]
 fn version_comes_from_workspace() {
     assert_eq!(crate::VERSION, tv_core::VERSION);
