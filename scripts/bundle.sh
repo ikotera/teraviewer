@@ -101,10 +101,12 @@ if [[ -z $identity ]]; then
   identity=$(awk '/"(Apple Development|Developer ID Application|Mac Developer)/ && !seen { print $2; seen = 1 }' <<<"$ids")
 fi
 identity=${identity:--}
+# macOS 標準には timeout が無い（GitHub Actions のランナーなど）。あれば時間を区切り、無ければそのまま実行する
+if command -v timeout >/dev/null 2>&1; then TO=(timeout 120); else TO=(); fi
 sign() {
   # 鍵の利用の許可を聞かれて止まらないように時間を区切る
-  timeout 120 codesign --force --timestamp=none --sign "$1" "$APP/Contents/Frameworks/libpdfium.dylib" &&
-    timeout 120 codesign --force --timestamp=none --sign "$1" "$APP"
+  ${TO[@]+"${TO[@]}"} codesign --force --timestamp=none --sign "$1" "$APP/Contents/Frameworks/libpdfium.dylib" &&
+    ${TO[@]+"${TO[@]}"} codesign --force --timestamp=none --sign "$1" "$APP"
 }
 if [[ $identity != - ]] && ! sign "$identity"; then
   echo "注意: 証明書（$identity）で署名できなかったので、アドホックで署名する" >&2
