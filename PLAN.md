@@ -555,3 +555,4 @@ PLAN.md 自体の変更（版を伴わないもの）を書く。
 | 2026-12-09 | §12 の S4〜S6 の候補 23 件を distill 済みに更新（knowledge-base 249b1ee）し、distill 済みの行を docs/insights.md に移した |
 | 2026-12-09 | 利用者の回答で Q10（画面の表記の言語）を英語に決定し、R-044 を転記。AGENTS.md の古い記述を PLAN 参照に置き換えた（利用者が md の書き込みを承認） |
 | 2026-12-09 | WISHLIST の追記 15 件を R-046〜R-060 に転記し、S8a・S8b を挿入（S9〜S12 の予定の版を 2 つずつ後ろへ）。§1.3 の Tauri 2 の採用は、WebKit の分を含めた SwiftUI との比較を見た利用者が「窓を複数開くことはあまりないので Tauri 2 で良い」と確認した。WISHLIST の補足の字下げを規約の形に整えた（文言は変えていない） |
+| 2026-12-12 | macOS 用の GitHub Actions ビルド（`.github/workflows/build-macos.yml`）を追加。PDFium は `scripts/fetch_pdfium.sh`（版・SHA-256 固定）で取得。`scripts/bundle.sh` の署名で `timeout` が無い環境でも動くようにした（アプリの動作は変えていないので版は上げない） |
