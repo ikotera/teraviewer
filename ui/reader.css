@@ -179,6 +179,19 @@ body.fs-instant #toolbar, body.fs-instant #pagebar { transition: none; }
   background: rgba(40, 40, 44, 0.92); color: #fff; font-size: 12px; padding: 6px 12px; border-radius: 8px;
 }
 #toast[hidden] { display: none; }
+/* ほかの端末の新しい読書位置の知らせ（S11。モーダルではない帯。ブックの「最後に読んだ位置へ移動しますか」） */
+#sync-banner {
+  position: fixed; left: 50%; top: 62px; transform: translateX(-50%); z-index: 60;
+  display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100% - 32px));
+  padding: 10px 12px 10px 16px; font-size: 13px; line-height: 1.35;
+}
+#sync-banner[hidden] { display: none; }
+#sync-banner .sb-text { min-width: 0; }
+#sync-banner-title { font-weight: 600; }
+#sync-banner-detail { color: var(--text2); font-size: 12px; margin-top: 2px; overflow-wrap: anywhere; }
+#sync-banner .sb-buttons { display: flex; gap: 8px; flex: none; }
+#sync-banner button { height: 24px; padding: 0 12px; border-radius: 6px; font-size: 12px; white-space: nowrap; }
+#sync-banner .sb-go { background: var(--sel-bg); color: #fff; border: none; }
 body.is-pdf #pageno { cursor: text; }
 #pageinput { width: 84px; height: 22px; font-size: 12px; text-align: right; border-radius: 5px; border: 1px solid var(--sel-bg); background: var(--bg); color: var(--text); padding: 0 6px; outline: none; }
 #pageinput[hidden] { display: none; }

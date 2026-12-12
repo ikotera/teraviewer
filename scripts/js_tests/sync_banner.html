@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8"><title>同期の知らせ（S11）の試験</title></head>
+<body>
+<div id="sync-banner" hidden>
+  <div id="sync-banner-title"></div><div id="sync-banner-detail"></div>
+  <button id="sync-banner-stay" type="button"></button><button id="sync-banner-go" type="button"></button>
+</div>
+<script>
+// 本物の辞書（ui/strings/en.json）と偽の Tauri（invoke・listen）で、ui/sync-banner.js と ui/settings.js の表示を試す
+(function () {
+  const x = new XMLHttpRequest();
+  x.open('GET', '../../ui/strings/en.json', false);
+  x.send();
+  window.__TV__ = { strings: JSON.parse(x.responseText), env: {}, state: {} };
+  window.__fake = { handlers: {}, calls: [], notice: null };
+  window.__TAURI__ = {
+    core: {
+      invoke: (cmd, args) => {
+        window.__fake.calls.push(cmd);
+        if (cmd === 'sync_take_notice') { const n = window.__fake.notice; window.__fake.notice = null; return Promise.resolve(n || { position: null, highlights: false }); }
+        return Promise.resolve(null);
+      },
+      convertFileSrc: (p) => p,
+    },
+    event: { listen: (name, cb) => { window.__fake.handlers[name] = cb; return Promise.resolve(() => {}); } },
+  };
+})();
+</script>
+<script src="../../ui/common.js"></script>
+<script src="../../ui/sync-banner.js"></script>
+<script src="../../ui/settings.js"></script>
+<script>
+(async function () {
+  const post = (line) => window.webkit.messageHandlers.tv.postMessage(line);
+  let pass = 0, fail = 0;
+  function eq(got, want, name) {
+    if (JSON.stringify(got) === JSON.stringify(want)) pass++;
+    else { fail++; post(`FAIL ${name}: ${JSON.stringify({ got, want })}`); }
+  }
+  const now = new Date(2026, 11, 13, 15, 0).getTime();
+  const at = new Date(2026, 11, 13, 14, 31).getTime();
+  const page = { locator: { kind: 'page', page: 41, y: 0.2 }, progress: 0.42, device: 'MacBook Air', updated_at: at };
+  let m = SyncBanner.message(page, 'page', now);
+  eq(m.title, 'Go to page 42?', 'ページの本の題（1 始まり）');
+  eq(m.go, 'Go to Page 42', 'ページの本のボタン');
+  eq(m.detail, 'This is where you were reading on “MacBook Air” (2:31 PM).', '今日は時刻だけ');
+  const ep = { locator: { kind: 'epub', cfi: 'epubcfi(/6/4!/4/2/1:0)', chapter: 1, chapter_progress: 0.5 }, progress: 0.456, device: '', updated_at: new Date(2026, 11, 12, 9, 5).getTime() };
+  m = SyncBanner.message(ep, 'epub', now);
+  eq(m.title, 'Go to 46% of the book?', 'EPUB は割合');
+  eq(m.go, 'Go', 'EPUB のボタン');
+  eq(m.detail, 'This is where you were reading on another device (Dec 12 at 9:05 AM).', '名前の無い端末・前の日');
+  m = SyncBanner.message({ locator: { kind: 'epub' }, progress: 7, device: 'x'.repeat(200), updated_at: at }, 'epub', now);
+  eq(m.title, 'Go to 100% of the book?', '割合は 0〜100 に丸める');
+  eq(m.detail.length < 140, true, '長い端末名は切る');
+
+  // DOM: 帯を出し、Go・Not Now で閉じて処理を呼ぶ
+  const got = [];
+  SyncBanner.install({ kind: 'page', go: (loc) => got.push(['go', loc.page]), stay: () => got.push(['stay']), highlights: () => got.push(['hl']) });
+  await sleep(0);
+  eq(document.getElementById('sync-banner').hidden, true, '知らせが無ければ出さない');
+  window.__fake.handlers['sync-position']({ payload: page });
+  eq(document.getElementById('sync-banner').hidden, false, '知らせで帯を出す');
+  eq(document.getElementById('sync-banner-title').textContent, 'Go to page 42?', '帯の題');
+  eq(document.getElementById('sync-banner-go').textContent, 'Go to Page 42', '帯のボタン');
+  eq(window.__fake.calls.filter((c) => c === 'sync_take_notice').length, 2, '残った知らせを取り出して消す');
+  document.getElementById('sync-banner-stay').click();
+  eq(document.getElementById('sync-banner').hidden, true, 'Not Now で閉じる');
+  eq(got, [['stay']], 'Not Now は今の位置を書き直す（移らない）');
+  window.__fake.handlers['sync-position']({ payload: page });
+  document.getElementById('sync-banner-go').click();
+  eq(got[1], ['go', 41], 'Go で移る（0 始まりのページ）');
+  window.__fake.handlers['sync-highlights']({ payload: null });
+  eq(got[2], ['hl'], 'ハイライトは読み直す');
+  // 窓ができる前に来た知らせ（取り出して出す）
+  window.__fake.notice = { position: ep, highlights: true };
+  const got2 = [];
+  SyncBanner.install({ kind: 'epub', go: () => {}, stay: () => {}, highlights: () => got2.push('hl') });
+  await sleep(0); await sleep(0);
+  eq(document.getElementById('sync-banner-title').textContent, 'Go to 46% of the book?', '残っていた知らせを出す');
+  eq(got2, ['hl'], '残っていたハイライトの知らせで読み直す');
+
+  // 設定の窓の表示
+  let v = syncStatusLines({ enabled: false }, now);
+  eq(v.last, 'Sync is off.', '切っている');
+  v = syncStatusLines({ enabled: true, running: false, last: null, folders: [] }, now);
+  eq(v.last, 'Not synced yet.', 'まだ');
+  v = syncStatusLines({ enabled: true, running: true, last: at, folders: [] }, now);
+  eq(v.last, 'Syncing…', '最中');
+  v = syncStatusLines({ enabled: true, running: false, last: at, folders: [
+    { id: 1, name: 'Books', ok: true, pending: 1, skipped: 0 },
+    { id: 2, name: 'NAS', ok: false, error: 'Couldn’t connect to the server.', pending: 0, skipped: 2 },
+    { id: 3, name: 'Cloud', ok: true, pending: 3, skipped: 1 },
+  ] }, now);
+  eq(v.last, 'Last synced: Today, 2:31 PM', '最後の同期（今日）');
+  eq(v.msgs.map((x) => !!x.err), [false, true, false, false, false], '失敗だけ赤');
+  eq(v.msgs[1].text, 'Couldn’t sync “NAS”: Couldn’t connect to the server.', 'フォルダの失敗');
+  eq(v.msgs[0].text.startsWith('“Books”: 1 sync file from another device isn’t downloaded'), true, '手元に無い 1 つ');
+  eq(v.msgs[3].text.startsWith('“Cloud”: 3 sync files'), true, '手元に無い複数');
+  eq(v.msgs[2].text, '“NAS”: 2 damaged or unsupported sync files were skipped.', '読み飛ばした数');
+  v = syncStatusLines({ enabled: true, last: new Date(2026, 10, 2, 8, 0).getTime(), folders: [] }, now);
+  eq(v.last, 'Last synced: Nov 2, 2026 at 8:00 AM', '最後の同期（前の日）');
+  post(`done pass=${pass} fail=${fail}`);
+})().catch((e) => window.webkit.messageHandlers.tv.postMessage(`done pass=0 fail=1 ${e}`));
+</script>
+</body></html>

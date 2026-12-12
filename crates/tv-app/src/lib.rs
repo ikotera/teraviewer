@@ -19,11 +19,14 @@ pub mod scan;
 pub mod snapshot;
 pub mod state;
 pub mod strings;
+pub mod sync_svc;
 
 #[cfg(test)]
 mod epub_tests;
 #[cfg(test)]
 mod pdf_tests;
+#[cfg(test)]
+mod sync_tests;
 #[cfg(test)]
 mod tests;
 
@@ -350,6 +353,63 @@ async fn set_theme(app: AppHandle, st: St<'_>, mode: String) -> Result<(), Strin
 #[tauri::command]
 async fn open_settings(app: AppHandle, st: St<'_>) -> Result<(), String> {
     show_settings(&app, &st).map_err(unexpected)
+}
+
+// ------------------------------------------------------------ 端末間の同期（S11。R-006）
+
+/// 同期の状態（設定の窓）。
+#[tauri::command]
+async fn sync_status(st: St<'_>) -> Result<sync_svc::SyncStatus, String> {
+    Ok(st.core.sync.status())
+}
+
+/// 同期を入れる・切る（設定の窓）。切ると本のフォルダの `.teraviewer/` を読み書きしない。
+#[tauri::command]
+async fn sync_set_enabled(st: St<'_>, on: bool) -> Result<(), String> {
+    st.core.state.update(|s| s.sync = on);
+    st.core.sync.set_enabled(on);
+    st.measure(&format!("sync_enabled on={on}"));
+    Ok(())
+}
+
+/// 今すぐ全部のフォルダを同期する（設定の窓の「Sync Now」）。
+#[tauri::command]
+async fn sync_now(st: St<'_>) -> Result<(), String> {
+    st.core
+        .sync
+        .request_all(sync_svc::Reason::Manual, std::time::Duration::ZERO);
+    Ok(())
+}
+
+/// 窓の準備ができる前に来た「ほかの端末の新しい位置」の知らせを取り出す（読書の窓）。
+#[tauri::command]
+async fn sync_take_notice(
+    window: WebviewWindow,
+    st: St<'_>,
+) -> Result<sync_svc::PendingNotices, String> {
+    Ok(st.core.sync.take_notice(window.label()))
+}
+
+/// 同期の知らせを画面へ送る（ロックを持たずに呼ばれる）。最後に同期した時刻は状態に覚える。
+fn sync_emitter(app: &AppHandle, state: crate::state::StateStore) -> sync_svc::Emit {
+    let app = app.clone();
+    Arc::new(move |ev: sync_svc::SyncEvent| match ev {
+        sync_svc::SyncEvent::Position { label, notice } => {
+            let _ = app.emit_to(label.as_str(), "sync-position", &notice);
+        }
+        sync_svc::SyncEvent::Highlights { label } => {
+            let _ = app.emit_to(label.as_str(), "sync-highlights", ());
+        }
+        sync_svc::SyncEvent::LibraryChanged => {
+            let _ = app.emit("library-changed", ());
+        }
+        sync_svc::SyncEvent::Status(s) => {
+            if s.last.is_some() {
+                state.update(|u| u.sync_last = s.last);
+            }
+            let _ = app.emit("sync-status", &s);
+        }
+    })
 }
 
 /// 並べ方を計算する（読書の窓。窓の大きさは CSS の画素）。
@@ -993,6 +1053,15 @@ fn emit_scan(app: &AppHandle, st: &Arc<Shared>) -> scan::Emit {
                 "scan_done found={found} scan_ms={ms} cancelled={cancelled} removed={removed} unavailable={unavailable} unreachable={unreachable} folder={folder_id:?}"
             ));
         }
+        // 走査が済んだら、そのフォルダ（全部の走査なら全部）を同期する（S11）
+        if let ScanEvent::Done {
+            cancelled: false,
+            folder_id,
+            ..
+        } = &ev
+        {
+            st.core.sync.after_scan(*folder_id);
+        }
         let done = matches!(ev, ScanEvent::Done { .. } | ScanEvent::Failed { .. });
         let _ = app.emit("scan", &ev);
         if done {
@@ -1539,7 +1608,7 @@ fn show_settings(app: &AppHandle, st: &Arc<Shared>) -> tauri::Result<()> {
     }
     let win = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
         .title(st.strings.t("settings.title"))
-        .inner_size(520.0, 300.0)
+        .inner_size(560.0, 430.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -1831,7 +1900,11 @@ pub fn run() {
             smb_connect,
             open_connect,
             close_connect,
-            cancel_download
+            cancel_download,
+            sync_status,
+            sync_set_enabled,
+            sync_now,
+            sync_take_notice
         ])
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
         .on_page_load(|w, p| {
@@ -1864,6 +1937,9 @@ pub fn run() {
                 });
             }
             handle.set_theme(tauri_theme(ui.theme));
+            st.core
+                .sync
+                .set_emit(Some(sync_emitter(&handle, st.core.state.clone())));
             open_library_window(&handle, &st)?;
             if !st.core.env.no_scan {
                 // 起動の走査（差分。変わっていない 1,000 冊で約 17 ms。PLAN §11.2）。最初の描画を待たずに裏で
@@ -1917,6 +1993,10 @@ pub fn run() {
         RunEvent::Exit => {
             if let Some(st) = app.try_state::<Arc<Shared>>() {
                 st.core.scan.cancel();
+                // 閉じた本・間引いて待っている変化の同期を済ませる（画面へは知らせない。3 秒まで。S11）
+                st.core.sync.set_emit(None);
+                let flushed = st.core.sync.flush(std::time::Duration::from_secs(3));
+                st.measure(&format!("sync_flush_on_exit done={flushed}"));
                 let _ = st.core.state.flush();
             }
         }

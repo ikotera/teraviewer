@@ -191,6 +191,10 @@ pub struct UiState {
     pub reader_ja: Option<TextPrefs>,
     /// 英語とその他の言語の本の既定の文字の設定（同上）。
     pub reader_en: Option<TextPrefs>,
+    /// 端末間の同期を入れている（S11。R-006。既定は入）。
+    pub sync: bool,
+    /// 最後にうまくいった同期の時刻（S11。設定の窓に出す）。
+    pub sync_last: Option<i64>,
 }
 
 /// EPUB の本文の表示の好み（S7。R-010・R-018・R-022・R-023・R-025・R-027）。
@@ -299,6 +303,8 @@ impl Default for UiState {
             reader: ReaderPrefs::default(),
             reader_ja: None,
             reader_en: None,
+            sync: true,
+            sync_last: None,
         }
     }
 }
@@ -332,6 +338,8 @@ impl UiState {
         field!(reader);
         field!(reader_ja);
         field!(reader_en);
+        field!(sync);
+        field!(sync_last);
         out.reader = out.reader.sanitized();
         out.reader_ja = out
             .reader_ja
@@ -563,6 +571,9 @@ pub struct EnvOverrides {
     /// （ui/library.js の libraryCheck）が読む。合成の OS の操作を送らずに、右クリックのメニュー・外す確認・フォルダの
     /// 再読み込みを本物の経路で起こす。確認用。S10a）。
     pub library: Option<String>,
+    /// 同期の知らせの帯への答え（`TERAVIEWER_SYNC_ANSWER=go|stay`。帯が出たら画面の JS がそのボタンを click する。
+    /// 合成の OS の操作を送らずに「Go」「Not Now」の後の処理を確かめる。確認用。S11）。
+    pub sync_answer: Option<String>,
 }
 
 impl EnvOverrides {
@@ -648,6 +659,7 @@ impl EnvOverrides {
             pdf: s("TERAVIEWER_PDF"),
             reader: s("TERAVIEWER_READER"),
             library: s("TERAVIEWER_LIBRARY"),
+            sync_answer: s("TERAVIEWER_SYNC_ANSWER").filter(|v| v == "go" || v == "stay"),
         }
     }
 

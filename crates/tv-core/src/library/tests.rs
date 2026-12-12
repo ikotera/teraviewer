@@ -842,6 +842,84 @@ fn two_devices_sync_through_the_book_folder() -> Result<()> {
     Ok(())
 }
 
+/// S11: 取り込みは手元より新しい記録だけ（裏の同期の読み出しと取り込みの間に画面が書いた位置を戻さない）。
+/// 3 台目の端末・壊れたファイル・名前の無い端末があっても、読める所だけを併合し端末の名前を返す。
+#[test]
+fn applying_records_never_regresses_newer_local_ones() -> Result<()> {
+    let dir = TempDir::new("lib-sync-apply")?;
+    let books = dir.path().join("books");
+    std::fs::create_dir_all(&books)?;
+    std::fs::write(books.join("漫画.cbz"), cbz(4, 2))?;
+    let devs: Vec<PathBuf> = ["a", "b", "c"]
+        .iter()
+        .map(|n| dir.path().join(format!("dev-{n}")))
+        .collect();
+    let libs: Vec<Library> = devs
+        .iter()
+        .map(|d| Library::open(d))
+        .collect::<Result<_>>()?;
+    let infos: Vec<DeviceInfo> = devs
+        .iter()
+        .zip(["Mac A", "Mac B", "Mac C"])
+        .map(|(d, n)| load_or_create(d, Some(n)))
+        .collect::<Result<_>>()?;
+    for l in &libs {
+        l.add_folder(&books)?;
+        scan(l);
+    }
+    let manga = libs[0].books(&BookQuery::default())?[0].book_id.clone();
+    let page = |p: u32| Locator::Page {
+        page: p,
+        x: None,
+        y: 0.0,
+    };
+    // B・C が読んで書く
+    libs[1].set_position(&manga, page(2), 0.5, &infos[1].id)?;
+    libs[1].sync_folder(&books, &infos[1], false)?;
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    libs[2].set_position(&manga, page(3), 0.75, &infos[2].id)?;
+    libs[2].sync_folder(&books, &infos[2], false)?;
+    // A: 同期の読み出しの後（併合の結果を作った後）に画面が新しい位置を書いた、という順を作る
+    let ids: BTreeSet<BookId> = [manga.clone()].into();
+    let read = sync::read_folder(&books, &infos[0].id)?;
+    let merged = sync::merge(
+        &libs[0].records(&ids)?,
+        read.files.iter().map(|f| &f.file.books),
+    );
+    std::thread::sleep(std::time::Duration::from_millis(3));
+    libs[0].set_position(&manga, page(1), 0.25, &infos[0].id)?;
+    libs[0].apply_records(&merged)?;
+    assert_eq!(
+        libs[0].position(&manga)?.map(|p| p.device),
+        Some(infos[0].id.clone()),
+        "取り込みが新しい手元の位置を古い記録で上書きした"
+    );
+    // 壊れたファイルがあっても 3 台の記録が揃い、端末の名前が返る
+    std::fs::write(sync::sync_dir(&books).join("ffff.json"), b"{broken")?;
+    let r = libs[0].sync_folder(&books, &infos[0], false)?;
+    assert!(r.issues.iter().any(|i| i.path.ends_with("ffff.json")));
+    assert_eq!(
+        r.device_names.get(&infos[2].id).map(String::as_str),
+        Some("Mac C")
+    );
+    assert!(r.pending.is_empty());
+    for (l, d) in libs.iter().zip(&infos).skip(1) {
+        l.sync_folder(&books, d, false)?;
+    }
+    let want = libs[0].records(&ids)?;
+    for l in &libs[1..] {
+        assert!(l.records(&ids)?[&manga].same_content(&want[&manga]));
+    }
+    // 同期ファイルが多すぎるフォルダは上限までしか読まない
+    let sd = sync::sync_dir(&books);
+    for i in 0..sync::MAX_SYNC_FILES + 3 {
+        std::fs::write(sd.join(format!("zz{i:04}.json")), b"{}")?;
+    }
+    let r = libs[0].sync_folder(&books, &infos[0], true)?;
+    assert!(r.issues.iter().filter(|i| i.message.contains("超えた")).count() >= 3);
+    Ok(())
+}
+
 #[test]
 fn covers_from_scanned_books() -> Result<()> {
     let dir = TempDir::new("lib-cover")?;

@@ -1362,6 +1362,22 @@ function startViewer() {
   };
   if (PDF) startPdf(V);
 
+  // ------------------------------------------------------------ 端末間の同期（S11。R-006）
+  // ほかの端末で新しくなった位置は勝手に移らず、帯で尋ねる。「Not Now」は今の位置を書き直す（この端末を新しくする）
+  SyncBanner.install({
+    kind: 'page',
+    go: (loc) => {
+      if (!loc || loc.kind !== 'page' || !Number.isFinite(loc.page)) { report('sync_go_invalid'); return; }
+      const p = Math.max(0, Math.min(S.n - 1, loc.page));
+      goPage(p);
+      if (isCont() && CG && loc.y > 0) { scroller.scrollTop = CG.ys[p] + loc.y * CG.hs[p]; onContScroll(); }
+      savePositionSoon();
+      report(`sync_go page=${p}`);
+    },
+    stay: () => savePosition(),
+    highlights: PDF ? () => { if (V.reloadHighlights) V.reloadHighlights(); } : null,
+  });
+
   // ------------------------------------------------------------ 画面の中の確認（S8b。TERAVIEWER_READER=uitest=1）
   // 合成の OS のキー・マウスは送らず、ツールバーのボタンの click と関数を画面の中で呼び、並べ方の数で確かめる
 

@@ -46,6 +46,8 @@ pub struct ReaderInfo {
     pub folder: String,
     /// フォルダの中の相対パス（書庫の中の本は `<書庫>//<項目>`。S10）。
     pub rel: String,
+    /// ライブラリのフォルダの番号（S11。同期するフォルダ）。
+    pub folder_id: i64,
     /// SMB のフォルダの本（S10）。
     pub remote: bool,
     /// 開いた時刻（UNIX 時間のミリ秒）。
@@ -99,6 +101,8 @@ pub struct AppCore {
     pub extract: tv_core::archive::ExtractCache,
     /// SMB の接続とパスワード（S10）。
     pub remote: Arc<crate::remote::RemoteService>,
+    /// 端末間の同期（S11。R-006）。
+    pub sync: crate::sync_svc::SyncService,
     device: Mutex<Option<String>>,
 }
 
@@ -192,6 +196,20 @@ impl AppCore {
         let remote = Arc::new(crate::remote::RemoteService::new(passwords));
         let covers = CoverService::new(data_dir, pdf.clone())?;
         covers.set_remote(Arc::clone(&remote) as Arc<dyn tv_core::remote::RemoteStorages>);
+        let state = StateStore::load(data_dir);
+        let saved = state.get();
+        // iCloud Drive の手元に無い同期ファイルのダウンロードを頼む（済むのは待たない。S11）
+        let downloader: crate::sync_svc::Downloader = Arc::new(|p: &Path| {
+            let _ = tv_mac::cloud::start_download(p);
+        });
+        let sync = crate::sync_svc::SyncService::new(
+            data_dir,
+            Some(Arc::clone(&remote) as Arc<dyn tv_core::remote::RemoteStorages>),
+            Some(downloader),
+            saved.sync,
+            saved.sync_last,
+            env.measure,
+        );
         Ok(Self {
             data_dir: data_dir.to_path_buf(),
             lib: Mutex::new(lib),
@@ -199,7 +217,8 @@ impl AppCore {
             scan: ScanService::new(data_dir, pdf)
                 .with_remote(Arc::clone(&remote) as Arc<dyn tv_core::remote::RemoteStorages>),
             remote,
-            state: StateStore::load(data_dir),
+            sync,
+            state,
             env,
             reader: ReaderService::new(),
             epub: EpubService::new(),
@@ -229,7 +248,34 @@ impl AppCore {
     }
 
     /// 本を開く: 開いた時刻を記録し、画像の本なら窓の本を作る（ページの寸法の全体は呼ぶ側が裏で読む）。
+    /// 開けたら、その本のフォルダの同期を頼む（S11。ほかの端末の新しい位置は窓に知らせる）。
     pub fn open_reader(&self, row: i64) -> Result<ReaderBoot> {
+        let boot = self.open_reader_inner(row)?;
+        self.note_opened(&boot);
+        Ok(boot)
+    }
+
+    /// 開けた本を同期に知らせる（窓のラベルは `reader-<行>`）。
+    fn note_opened(&self, boot: &ReaderBoot) {
+        if boot.error.is_some() || (boot.sid.is_none() && boot.epub.is_none()) {
+            return;
+        }
+        if let Ok(id) = tv_core::bookid::BookId::parse(&boot.info.id) {
+            let baseline = self
+                .with_lib(|l| l.position(&id))
+                .ok()
+                .flatten()
+                .map_or(0, |p| p.updated_at);
+            self.sync.book_opened(crate::sync_svc::OpenBook::new(
+                reader_label(boot.info.row),
+                id,
+                boot.info.folder_id,
+                baseline,
+            ));
+        }
+    }
+
+    fn open_reader_inner(&self, row: i64) -> Result<ReaderBoot> {
         let info = self.open_book(row)?;
         let format = BookFormat::parse(info.kind).unwrap_or(BookFormat::Epub);
         let mut boot = ReaderBoot {
@@ -399,7 +445,9 @@ impl AppCore {
             epub: None,
             pdf: None,
         };
-        self.open_pdf_reader(row, boot, Some(password))
+        let boot = self.open_pdf_reader(row, boot, Some(password))?;
+        self.note_opened(&boot);
+        Ok(boot)
     }
 
     /// 窓の PDF。
@@ -409,11 +457,12 @@ impl AppCore {
             .ok_or_else(|| Error::NotFound(format!("No PDF session: {sid}")))
     }
 
-    /// 読書の窓を閉じた（画像・PDF の窓の本を手放す）。
+    /// 読書の窓を閉じた（画像・PDF の窓の本を手放し、その本のフォルダの同期を頼む。S11）。
     pub fn close_reader_row(&self, row: i64) {
         for sid in self.reader.close_row(row) {
             self.pdf.close(sid);
         }
+        self.sync.book_closed(&reader_label(row));
     }
 
     /// EPUB の窓の本を作る（S7）。開けなければ理由を入れて返す（窓は仮の画面で理由を出す）。
@@ -503,10 +552,8 @@ impl AppCore {
             chapter: u32::try_from(chapter).unwrap_or(u32::MAX),
             chapter_progress: Some(cp),
         };
-        self.with_lib(|l| {
-            l.set_position(&s.book_id, loc, progress, &device)
-                .map(|_| ())
-        })?;
+        let p = self.with_lib(|l| l.set_position(&s.book_id, loc, progress, &device))?;
+        self.sync.position_saved(&s.book_id, p.updated_at);
         Ok(progress)
     }
 
@@ -529,6 +576,8 @@ impl AppCore {
         if let Ok(mut g) = s.settings.lock() {
             *g = written;
         }
+        self.sync
+            .book_changed(&s.book_id, crate::sync_svc::Reason::Change);
         Ok(s.effective())
     }
 
@@ -583,10 +632,9 @@ impl AppCore {
             },
         };
         let progress = tv_core::view::progress(page, n);
-        self.with_lib(|l| {
-            l.set_position(&s.book_id, loc, progress, &device)
-                .map(|_| ())
-        })
+        let p = self.with_lib(|l| l.set_position(&s.book_id, loc, progress, &device))?;
+        self.sync.position_saved(&s.book_id, p.updated_at);
+        Ok(())
     }
 
     /// 表示設定を変えて書く。変えた後の設定（既定を当てたもの）を返す。
@@ -641,6 +689,8 @@ impl AppCore {
         if let Ok(mut g) = s.settings.lock() {
             *g = written;
         }
+        self.sync
+            .book_changed(&s.book_id, crate::sync_svc::Reason::Change);
         Ok(s.effective())
     }
 
@@ -693,7 +743,11 @@ impl AppCore {
         });
         let note = note.filter(|n| !n.is_empty());
         let device = self.device_id()?;
-        self.with_lib(|l| l.add_highlight(&id, anchor, color, note, text.as_deref(), &device))
+        let h =
+            self.with_lib(|l| l.add_highlight(&id, anchor, color, note, text.as_deref(), &device))?;
+        self.sync
+            .book_changed(&id, crate::sync_svc::Reason::Highlight);
+        Ok(h)
     }
 
     /// ハイライトの色・メモを変える（`note` の `Some("")` はメモを消す）。
@@ -707,14 +761,20 @@ impl AppCore {
     ) -> Result<Highlight> {
         let (id, _) = self.hl_target(kind, sid)?;
         let device = self.device_id()?;
-        self.with_lib(|l| l.update_highlight(&id, hid, color, note, &device))
+        let h = self.with_lib(|l| l.update_highlight(&id, hid, color, note, &device))?;
+        self.sync
+            .book_changed(&id, crate::sync_svc::Reason::Highlight);
+        Ok(h)
     }
 
     /// ハイライトを消す（記録は消さず削除の印にする。同期で復活させないため。§4.3）。
     pub fn delete_highlight(&self, kind: &str, sid: u64, hid: &str) -> Result<Highlight> {
         let (id, _) = self.hl_target(kind, sid)?;
         let device = self.device_id()?;
-        self.with_lib(|l| l.delete_highlight(&id, hid, &device))
+        let h = self.with_lib(|l| l.delete_highlight(&id, hid, &device))?;
+        self.sync
+            .book_changed(&id, crate::sync_svc::Reason::Highlight);
+        Ok(h)
     }
 
     fn with_lib<T>(&self, f: impl FnOnce(&Library) -> Result<T>) -> Result<T> {
@@ -866,6 +926,7 @@ impl AppCore {
                 member: e.member,
                 folder: e.folder.display().to_string(),
                 rel: e.rel_path,
+                folder_id: e.folder_id,
                 opened: now,
             })
         })
@@ -921,7 +982,13 @@ fn check_anchor(anchor: HighlightAnchor, bound: HlBound) -> Result<HighlightAnch
     }
 }
 
-fn host_name() -> Option<String> {
+/// 読書の窓のラベル（`reader-<行>`）。
+pub fn reader_label(row: i64) -> String {
+    format!("reader-{row}")
+}
+
+/// この Mac の名前（端末の表示名。同期ファイルの `device.name`）。
+pub(crate) fn host_name() -> Option<String> {
     let out = std::process::Command::new("hostname")
         .arg("-s")
         .output()

@@ -42,6 +42,8 @@ pub const MAX_SYNC_FILE_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_HIGHLIGHTS_PER_BOOK: usize = 100_000;
 /// 題名の長さの上限（文字）。
 pub const MAX_TITLE_CHARS: usize = 500;
+/// 1 つのフォルダで読む同期ファイルの数の上限（S11。外から置かれた大量のファイルで止まらないように）。
+pub const MAX_SYNC_FILES: usize = 256;
 
 /// 1 冊分の記録。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Default)]
@@ -254,15 +256,18 @@ fn json_cmp<T: Serialize>(a: &T, b: &T) -> Ordering {
     x.cmp(&y)
 }
 
-fn newer_position(a: &ReadingPosition, b: &ReadingPosition) -> bool {
+/// 読書位置 `a` が `b` より新しいか（併合と同じ規則。S11 でライブラリへの取り込みにも使う）。
+pub fn newer_position(a: &ReadingPosition, b: &ReadingPosition) -> bool {
     a.is_newer_than(b) || (!b.is_newer_than(a) && a != b && json_cmp(a, b) == Ordering::Greater)
 }
 
-fn newer_settings(a: &BookSettings, b: &BookSettings) -> bool {
+/// 表示設定 `a` が `b` より新しいか（併合と同じ規則）。
+pub fn newer_settings(a: &BookSettings, b: &BookSettings) -> bool {
     a.is_newer_than(b) || (!b.is_newer_than(a) && a != b && json_cmp(a, b) == Ordering::Greater)
 }
 
-fn newer_highlight(a: &Highlight, b: &Highlight) -> bool {
+/// ハイライト `a` が `b` より新しいか（併合と同じ規則）。
+pub fn newer_highlight(a: &Highlight, b: &Highlight) -> bool {
     a.is_newer_than(b) || (!b.is_newer_than(a) && a != b && json_cmp(a, b) == Ordering::Greater)
 }
 
@@ -432,6 +437,9 @@ pub struct FolderRead {
     pub files: Vec<ReadFile>,
     /// 読み飛ばしたファイル・記録。
     pub issues: Vec<SyncIssue>,
+    /// 中身が手元に無い（iCloud Drive の「最適化」。S11）ので読まなかったファイル。読むと OS が黙って
+    /// ダウンロードを始めて待たせるので、ここでは読まない（ダウンロードを頼むかは呼ぶ側が決める）。
+    pub pending: Vec<PathBuf>,
 }
 
 fn is_symlink(p: &Path) -> bool {
@@ -471,12 +479,29 @@ pub fn read_folder(folder: &Path, my_device: &str) -> Result<FolderRead> {
         paths.push((e.path(), name));
     }
     paths.sort();
+    if paths.len() > MAX_SYNC_FILES {
+        for (path, _) in paths.split_off(MAX_SYNC_FILES) {
+            out.issues.push(SyncIssue {
+                path,
+                message: format!("同期ファイルが {MAX_SYNC_FILES} を超えたので読まない"),
+            });
+        }
+    }
     for (path, name) in paths {
         let issue = |m: String| SyncIssue {
             path: path.clone(),
             message: m,
         };
-        let len = std::fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        let meta = std::fs::metadata(&path).ok();
+        if meta
+            .as_ref()
+            .is_some_and(crate::storage::is_dataless)
+        {
+            // iCloud Drive の手元に無いファイル: 読むとダウンロードが始まり待たされるので読まない（S11）
+            out.pending.push(path.clone());
+            continue;
+        }
+        let len = meta.map_or(0, |m| m.len());
         if len > MAX_SYNC_FILE_BYTES {
             out.issues
                 .push(issue(format!("{len} バイトで上限を超えたので読まない")));
@@ -550,17 +575,29 @@ pub fn read_storage(storage: &dyn Storage, my_device: &str) -> Result<FolderRead
         Err(Error::NotFound(_)) => return Ok(out),
         Err(e) => return Err(e),
     };
-    let mut names: Vec<(String, u64)> = entries
+    let mut names: Vec<(String, u64, bool)> = entries
         .into_iter()
         .filter(|e| {
             e.kind == EntryKind::File
                 && !e.name.starts_with('.')
                 && e.name.to_ascii_lowercase().ends_with(".json")
         })
-        .map(|e| (e.name, e.size))
+        .map(|e| (e.name, e.size, e.offline))
         .collect();
     names.sort();
-    for (name, len) in names {
+    if names.len() > MAX_SYNC_FILES {
+        for (name, _, _) in names.split_off(MAX_SYNC_FILES) {
+            out.issues.push(SyncIssue {
+                path: PathBuf::from(format!("{dir}/{name}")),
+                message: format!("同期ファイルが {MAX_SYNC_FILES} を超えたので読まない"),
+            });
+        }
+    }
+    for (name, len, offline) in names {
+        if offline {
+            out.pending.push(PathBuf::from(format!("{dir}/{name}")));
+            continue;
+        }
         let rel = format!("{dir}/{name}");
         let path = PathBuf::from(&rel);
         let issue = |m: String| SyncIssue {
@@ -638,6 +675,10 @@ pub fn needs_write_storage(storage: &dyn Storage, file: &SyncFile) -> Result<boo
 /// [`Error::Unsupported`]。
 pub fn needs_write(folder: &Path, file: &SyncFile) -> Result<bool> {
     let path = own_file_path(folder, &file.device.id);
+    if std::fs::metadata(&path).is_ok_and(|m| crate::storage::is_dataless(&m)) {
+        // 手元に無い自分のファイル（iCloud の「最適化」で消えた）は読まずに書き直す（読むとダウンロードを待つ。S11）
+        return Ok(true);
+    }
     let Ok(old) = std::fs::read(&path) else {
         return Ok(true);
     };

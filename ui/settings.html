@@ -13,12 +13,29 @@
   .radios label { display: flex; align-items: center; gap: 6px; margin-bottom: 6px; }
   .radios input { margin: 0; accent-color: var(--sel-bg); }
   .path { word-break: break-all; font-size: 12px; -webkit-user-select: text; user-select: text; }
+  /* 端末間の同期（S11） */
+  .check { display: flex; align-items: flex-start; gap: 6px; }
+  .check input { margin: 2px 0 0; accent-color: var(--sel-bg); flex: none; }
+  .note { font-size: 11px; color: var(--text2); line-height: 1.45; margin: 6px 0 0 20px; }
+  .sync-row { display: flex; align-items: center; gap: 10px; margin: 10px 0 0 20px; font-size: 12px; }
+  .sync-row button { height: 22px; padding: 0 10px; font-size: 12px; border-radius: 5px; }
+  #sync-msgs { margin: 6px 0 0 20px; font-size: 11px; color: var(--text2); line-height: 1.45; }
+  #sync-msgs div { margin-top: 3px; overflow-wrap: anywhere; }
+  #sync-msgs .err { color: #c4302b; }
+  @media (prefers-color-scheme: dark) { #sync-msgs .err { color: #ff6b61; } }
 </style>
 </head>
 <body>
 <div class="grid">
   <div class="label" data-t="settings.appearance"></div>
   <div class="radios" id="themes"></div>
+  <div class="label" data-t="settings.sync"></div>
+  <div>
+    <label class="check"><input id="sync-on" type="checkbox"><span data-t="settings.syncOn"></span></label>
+    <div class="note" data-t="settings.syncNote"></div>
+    <div class="sync-row"><button id="sync-now" type="button" data-t="settings.syncNow"></button><span id="sync-last"></span></div>
+    <div id="sync-msgs"></div>
+  </div>
   <div class="label" data-t="settings.dataDir"></div>
   <div class="path" id="data-dir"></div>
 </div>

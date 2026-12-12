@@ -2416,6 +2416,23 @@ function startEpub() {
       await goTo(first, null);
     }
     if (dbg.page) { for (let i = 0; i < Number(dbg.page); i++) step(1); await sleep(50); }
+    // 端末間の同期（S11。R-006）: ほかの端末で新しくなった位置は帯で尋ねる（勝手に移らない）。ハイライトは読み直す
+    SyncBanner.install({
+      kind: 'epub',
+      go: async (loc) => {
+        if (!loc || loc.kind !== 'epub') return;
+        // 章は CFI の spine の段（/6/<2(n+1)>）を正とする（ほかの端末の記録の章の番号は確かめていないため）
+        const m = /^epubcfi\(\/6\/(\d+)/.exec(loc.cfi || '');
+        const fromCfi = m ? Number(m[1]) / 2 - 1 : -1;
+        const c = E.spine[fromCfi] ? fromCfi : loc.chapter;
+        if (!E.spine[c]) { report(`sync_go_invalid chapter=${loc.chapter}`); return; }
+        await goTo(c, { cfi: loc.cfi, progress: loc.chapter_progress }, { pushBack: true });
+        savePositionSoon();
+        report(`sync_go chapter=${c}`);
+      },
+      stay: () => savePosition(),
+      highlights: () => loadHighlights(),
+    });
     if (dbg.scrollby && scrolled()) { await sleep(600); scScrollBy(Number(dbg.scrollby), false); await sleep(600); scScrollBy(0, false); }
     stage.focus({ preventScroll: true });
     if (dbg.toc === '1') setSide('toc');

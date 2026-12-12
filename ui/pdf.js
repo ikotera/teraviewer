@@ -522,6 +522,7 @@ function startPdf(V) {
     report(`pdf_hl_loaded n=${HLP.list.length} ms=${(performance.now() - t0).toFixed(1)}`);
   }
   loadHls();
+  V.reloadHighlights = loadHls; // ほかの端末で変わったハイライトを読み直す（S11）
 
   /** 押した所（ページの点）のハイライト（重なっていれば後に作った方） */
   function hlAt(h) {

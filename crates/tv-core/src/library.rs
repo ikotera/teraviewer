@@ -406,6 +406,12 @@ pub struct SyncReport {
     pub own_file_written: bool,
     /// 自分の同期ファイルに書いた本の数。
     pub books_in_file: usize,
+    /// 中身が手元に無い（iCloud Drive）ので読まなかった同期ファイル（S11）。
+    pub pending: Vec<PathBuf>,
+    /// 読んだ同期ファイルの端末の名前（端末 ID → 表示用の名前。S11 の知らせに使う）。
+    pub device_names: std::collections::BTreeMap<String, String>,
+    /// ほかの端末のファイルにある、本ごとのいちばん新しい読書位置（自分の端末が書いた位置は除く。S11 の知らせ）。
+    pub remote_positions: std::collections::BTreeMap<BookId, ReadingPosition>,
 }
 
 /// 見つけた本の候補。
@@ -1744,25 +1750,42 @@ impl Library {
         Ok(out)
     }
 
-    /// 併合した記録をライブラリに書く（手元と違うものだけ）。
+    /// 併合した記録をライブラリに書く（手元より新しいものだけ。併合と同じ規則で比べる）。
+    ///
+    /// 同期は裏のスレッドで別の接続から呼ばれる（S11）。読み出しから取り込みまでの間に画面が手元の位置を
+    /// 書いていても、古い記録で上書きしないよう、書き込みのトランザクション（`BEGIN IMMEDIATE`）の中で
+    /// 今の記録と比べ直す。
     pub fn apply_records(&self, merged: &Records) -> Result<usize> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = rusqlite::Transaction::new_unchecked(
+            &self.conn,
+            rusqlite::TransactionBehavior::Immediate,
+        )?;
         let mut n = 0;
         for (id, r) in merged {
+            if id.is_placeholder() {
+                continue;
+            }
             if let Some(p) = &r.position
-                && self.position(id)?.as_ref() != Some(p)
+                && self
+                    .position(id)?
+                    .is_none_or(|cur| sync::newer_position(p, &cur))
             {
                 self.put_position(id, p)?;
                 n += 1;
             }
             if let Some(s) = &r.settings
-                && self.settings(id)?.as_ref() != Some(s)
+                && self
+                    .settings(id)?
+                    .is_none_or(|cur| sync::newer_settings(s, &cur))
             {
                 self.put_settings(id, s)?;
                 n += 1;
             }
             for h in &r.highlights {
-                if self.highlight(id, &h.id)?.as_ref() != Some(h) {
+                if self
+                    .highlight(id, &h.id)?
+                    .is_none_or(|cur| sync::newer_highlight(h, &cur))
+                {
                     self.put_highlight(id, h)?;
                     n += 1;
                 }
@@ -1770,6 +1793,24 @@ impl Library {
         }
         tx.commit()?;
         Ok(n)
+    }
+
+    /// ライブラリのフォルダで同期を 1 回行う（S11。画面の自動の同期が呼ぶ）。ローカル（iCloud Drive の
+    /// フォルダを含む）は [`Library::sync_folder`]、SMB は `remote` から保管場所を作って
+    /// [`Library::sync_storage_folder`]。時間がかかる（SMB の接続は 10 秒まで）ので画面のスレッドでは呼ばない。
+    pub fn sync_library_folder(
+        &self,
+        folder: &Folder,
+        device: &DeviceInfo,
+        remote: Option<&dyn RemoteStorages>,
+        dry_run: bool,
+    ) -> Result<SyncReport> {
+        if folder.is_remote() {
+            let storage = open_location(&folder.location(), remote)?;
+            self.sync_storage_folder(folder, storage.as_ref(), device, dry_run)
+        } else {
+            self.sync_folder(&folder.path, device, dry_run)
+        }
     }
 
     /// 本のフォルダ `folder` で同期を 1 回行う: 他の端末の記録を読んで併合し、ライブラリに取り込み、
@@ -1900,6 +1941,37 @@ impl Library {
                 })
                 .collect(),
             issues: read.issues,
+            pending: read.pending,
+            device_names: read
+                .files
+                .iter()
+                .filter_map(|f| {
+                    f.file
+                        .device
+                        .name
+                        .as_ref()
+                        .map(|n| (f.file.device.id.clone(), n.chars().take(64).collect()))
+                })
+                .collect(),
+            remote_positions: {
+                let mut m: std::collections::BTreeMap<BookId, ReadingPosition> =
+                    std::collections::BTreeMap::new();
+                for f in read.files.iter().filter(|f| !f.is_own) {
+                    for (id, r) in &f.file.books {
+                        let Some(p) = &r.position else { continue };
+                        if p.device == device.id {
+                            continue;
+                        }
+                        match m.get(id) {
+                            Some(cur) if !sync::newer_position(p, cur) => {}
+                            _ => {
+                                m.insert(id.clone(), p.clone());
+                            }
+                        }
+                    }
+                }
+                m
+            },
             own_file,
             books_in_file: file.books.len(),
             ..SyncReport::default()

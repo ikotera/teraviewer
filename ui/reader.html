@@ -272,10 +272,16 @@
   </div>
   <div class="ph-version" id="ph-version"></div>
 </div>
+<!-- ほかの端末の新しい読書位置の知らせ（S11。画像・PDF・EPUB の共通。ui/sync-banner.js） -->
+<div id="sync-banner" class="popover" hidden role="alertdialog" aria-live="polite" aria-labelledby="sync-banner-title">
+  <div class="sb-text"><div id="sync-banner-title"></div><div id="sync-banner-detail"></div></div>
+  <div class="sb-buttons"><button id="sync-banner-stay" type="button" data-t="sync.notNow"></button><button id="sync-banner-go" type="button" class="sb-go"></button></div>
+</div>
 <script src="common.js"></script>
 <script src="wheel.js"></script>
 <script src="highlights.js"></script>
 <script src="adjust.js"></script>
+<script src="sync-banner.js"></script>
 <script src="epub-core.js"></script>
 <script src="epub.js"></script>
 <script src="pdf-core.js"></script>

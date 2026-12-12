@@ -877,6 +877,14 @@ pub(crate) fn cmd_sync(args: &[String]) -> CliResult<()> {
             }
         );
     }
+    for p in &r.pending {
+        println!(
+            "  手元に無い（iCloud。読まない）: {}",
+            p.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        );
+    }
     for i in &r.issues {
         println!(
             "  読み飛ばし: {} — {}",
