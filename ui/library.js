@@ -24,6 +24,8 @@ const S = {
   seq: 0,           // 一覧の問い合わせの番号（古い答えを捨てる）
   scanning: false,  // 走査中（空のライブラリの表示を「探しています」にする）
   scanText: '',
+  scanFolder: null, // 走査中のフォルダの番号（サイドバーのその項目に印。S10a）
+  scanName: null,   // 1 つのフォルダだけを走査しているときの名前（S10a）
 };
 
 // 格子の寸法（CSS と合わせる）
@@ -72,10 +74,10 @@ function renderFolders() {
   box.textContent = '';
   for (const f of S.folders) {
     const d = document.createElement('div');
-    d.className = 'nav-item' + (f.missing ? ' missing' : '');
+    d.className = 'nav-item' + (f.missing ? ' missing' : '') + (S.scanFolder === f.id ? ' scanning' : '');
     d.setAttribute('role', 'option');
     d.dataset.section = 'folder:' + f.id;
-    d.title = f.path + (f.missing ? '（' + t('sidebar.missingFolder') + '）' : '') + (f.remote ? ' — ' + t('sidebar.serverFolder') : '');
+    d.title = f.path + (f.missing ? ' — ' + t('sidebar.missingFolder') : '') + (f.remote ? ' — ' + t('sidebar.serverFolder') : '');
     d.innerHTML = f.remote
       // SMB の共有のフォルダ（S10）: Finder のサーバーの絵に近い箱
       ? '<svg class="nav-icon" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="3" width="12" height="4.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><rect x="2" y="8.8" width="12" height="4.2" rx="1" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="11.5" cy="5.1" r=".8" fill="currentColor"/><circle cx="11.5" cy="10.9" r=".8" fill="currentColor"/></svg><span></span>'
@@ -189,8 +191,12 @@ async function reload() {
 async function reloadFolders() {
   try { S.folders = await invoke('folders'); } catch (e) { showError(e); return; }
   if (S.section.startsWith('folder:') && !S.folders.some((f) => 'folder:' + f.id === S.section)) {
+    // 選んでいたフォルダを外した（S10a）: 「All」に戻して一覧も読み直す
     S.section = 'all';
+    S.sel = -1; S.selRow = null;
     save({ section: 'all' });
+    renderToolbar();
+    reload();
   }
   renderFolders();
 }
@@ -316,6 +322,7 @@ function fillTile(d, b) {
   d.querySelector('.title').textContent = b.title;
   d.title = b.title + (b.authors ? '\n' + b.authors : '');
   // 中身が手元に無い iCloud の本（S10）は「In iCloud」の印（ブックの雲の印に相当）
+  // missing は「届かない（Unavailable）」: SMB がつながらない・外付けのディスクが無い（S10a）
   d.querySelector('.meta').textContent = b.missing ? t('book.missing') : b.cloud ? '\u2601\uFE0E ' + t('book.inCloud') : b.error ? t('book.error')
     : b.progress != null ? fmt('book.progress', { percent: Math.round(b.progress * 100) })
     : b.opened ? '' : t('book.new');
@@ -426,33 +433,52 @@ function onScan(ev) {
   box.hidden = false;
   box.classList.remove('done');
   $('scan-cancel').hidden = false;
+  // 1 つのフォルダだけの走査（右クリックの Refresh Folder・⌘R。S10a）は、文の頭にフォルダの名前を付ける
+  const named = (key, args) => S.scanName ? fmt('scan.inFolder', { name: S.scanName, text: fmt(key, args) }) : fmt(key, args);
   if (ev.type === 'started') {
+    S.scanName = ev.folder_name || null;
     box.classList.add('indeterminate');
-    $('scan-text').textContent = fmt('scan.listing', { count: 0 });
+    $('scan-text').textContent = named('scan.listing', { count: 0 });
+    markScanning(ev.folder_id != null ? ev.folder_id : null);
   } else if (ev.type === 'progress') {
     if (ev.phase === 'listing') {
       box.classList.add('indeterminate');
-      $('scan-text').textContent = fmt('scan.listing', { count: formatNumber(ev.total) });
+      $('scan-text').textContent = named('scan.listing', { count: formatNumber(ev.total) });
     } else {
       box.classList.remove('indeterminate');
-      $('scan-text').textContent = fmt('scan.reading', { done: formatNumber(ev.done), total: formatNumber(ev.total) });
+      $('scan-text').textContent = named('scan.reading', { done: formatNumber(ev.done), total: formatNumber(ev.total) });
       fill.style.width = (ev.total ? (100 * ev.done / ev.total) : 0) + '%';
     }
-    box.title = ev.current || '';
+    box.title = (ev.folder_name ? ev.folder_name + ' — ' : '') + (ev.current || '');
+    markScanning(ev.folder_id != null ? ev.folder_id : null);
   } else if (ev.type === 'done' || ev.type === 'failed') {
     box.classList.remove('indeterminate');
     box.classList.add('done');
     $('scan-cancel').hidden = true;
+    // 選んだ 1 つのフォルダに届かなかった（外付けのディスクを外した・NAS が眠っている）: 本は消さずに残す（R-062）
+    const oneUnreachable = ev.type === 'done' && S.scanName && ev.folder_id != null && ev.unreachable === 1 && !ev.cancelled;
     let msg = ev.type === 'failed' ? fmt('error.generic', { message: ev.message })
-      : ev.cancelled ? t('scan.cancelled') : fmt(ev.found === 1 ? 'scan.doneOne' : 'scan.done', { found: formatNumber(ev.found) });
+      : oneUnreachable ? fmt('scan.folderUnavailable', { name: S.scanName })
+      : ev.cancelled ? t('scan.cancelled') : named(ev.found === 1 ? 'scan.doneOne' : 'scan.done', { found: formatNumber(ev.found) });
+    if (ev.removed) msg += ' — ' + fmt(ev.removed === 1 ? 'scan.removedOne' : 'scan.removed', { count: formatNumber(ev.removed) });
     if (ev.errors) msg += ' — ' + fmt(ev.errors === 1 ? 'scan.errorsOne' : 'scan.errors', { count: formatNumber(ev.errors) });
-    if (ev.unreachable) msg += ' — ' + fmt(ev.unreachable === 1 ? 'scan.unreachableOne' : 'scan.unreachable', { count: formatNumber(ev.unreachable) });
+    if (ev.unreachable && !oneUnreachable) msg += ' — ' + fmt(ev.unreachable === 1 ? 'scan.unreachableOne' : 'scan.unreachable', { count: formatNumber(ev.unreachable) });
     $('scan-text').textContent = msg;
-    scanHideTimer = setTimeout(() => { box.hidden = true; }, ev.errors || ev.type === 'failed' ? 8000 : 2500);
+    scanHideTimer = setTimeout(() => { box.hidden = true; }, ev.errors || ev.unreachable || ev.type === 'failed' ? 8000 : 3000);
+    S.scanName = null;
+    markScanning(null);
   }
   S.scanning = ev.type === 'started' || ev.type === 'progress';
   S.scanText = $('scan-text').textContent;
   if (S.total === 0) renderEmpty();
+}
+
+/** 走査中のフォルダのサイドバーの項目に印（回る輪）を付ける（S10a） */
+function markScanning(id) {
+  S.scanFolder = id;
+  for (const e of document.querySelectorAll('#folder-list .nav-item')) {
+    e.classList.toggle('scanning', id != null && e.dataset.section === 'folder:' + id);
+  }
 }
 
 function showError(e) {
@@ -480,8 +506,22 @@ content.addEventListener('dblclick', (e) => {
 });
 
 $('nav').addEventListener('mousedown', (e) => {
+  if (e.button !== 0) return; // 右クリックは下の contextmenu（選び直さない。Finder のサイドバーと同じ）
   const item = e.target.closest('.nav-item');
   if (item) setSection(item.dataset.section, false);
+});
+
+// 右クリック（S10a。R-061・R-063）: WebKit の既定のメニュー（「Reload」は画面の HTML を読み直すだけで、ライブラリは
+// 走査しない）を出さず、サイドバーの項目ではアプリのメニュー（Rust の native のメニュー）を出す。
+// 文字の入力欄は OS の編集のメニュー（カット・コピー・ペースト）のまま。
+document.addEventListener('contextmenu', (e) => {
+  const tgt = e.target;
+  if (tgt.closest && tgt.closest('input, textarea, select')) return;
+  e.preventDefault();
+  const item = tgt.closest && tgt.closest('.nav-item');
+  if (!item) return;
+  const m = /^folder:(\d+)$/.exec(item.dataset.section || '');
+  invoke('folder_menu', { id: m ? Number(m[1]) : null, x: e.clientX, y: e.clientY }).catch(showError);
 });
 $('add-folder').addEventListener('click', () => invoke('add_folder_dialog').catch(showError));
 $('empty-add').addEventListener('click', () => invoke('add_folder_dialog').catch(showError));
@@ -573,9 +613,6 @@ listen('menu', (ev) => {
     renderToolbar();
     layout();
     save({ sidebar_hidden: S.sidebarHidden });
-  } else if (id === 'remove-folder') {
-    const m = /^folder:(\d+)$/.exec(S.section);
-    if (m) invoke('remove_folder', { id: Number(m[1]) }).then(() => setSection('all', true)).catch(showError);
   }
 });
 let changeTimer = null;
@@ -668,6 +705,31 @@ function runContrastCheck() {
   report(`contrast ${JSON.stringify(r)}`);
 }
 
+/**
+ * 確認用（`TERAVIEWER_LIBRARY=menu=<番号|all>,remove=<番号>,refresh=<番号>,menu_item=<メニューの ID>`。S10a）:
+ * 合成の OS の操作を送らずに、サイドバーの項目の右クリック（DOM の contextmenu）・外す確認・フォルダの再読み込み・
+ * メニューの項目（⌘R の `rescan` 等）を、本物の経路で起こす。
+ */
+async function libraryCheck() {
+  const spec = TV.env.library;
+  if (!spec) return;
+  const kv = Object.fromEntries(spec.split(',').map((p) => p.split('=')));
+  await sleep(600);
+  if (kv.refresh) invoke('refresh_folder', { id: Number(kv.refresh) }).catch(showError);
+  if (kv.menu_item) invoke('debug_menu', { id: kv.menu_item }).catch(showError);
+  if (kv.remove) invoke('confirm_remove_folder', { id: Number(kv.remove) }).catch(showError);
+  if (kv.menu) {
+    const sec = kv.menu === 'all' ? 'all' : 'folder:' + kv.menu;
+    const item = document.querySelector(`.nav-item[data-section="${sec}"]`);
+    if (item) {
+      const r = item.getBoundingClientRect();
+      const ev = new MouseEvent('contextmenu', { bubbles: true, cancelable: true, button: 2, clientX: r.left + 20, clientY: r.top + r.height / 2 });
+      item.dispatchEvent(ev);
+      report(`library_check menu=${sec} prevented=${ev.defaultPrevented}`);
+    }
+  }
+}
+
 // ------------------------------------------------------------ 起動
 
 async function start() {
@@ -679,6 +741,7 @@ async function start() {
   const [, folders] = await Promise.all([reload(), invoke('folders').catch(() => [])]);
   S.folders = folders || [];
   renderFolders();
+  save({ section: S.section }); // ⌘R・File メニューの文言が今の項目に合うように（S10a。R-064）
   if (TV.env.select != null && S.books.length) select(TV.env.select);
   content.focus({ preventScroll: true });
   await afterNextPaint();
@@ -688,6 +751,7 @@ async function start() {
   if (TV.env.contrast) { await sleep(800); runContrastCheck(); }
   if (TV.env.open != null && S.books[TV.env.open]) { select(TV.env.open); openSelected(); }
   if (TV.env.open == null && !TV.env.settings) captureWindowSnapshot();
+  libraryCheck();
   autoscroll();
 }
 

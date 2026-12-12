@@ -28,6 +28,8 @@ final class Bridge: NSObject, WKScriptMessageHandler {
 let app = NSApplication.shared
 app.setActivationPolicy(.prohibited)
 let cfg = WKWebViewConfiguration()
+// 試験のページが ui/ の HTML・辞書を XMLHttpRequest で読めるようにする（library_menu.html。S10a）
+cfg.preferences.setValue(true, forKey: "allowFileAccessFromFileURLs")
 let b = Bridge()
 cfg.userContentController.add(b, name: "tv")
 let frame = NSRect(x: 0, y: 0, width: 900, height: 700)

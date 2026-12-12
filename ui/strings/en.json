@@ -17,8 +17,9 @@
   "menu.file.connectServer": "Connect to Server…",
   "menu.file.open": "Open",
   "menu.file.rescan": "Refresh Library",
+  "menu.file.rescanFolder": "Refresh Folder",
   "menu.file.cancelScan": "Cancel Refresh",
-  "menu.file.removeFolder": "Remove Selected Folder from Library",
+  "menu.file.removeFolder": "Remove Folder from Library…",
   "menu.file.close": "Close",
 
   "menu.edit": "Edit",
@@ -84,7 +85,7 @@
   "sidebar.recent": "Recently Opened",
   "sidebar.folders": "Folders",
   "sidebar.addFolder": "Add Folder…",
-  "sidebar.missingFolder": "Not Found",
+  "sidebar.missingFolder": "Unavailable",
 
   "toolbar.search": "Search",
   "toolbar.grid": "Grid",
@@ -109,7 +110,7 @@
 
   "book.new": "New",
   "book.progress": "{percent}%",
-  "book.missing": "Not Found",
+  "book.missing": "Unavailable",
   "book.error": "Unreadable",
   "book.noAuthor": "Unknown Author",
 
@@ -127,6 +128,10 @@
   "scan.errors": "{count} unreadable books",
   "scan.doneOne": "Checked {found} book.",
   "scan.errorsOne": "{count} unreadable book",
+  "scan.inFolder": "“{name}”: {text}",
+  "scan.removed": "{count} books removed",
+  "scan.removedOne": "{count} book removed",
+  "scan.folderUnavailable": "“{name}” is unavailable. Its books stay in the library.",
 
   "reader.page": "{page} / {count}",
   "reader.pageSpread": "{first}–{last} / {count}",
@@ -372,8 +377,8 @@
   "sidebar.connectServer": "Connect to Server…",
   "sidebar.serverFolder": "Folder on a server",
   "book.inCloud": "In iCloud",
-  "scan.unreachable": "couldn’t connect to {count} server folders",
-  "scan.unreachableOne": "couldn’t connect to 1 server folder",
+  "scan.unreachable": "couldn’t reach {count} folders",
+  "scan.unreachableOne": "couldn’t reach 1 folder",
   "download.progress": "Downloading “{title}” from iCloud… {percent}%",
   "download.progressUnknown": "Downloading “{title}” from iCloud…",
   "download.cancel": "Stop Waiting",
@@ -397,5 +402,17 @@
   "connect.error.network": "Couldn’t connect to the server. Check the address and that the server is on.",
   "connect.error.notFound": "The shared folder couldn’t be found on the server.",
   "connect.error.keychain": "The password couldn’t be saved in the keychain.",
-  "connect.error.other": "Couldn’t connect to the server."
+  "connect.error.other": "Couldn’t connect to the server.",
+
+  "ctx.refreshFolder": "Refresh Folder",
+  "ctx.refreshLibrary": "Refresh Library",
+  "ctx.removeFolder": "Remove from Library…",
+  "remove.title": "Remove “{name}” from your library?",
+  "remove.message": "The folder and its books stay on your Mac; nothing is deleted. Your reading positions, highlights, and book settings are kept and come back if you add the folder again.",
+  "remove.messageServer": "The folder and its books stay on the server; nothing is deleted. Your reading positions, highlights, and book settings are kept and come back if you connect to the folder again.",
+  "remove.messagePassword": "To also delete the password for “{account}” that teraviewer saved in your keychain, choose Remove and Delete Password.",
+  "remove.remove": "Remove",
+  "remove.removeAndForget": "Remove and Delete Password",
+  "remove.cancel": "Cancel",
+  "remove.error.keychain": "The folder was removed, but its password couldn’t be deleted from the keychain."
 }

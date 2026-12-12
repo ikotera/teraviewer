@@ -210,7 +210,7 @@ fn scan_finds_books_and_is_incremental() -> Result<()> {
         "{r2:?}"
     );
 
-    // 書き換え（大きさが変わる）→ 読み直す。消した本は記録を残して「見つからない」
+    // 書き換え（大きさが変わる）→ 読み直す。消した本は一覧から消し、読書の記録は残す（S10a。R-062）
     std::fs::write(books.join("漫画/a.cbz"), cbz(5, 4))?;
     let gone = by_rel["小説/第10巻.epub"].book_id.clone();
     lib.set_position(
@@ -225,14 +225,14 @@ fn scan_finds_books_and_is_incremental() -> Result<()> {
     )?;
     std::fs::remove_file(books.join("小説/第10巻.epub"))?;
     let r3 = scan(&lib);
-    assert_eq!((r3.updated, r3.missing, r3.unchanged), (1, 1, 5), "{r3:?}");
+    assert_eq!(
+        (r3.updated, r3.removed, r3.unavailable, r3.unchanged),
+        (1, 1, 0, 5),
+        "{r3:?}"
+    );
     let all = lib.books(&BookQuery::default())?;
-    let missing: Vec<&str> = all
-        .iter()
-        .filter(|b| b.missing)
-        .map(|b| b.rel_path.as_str())
-        .collect();
-    assert_eq!(missing, vec!["小説/第10巻.epub"]);
+    assert_eq!(all.len(), 6);
+    assert!(all.iter().all(|b| b.book_id != gone && !b.missing));
     assert_eq!(
         all.iter()
             .find(|b| b.rel_path == "漫画/a.cbz")
@@ -240,34 +240,37 @@ fn scan_finds_books_and_is_incremental() -> Result<()> {
         Some(4)
     );
     assert!(lib.position(&gone)?.is_some(), "記録は消さない");
-    assert_eq!(
-        lib.books(&BookQuery {
-            hide_missing: true,
-            ..BookQuery::default()
-        })?
-        .len(),
-        6
-    );
 
-    // 動かした本: 見つからなかった行を新しいパスにつなぐ（加えた日と読書位置を保つ）
-    let added_at = all.iter().find(|b| b.book_id == gone).map(|b| b.added_at);
+    // 同じ本を別の場所に戻す: 新しい行だが、書籍 ID が同じなので読書位置を引き継ぐ
     std::fs::write(
         books.join("猫10.epub"),
         epub("吾輩は猫である 10", "夏目漱石"),
     )?;
     let r4 = scan(&lib);
-    assert_eq!((r4.moved, r4.added, r4.missing), (1, 0, 0), "{r4:?}");
+    assert_eq!((r4.added, r4.moved, r4.removed), (1, 0, 0), "{r4:?}");
+    let back = lib
+        .books(&BookQuery::default())?
+        .into_iter()
+        .find(|b| b.book_id == gone)
+        .unwrap();
+    assert_eq!(back.rel_path, "猫10.epub");
+    assert_eq!(back.progress, Some(0.5));
+
+    // 1 回の走査の間に動かした本: 元の行を新しいパスにつなぐ（加えた日と読書位置を保つ）
+    std::fs::create_dir_all(books.join("移動"))?;
+    std::fs::rename(books.join("猫10.epub"), books.join("移動/猫10.epub"))?;
+    let r4b = scan(&lib);
+    assert_eq!((r4b.moved, r4b.added, r4b.removed), (1, 0, 0), "{r4b:?}");
     let moved = lib
         .books(&BookQuery::default())?
         .into_iter()
         .find(|b| b.book_id == gone)
         .unwrap();
-    assert_eq!(moved.rel_path, "猫10.epub");
-    assert!(!moved.missing);
-    assert_eq!(Some(moved.added_at), added_at);
+    assert_eq!(moved.rel_path, "移動/猫10.epub");
+    assert_eq!((moved.row, moved.added_at), (back.row, back.added_at));
     assert_eq!(moved.progress, Some(0.5));
 
-    // 中止: 途中で止め、「見つからない」の印は付けない
+    // 中止: 途中で止め、見つからなかった本も消さない
     std::fs::remove_file(books.join("doc.pdf"))?;
     let cancel = AtomicBool::new(false);
     let r5 = lib.scan(&ScanOptions::default(), &cancel, &mut |p| {
@@ -276,17 +279,22 @@ fn scan_finds_books_and_is_incremental() -> Result<()> {
         }
     })?;
     assert!(r5.cancelled);
-    assert_eq!(r5.missing, 0);
+    assert_eq!(r5.removed, 0);
     assert!(
         lib.books(&BookQuery::default())?
             .iter()
-            .all(|b| b.rel_path != "doc.pdf" || !b.missing)
+            .any(|b| b.rel_path == "doc.pdf" && !b.missing)
     );
 
-    // フォルダごと無くなった（外したディスク）: 全部「見つからない」、記録は残る
+    // フォルダごと無くなった（外したディスク）: 何も消さず、全部を Unavailable に。記録は残る
     std::fs::rename(&books, dir.path().join("away"))?;
     let r6 = scan(&lib);
-    assert!(r6.missing >= 6, "{r6:?}");
+    assert_eq!((r6.unreachable, r6.removed), (1, 0), "{r6:?}");
+    assert_eq!(r6.unavailable, 7, "{r6:?}");
+    let all = lib.books(&BookQuery::default())?;
+    assert_eq!(all.len(), 7);
+    assert!(all.iter().all(|b| b.missing));
+    assert!(lib.folders()?[0].unavailable);
     assert!(
         lib.books(&BookQuery {
             hide_missing: true,
@@ -294,9 +302,184 @@ fn scan_finds_books_and_is_incremental() -> Result<()> {
         })?
         .is_empty()
     );
+    // もう一度走査しても数え直さない・消さない
+    let r6b = scan(&lib);
+    assert_eq!((r6b.unreachable, r6b.unavailable, r6b.removed), (1, 0, 0));
+    // 戻った: Unavailable が外れ、中止で残っていた消えた本（doc.pdf）はここで消える
     std::fs::rename(dir.path().join("away"), &books)?;
     let r7 = scan(&lib);
-    assert_eq!(r7.unchanged, 6, "{r7:?}");
+    assert_eq!((r7.unchanged, r7.removed, r7.unreachable), (6, 1, 0), "{r7:?}");
+    let all = lib.books(&BookQuery::default())?;
+    assert_eq!(all.len(), 6);
+    assert!(all.iter().all(|b| !b.missing && b.rel_path != "doc.pdf"));
+    assert!(!lib.folders()?[0].unavailable);
+    Ok(())
+}
+
+/// S10a（R-061）: フォルダを外しても、フォルダ・本のファイル・`.teraviewer/` は残り、読書の記録は書籍 ID で残る。
+/// 同じフォルダを再び加えれば、位置・表示設定・ハイライトを引き継ぐ。
+#[test]
+fn removing_a_folder_keeps_files_and_records() -> Result<()> {
+    let dir = TempDir::new("lib-remove")?;
+    let books = dir.path().join("books");
+    make_books(&books);
+    let lib = Library::open(&dir.path().join("data"))?;
+    let f = lib.add_folder(&books)?;
+    scan(&lib);
+    let b = lib.find_by_rel(f.id, "小説/第2巻.epub")?;
+    let loc = Locator::Epub {
+        cfi: "epubcfi(/6/2!/4/2/1:3)".into(),
+        chapter: 0,
+        chapter_progress: Some(0.25),
+    };
+    lib.set_position(&b.book_id, loc, 0.25, "aaaa")?;
+    lib.set_settings(
+        &b.book_id,
+        &BookSettings {
+            direction: Some(ReadingDirection::Rtl),
+            ..BookSettings::default()
+        },
+        "aaaa",
+    )?;
+    let hl = lib.add_highlight(
+        &b.book_id,
+        HighlightAnchor::Epub {
+            cfi: "epubcfi(/6/2!/4/2,/1:1,/1:3)".into(),
+        },
+        "yellow",
+        None,
+        None,
+        "aaaa",
+    )?;
+    let files_before = list_tree(&books);
+    assert!(lib.remove_folder(f.id)?);
+    assert!(lib.folders()?.is_empty());
+    assert!(lib.books(&BookQuery::default())?.is_empty());
+    // ディスクの本と .teraviewer は 1 つも変わらない（PLAN §4.1）
+    assert_eq!(list_tree(&books), files_before);
+    assert!(books.join(".teraviewer/sync/x.json").exists());
+    // 記録は残る
+    assert!(lib.position(&b.book_id)?.is_some());
+    // 再び加えると引き継ぐ
+    let f2 = lib.add_folder(&books)?;
+    scan(&lib);
+    let again = lib.find_by_rel(f2.id, "小説/第2巻.epub")?;
+    assert_eq!(again.book_id, b.book_id);
+    assert_eq!(again.progress, Some(0.25));
+    assert_eq!(
+        lib.settings(&again.book_id)?.and_then(|s| s.direction),
+        Some(ReadingDirection::Rtl)
+    );
+    let hls = lib.highlights(&again.book_id, false)?;
+    assert_eq!(hls.len(), 1);
+    assert_eq!(hls[0].id, hl.id);
+    Ok(())
+}
+
+/// フォルダの中のファイルの一覧（相対パス・大きさ・更新時刻）。
+fn list_tree(root: &Path) -> Vec<(String, u64, std::time::SystemTime)> {
+    let mut out = Vec::new();
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for e in std::fs::read_dir(&d).unwrap() {
+            let e = e.unwrap();
+            let m = e.metadata().unwrap();
+            if m.is_dir() {
+                stack.push(e.path());
+            } else {
+                let rel = e.path().strip_prefix(root).unwrap().to_string_lossy().into_owned();
+                out.push((rel, m.len(), m.modified().unwrap()));
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// S10a（R-062）: 読めない中のフォルダ（権限）の本は消さず Unavailable にし、読めるようになれば戻す。
+#[cfg(unix)]
+#[test]
+fn unreadable_subfolders_keep_their_books() -> Result<()> {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = TempDir::new("lib-unreadable")?;
+    let books = dir.path().join("books");
+    make_books(&books);
+    let lib = Library::open(&dir.path().join("data"))?;
+    lib.add_folder(&books)?;
+    assert_eq!(scan(&lib).found, 7);
+    let locked = books.join("小説");
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000))?;
+    // root で動かすと権限で止まらないので、そのときは確かめない
+    if std::fs::read_dir(&locked).is_ok() {
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))?;
+        return Ok(());
+    }
+    let r = scan(&lib);
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755))?;
+    assert_eq!((r.removed, r.unavailable), (0, 2), "{r:?}");
+    let all = lib.books(&BookQuery::default())?;
+    assert_eq!(all.len(), 7);
+    let unavailable: Vec<&str> = all
+        .iter()
+        .filter(|b| b.missing)
+        .map(|b| b.rel_path.as_str())
+        .collect();
+    assert_eq!(unavailable.len(), 2);
+    assert!(unavailable.iter().all(|p| p.starts_with("小説/")));
+    let r = scan(&lib);
+    assert_eq!((r.removed, r.unavailable), (0, 0), "{r:?}");
+    assert!(lib.books(&BookQuery::default())?.iter().all(|b| !b.missing));
+    Ok(())
+}
+
+/// S10a（R-064）: 選んだフォルダだけを走査し、ほかのフォルダの行には触れない。
+#[test]
+fn scan_only_touches_the_selected_folders() -> Result<()> {
+    let dir = TempDir::new("lib-scan-only")?;
+    let a = dir.path().join("a");
+    let b = dir.path().join("b");
+    std::fs::create_dir_all(&a)?;
+    std::fs::create_dir_all(&b)?;
+    std::fs::write(a.join("a1.cbz"), cbz(1, 1))?;
+    std::fs::write(a.join("a2.cbz"), cbz(2, 1))?;
+    std::fs::write(b.join("b1.cbz"), cbz(3, 1))?;
+    std::fs::write(b.join("b2.cbz"), cbz(4, 1))?;
+    let lib = Library::open(&dir.path().join("data"))?;
+    let fa = lib.add_folder(&a)?;
+    let fb = lib.add_folder(&b)?;
+    assert_eq!(scan(&lib).found, 4);
+    std::fs::remove_file(a.join("a2.cbz"))?;
+    std::fs::remove_file(b.join("b2.cbz"))?;
+    std::fs::write(a.join("a3.cbz"), cbz(5, 1))?;
+    std::fs::write(b.join("b3.cbz"), cbz(6, 1))?;
+    let mut folders_seen = HashSet::new();
+    let r = lib.scan_only(&[fa.id], &ScanOptions::default(), &AtomicBool::new(false), &mut |p| {
+        folders_seen.insert(p.folder.to_path_buf());
+    })?;
+    assert_eq!((r.found, r.added, r.removed), (2, 1, 1), "{r:?}");
+    assert_eq!(folders_seen.len(), 1);
+    let names = |id: i64| -> Vec<String> {
+        let mut v: Vec<String> = lib
+            .books(&BookQuery {
+                folder: Some(id),
+                ..BookQuery::default()
+            })
+            .unwrap()
+            .into_iter()
+            .map(|b| b.rel_path)
+            .collect();
+        v.sort();
+        v
+    };
+    assert_eq!(names(fa.id), vec!["a1.cbz", "a3.cbz"]);
+    // b は走査していないので前のまま（消えた b2 も残り、b3 はまだ無い）
+    assert_eq!(names(fb.id), vec!["b1.cbz", "b2.cbz"]);
+    // 無い番号は飛ばす
+    let r = lib.scan_only(&[9999], &ScanOptions::default(), &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!(r, ScanReport::default());
+    // 全部の走査で b も追いつく
+    scan(&lib);
+    assert_eq!(names(fb.id), vec!["b1.cbz", "b3.cbz"]);
     Ok(())
 }
 
@@ -787,11 +970,11 @@ fn books_inside_archives_are_listed_with_the_same_ids() -> Result<()> {
     // 変わらなければ読み直さない
     let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
     assert_eq!(
-        (r.found, r.added, r.updated, r.unchanged, r.missing),
+        (r.found, r.added, r.updated, r.unchanged, r.removed),
         (5, 0, 0, 5, 0),
         "{r:?}"
     );
-    // 書庫を作り直して vol2 を外すと、vol2 は「見つからない」、vol1 は同じ行のまま
+    // 書庫を作り直して vol2 を外すと、vol2 は一覧から消え、vol1 は同じ行のまま
     let row1 = v1.row;
     std::thread::sleep(std::time::Duration::from_millis(1100));
     std::fs::write(
@@ -799,11 +982,11 @@ fn books_inside_archives_are_listed_with_the_same_ids() -> Result<()> {
         zip(&[("vol1.epub", &e1)], true),
     )?;
     let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
-    assert_eq!((r.updated, r.missing), (1, 1), "{r:?}");
+    assert_eq!((r.updated, r.removed), (1, 1), "{r:?}");
     let all = lib.books(&BookQuery::default())?;
     let by_rel: HashMap<&str, &BookEntry> = all.iter().map(|b| (b.rel_path.as_str(), b)).collect();
     assert_eq!(by_rel["only-epubs.zip//vol1.epub"].row, row1);
-    assert!(by_rel["only-epubs.zip//sub/vol2.epub"].missing);
+    assert!(!by_rel.contains_key("only-epubs.zip//sub/vol2.epub"));
     // 大きい本（ここでは上限を小さくして）は一時領域に取り出して読む
     let small = ScanOptions {
         extract: Some(&cache),
@@ -1006,6 +1189,7 @@ fn remote_folders_are_scanned_through_the_storage() -> Result<()> {
     let reads = fake.reads.load(std::sync::atomic::Ordering::Relaxed);
     let r = lib.scan(&opts, &AtomicBool::new(false), &mut |_| {})?;
     assert_eq!(r.cloud, 1);
+    assert_eq!(r.removed, 0, "手元に無い本は消さない（S10a）");
     assert_eq!(fake.reads.load(std::sync::atomic::Ordering::Relaxed), reads, "読んでいない");
     let c = lib.find_by_rel(f.id, "cloud-x.epub")?;
     assert!(c.cloud);
@@ -1043,10 +1227,17 @@ fn unreachable_remote_folders_keep_their_books() -> Result<()> {
     let down: &'static FakeRemotes = Box::leak(Box::new(down));
     assert_eq!(lib.scan(&opts(up), &AtomicBool::new(false), &mut |_| {})?.added, 1);
     let r = lib.scan(&opts(down), &AtomicBool::new(false), &mut |_| {})?;
-    assert_eq!((r.unreachable, r.missing), (1, 0), "{r:?}");
+    assert_eq!((r.unreachable, r.unavailable, r.removed), (1, 1, 0), "{r:?}");
     assert!(r.errors[0].1.contains("つながらない"));
+    // 本は消さず Unavailable（S10a。R-062）
     let b = &lib.books(&BookQuery::default())?[0];
-    assert!(!b.missing);
+    assert!(b.missing);
+    assert!(lib.folders()?[0].unavailable);
+    // つながれば戻る
+    let r = lib.scan(&opts(up), &AtomicBool::new(false), &mut |_| {})?;
+    assert_eq!((r.unchanged, r.removed, r.unreachable), (1, 0, 0), "{r:?}");
+    assert!(!lib.books(&BookQuery::default())?[0].missing);
+    assert!(!lib.folders()?[0].unavailable);
     // SMB を読む仕組みが無いときも同じ
     let r = lib.scan(&ScanOptions::default(), &AtomicBool::new(false), &mut |_| {})?;
     assert_eq!(r.unreachable, 1);

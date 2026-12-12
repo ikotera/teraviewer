@@ -10,7 +10,7 @@ use std::time::Duration;
 use crate::books::{ListQuery, is_sorted_by};
 use crate::core::AppCore;
 use crate::covers::{CoverResponse, parse_cover_path};
-use crate::scan::{ScanEvent, ScanService};
+use crate::scan::{ScanEvent, ScanService, ScanTarget};
 use crate::state::{EnvOverrides, SortKey};
 
 struct Tmp(PathBuf);
@@ -279,7 +279,7 @@ fn folders_add_remove_and_reject_files() {
     // ファイルはフォルダとして加えない
     assert!(core.add_folder(&t.0.join("books/資料.pdf")).is_err());
     // 外すと本の行が消える（本のファイルは残る）
-    assert!(core.remove_folder(f[0].id).unwrap());
+    assert!(core.remove_folder(f[0].id, false).unwrap().removed);
     assert!(core.folders().unwrap().is_empty());
     let r = core
         .list_books(&q("all", SortKey::Title, false, None))
@@ -320,7 +320,7 @@ fn scan_service_reports_progress_runs_again_and_cancels() {
         .iter()
         .filter(|e| matches!(e, ScanEvent::Done { .. }))
         .collect();
-    assert!(matches!(evs.first(), Some(ScanEvent::Started)));
+    assert!(matches!(evs.first(), Some(ScanEvent::Started { folder_id: None, .. })));
     assert!(evs.iter().any(|e| matches!(e, ScanEvent::Progress { .. })));
     if second {
         // 1 回目が start の前に終わっていた（速い Mac）。2 回目は差分で全部「変わらず」
@@ -431,7 +431,190 @@ fn smb_connect_scan_open() {
         eprintln!("open {} pages={} {:?}", b.kind, boot.page_count, t0.elapsed());
     }
     // フォルダを外すと接続も捨てる（本の行が消える）
-    assert!(core.remove_folder(f.id).unwrap());
+    assert!(core.remove_folder(f.id, false).unwrap().removed);
+}
+
+// ---------------------------------------------------------------- S10a: ライブラリの管理（R-061〜R-064）
+
+/// キーチェーンの代わり（試験で本物のキーチェーンに触れない）。
+#[derive(Default)]
+struct MemPasswords(Mutex<std::collections::HashMap<String, String>>);
+
+impl crate::remote::PasswordStore for MemPasswords {
+    fn get(&self, account: &str) -> Option<String> {
+        self.0.lock().unwrap().get(account).cloned()
+    }
+    fn set(&self, account: &str, password: &str) -> tv_core::Result<()> {
+        self.0
+            .lock()
+            .unwrap()
+            .insert(account.into(), password.into());
+        Ok(())
+    }
+    fn delete(&self, account: &str) -> tv_core::Result<()> {
+        self.0.lock().unwrap().remove(account);
+        Ok(())
+    }
+}
+
+/// R-061: 外す確認の窓に出すこと（パスワードの選択肢は SMB の名前つきで、同じアカウントのほかのフォルダが無いとき
+/// だけ）と、選んだときだけパスワードを消すこと。本のファイルには触れない。
+#[test]
+fn removing_folders_forgets_passwords_only_when_asked() {
+    let t = Tmp::new("remove-pw");
+    let books = t.0.join("books");
+    make_books(&books);
+    let data = t.0.join("data");
+    let pw = Arc::new(MemPasswords::default());
+    pw.set_for_test("alice@nas", "secret");
+    pw.set_for_test("bob@nas", "other");
+    let core = AppCore::open_with_passwords(
+        &data,
+        EnvOverrides::default(),
+        None,
+        Arc::clone(&pw) as Arc<dyn crate::remote::PasswordStore>,
+    )
+    .unwrap();
+    let local = core.add_folder(&books).unwrap();
+    let lib = tv_core::library::Library::open(&data).unwrap();
+    let a1 = lib.add_remote_folder("smb://alice@nas/share/books").unwrap();
+    let a2 = lib.add_remote_folder("smb://alice@nas/share/comics").unwrap();
+    let guest = lib.add_remote_folder("smb://nas/public").unwrap();
+    drop(lib);
+
+    let info = core.removal_info(local.id).unwrap().unwrap();
+    assert_eq!((info.name.as_str(), info.remote, info.account.as_deref()), ("books", false, None));
+    let info = core.removal_info(guest.id).unwrap().unwrap();
+    assert!(info.remote && info.account.is_none(), "{info:?}");
+    // 同じアカウントのフォルダがほかにあると、パスワードを消す選択肢を出さない
+    assert_eq!(core.removal_info(a1.id).unwrap().unwrap().account, None);
+    assert!(core.removal_info(9999).unwrap().is_none());
+
+    // 既定（Remove）: パスワードは残す
+    let r = core.remove_folder(a2.id, false).unwrap();
+    assert_eq!((r.removed, r.password_deleted), (true, false));
+    assert!(pw.has("alice@nas"));
+    // 残った 1 つには選択肢が出る。「Remove and Delete Password」で消す（ほかのアカウントには触れない）
+    assert_eq!(
+        core.removal_info(a1.id).unwrap().unwrap().account.as_deref(),
+        Some("alice@nas")
+    );
+    let r = core.remove_folder(a1.id, true).unwrap();
+    assert_eq!((r.removed, r.password_deleted, r.password_failed), (true, true, false));
+    assert!(!pw.has("alice@nas"));
+    assert!(pw.has("bob@nas"));
+    // ゲストのフォルダ・ローカルのフォルダは、消す指定でも何も消さない
+    assert!(core.remove_folder(guest.id, true).unwrap().removed);
+    assert!(core.remove_folder(local.id, true).unwrap().removed);
+    assert!(pw.has("bob@nas"));
+    assert!(core.folders().unwrap().is_empty());
+    // 本のファイルは残る（PLAN §4.1）
+    assert!(books.join("資料.pdf").is_file() && books.join("Alpha/001.jpg").is_file());
+    // 無い番号
+    assert!(!core.remove_folder(9999, false).unwrap().removed);
+}
+
+impl MemPasswords {
+    fn set_for_test(&self, a: &str, p: &str) {
+        self.0.lock().unwrap().insert(a.into(), p.into());
+    }
+    fn has(&self, a: &str) -> bool {
+        self.0.lock().unwrap().contains_key(a)
+    }
+}
+
+/// R-063・R-064: 1 つのフォルダだけを走査し、進み具合にそのフォルダの番号と名前が付く。走っている間の頼みは
+/// 合わせて後で 1 回走らせる。
+#[test]
+fn scan_service_scans_only_the_requested_folder() {
+    let t = Tmp::new("scan-target");
+    let a = t.0.join("Comics");
+    let b = t.0.join("Novels");
+    make_books(&a);
+    make_books(&b);
+    let data = t.0.join("data");
+    let core = AppCore::open(&data, EnvOverrides::default(), None).unwrap();
+    let fa = core.add_folder(&a).unwrap();
+    let fb = core.add_folder(&b).unwrap();
+    let svc = ScanService::new(&data, None);
+    let (tx, rx) = mpsc::channel();
+    let tx = Arc::new(Mutex::new(tx));
+    let emit = {
+        let tx = Arc::clone(&tx);
+        Arc::new(move |e: ScanEvent| {
+            let _ = tx.lock().unwrap().send(e);
+        })
+    };
+    assert!(svc.start_target(ScanTarget::folder(fa.id), emit.clone()));
+    svc.wait();
+    let evs: Vec<ScanEvent> = rx.try_iter().collect();
+    assert!(
+        matches!(&evs[0], ScanEvent::Started { folders: 1, folder_id: Some(id), folder_name: Some(n) } if *id == fa.id && n == "Comics"),
+        "{evs:?}"
+    );
+    assert!(evs.iter().all(|e| match e {
+        ScanEvent::Progress { folder_id, folder_name, .. } => *folder_id == fa.id && folder_name == "Comics",
+        _ => true,
+    }));
+    assert!(
+        matches!(evs.last(), Some(ScanEvent::Done { found: 5, added: 5, folder_id: Some(id), .. }) if *id == fa.id),
+        "{evs:?}"
+    );
+    // Novels はまだ走査していない
+    let novels = core
+        .list_books(&q(&format!("folder:{}", fb.id), SortKey::Title, false, None))
+        .unwrap();
+    assert_eq!(novels.total, 5, "total は全部の数");
+    assert!(novels.books.is_empty(), "Novels の本はまだ無い");
+
+    // Finder で消した本は次の走査で一覧から消える（R-062）。「All」の走査は全部
+    std::fs::remove_dir_all(a.join("Alpha")).unwrap();
+    assert!(svc.start(emit.clone()));
+    svc.wait();
+    let evs: Vec<ScanEvent> = rx.try_iter().collect();
+    assert!(matches!(&evs[0], ScanEvent::Started { folders: 2, folder_id: None, .. }), "{evs:?}");
+    assert!(
+        matches!(evs.last(), Some(ScanEvent::Done { removed: 1, added: 5, unreachable: 0, folder_id: None, .. })),
+        "{evs:?}"
+    );
+    let titles_a = titles(&core, &q(&format!("folder:{}", fa.id), SortKey::Title, false, None));
+    assert!(!titles_a.iter().any(|t| t == "Alpha"), "{titles_a:?}");
+
+    // フォルダごと無い（外付けのディスクを外した）: 消さず Unavailable
+    std::fs::rename(&b, t.0.join("away")).unwrap();
+    assert!(svc.start_target(ScanTarget::folder(fb.id), emit.clone()));
+    svc.wait();
+    let evs: Vec<ScanEvent> = rx.try_iter().collect();
+    assert!(
+        matches!(evs.last(), Some(ScanEvent::Done { removed: 0, unavailable: 5, unreachable: 1, errors: 0, .. })),
+        "{evs:?}"
+    );
+    let f = core.folders().unwrap();
+    assert!(f.iter().any(|x| x.id == fb.id && x.missing));
+    let nov = core
+        .list_books(&q(&format!("folder:{}", fb.id), SortKey::Title, false, None))
+        .unwrap();
+    assert_eq!(nov.books.len(), 5);
+    assert!(nov.books.iter().all(|b| b.missing));
+}
+
+#[test]
+fn scan_targets_merge_and_sections_map_to_folders() {
+    assert_eq!(
+        ScanTarget::folder(1).merge(ScanTarget::folder(2)),
+        ScanTarget::Folders(vec![1, 2])
+    );
+    assert_eq!(
+        ScanTarget::folder(1).merge(ScanTarget::folder(1)),
+        ScanTarget::Folders(vec![1])
+    );
+    assert_eq!(ScanTarget::folder(1).merge(ScanTarget::All), ScanTarget::All);
+    assert_eq!(ScanTarget::All.merge(ScanTarget::folder(3)), ScanTarget::All);
+    assert_eq!(crate::state::section_folder("folder:7"), Some(7));
+    assert_eq!(crate::state::section_folder("all"), None);
+    assert_eq!(crate::state::section_folder("recent"), None);
+    assert_eq!(crate::state::section_folder("folder:0"), None);
+    assert_eq!(crate::state::section_folder("folder:x"), None);
 }
 
 #[test]

@@ -81,7 +81,8 @@ pub struct FolderDto {
     pub name: String,
     /// 絶対パス。
     pub path: String,
-    /// 今は見つからない（外したディスク等）。SMB のフォルダは確かめない（つなぐのに時間がかかるため）。
+    /// 届かない（Unavailable。外したディスク等）。ローカルはフォルダがあるかをその場で見て、SMB は最後の走査で
+    /// つながらなかったか（S10a。その場ではつながない。時間がかかるため）。
     pub missing: bool,
     /// SMB の共有のフォルダ（S10。`path` は URL）。
     pub remote: bool,
@@ -97,7 +98,7 @@ impl From<&Folder> for FolderDto {
                 id: f.id,
                 name,
                 path: loc,
-                missing: false,
+                missing: f.unavailable,
                 remote: true,
             };
         }
@@ -108,7 +109,7 @@ impl From<&Folder> for FolderDto {
                 |n| n.to_string_lossy().into_owned(),
             ),
             path: f.path.display().to_string(),
-            missing: !f.path.is_dir(),
+            missing: f.unavailable || !f.path.is_dir(),
             remote: false,
         }
     }

@@ -4,8 +4,8 @@
 //! アプリ独自の項目の ID は [`ids`]。押されたときの処理は `lib.rs` の `on_menu`。
 
 use tauri::menu::{
-    AboutMetadataBuilder, CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItemBuilder,
-    PredefinedMenuItem, SubmenuBuilder,
+    AboutMetadataBuilder, CheckMenuItem, CheckMenuItemBuilder, Menu, MenuBuilder, MenuItem,
+    MenuItemBuilder, PredefinedMenuItem, SubmenuBuilder,
 };
 use tauri::{AppHandle, Runtime};
 
@@ -28,8 +28,12 @@ pub mod ids {
     pub const RESCAN: &str = "rescan";
     /// 更新を中止（⌘.）。
     pub const CANCEL_SCAN: &str = "cancel-scan";
-    /// 選んでいるフォルダを外す。
+    /// 選んでいるフォルダを外す（確認の窓を出す。S10a）。
     pub const REMOVE_FOLDER: &str = "remove-folder";
+    /// 右クリックのメニュー（S10a）: そのフォルダを読み直す（`ctx-refresh:<番号>`。`all` なら全部）。
+    pub const CTX_REFRESH_PREFIX: &str = "ctx-refresh:";
+    /// 右クリックのメニュー（S10a）: そのフォルダを外す（`ctx-remove:<番号>`。確認の窓を出す）。
+    pub const CTX_REMOVE_PREFIX: &str = "ctx-remove:";
     /// 検索（⌘F）。
     pub const FIND: &str = "find";
     /// グリッド（⌘1）。
@@ -153,6 +157,12 @@ pub struct ReaderMenuState {
 
 /// チェックの付く項目（状態が変わったら付け直す）。
 pub struct MenuChecks<R: Runtime> {
+    /// ファイル ▸ 再読み込み（文言を選んでいる項目に合わせる。S10a）。
+    rescan: MenuItem<R>,
+    /// ファイル ▸ フォルダを外す（フォルダを選んでいるときだけ使える。S10a）。
+    remove_folder: MenuItem<R>,
+    /// 再読み込みの文言（全部・フォルダ）。
+    rescan_texts: (String, String),
     grid: CheckMenuItem<R>,
     list: CheckMenuItem<R>,
     sorts: Vec<(SortKey, CheckMenuItem<R>)>,
@@ -163,6 +173,13 @@ pub struct MenuChecks<R: Runtime> {
 impl<R: Runtime> MenuChecks<R> {
     /// 状態に合わせてチェックを付け直す。
     pub fn sync(&self, st: &UiState) {
+        let folder = st.section.starts_with("folder:");
+        let _ = self.rescan.set_text(if folder {
+            &self.rescan_texts.1
+        } else {
+            &self.rescan_texts.0
+        });
+        let _ = self.remove_folder.set_enabled(folder);
         let _ = self.grid.set_checked(st.view == ViewMode::Grid);
         let _ = self.list.set_checked(st.view == ViewMode::List);
         for (k, item) in &self.sorts {
@@ -224,6 +241,21 @@ pub fn build<R: Runtime>(
         )
         .build()?;
 
+    // ⌘R は選んでいるフォルダだけ（「All」等なら全部）。文言は選んでいる項目に合わせる（S10a。R-064）
+    let folder_selected = st.section.starts_with("folder:");
+    let rescan = MenuItemBuilder::with_id(
+        ids::RESCAN,
+        s.t(if folder_selected {
+            "menu.file.rescanFolder"
+        } else {
+            "menu.file.rescan"
+        }),
+    )
+    .accelerator("CmdOrCtrl+R")
+    .build(app)?;
+    let remove_folder = MenuItemBuilder::with_id(ids::REMOVE_FOLDER, s.t("menu.file.removeFolder"))
+        .enabled(folder_selected)
+        .build(app)?;
     let file = SubmenuBuilder::new(app, s.t("menu.file"))
         .item(
             &MenuItemBuilder::with_id(ids::ADD_FOLDER, s.t("menu.file.addFolder"))
@@ -241,20 +273,13 @@ pub fn build<R: Runtime>(
                 .build(app)?,
         )
         .separator()
-        .item(
-            &MenuItemBuilder::with_id(ids::RESCAN, s.t("menu.file.rescan"))
-                .accelerator("CmdOrCtrl+R")
-                .build(app)?,
-        )
+        .item(&rescan)
         .item(
             &MenuItemBuilder::with_id(ids::CANCEL_SCAN, s.t("menu.file.cancelScan"))
                 .accelerator("CmdOrCtrl+.")
                 .build(app)?,
         )
-        .item(
-            &MenuItemBuilder::with_id(ids::REMOVE_FOLDER, s.t("menu.file.removeFolder"))
-                .build(app)?,
-        )
+        .item(&remove_folder)
         .separator()
         .item(&PredefinedMenuItem::close_window(
             app,
@@ -389,6 +414,9 @@ pub fn build<R: Runtime>(
     Ok((
         MenuSet { menu, window, help },
         MenuChecks {
+            rescan,
+            remove_folder,
+            rescan_texts: (s.t("menu.file.rescan"), s.t("menu.file.rescanFolder")),
             grid,
             list,
             sorts,
@@ -396,6 +424,43 @@ pub fn build<R: Runtime>(
             themes,
         },
     ))
+}
+
+/// サイドバーの項目の右クリックのメニュー（S10a。R-061・R-063）。フォルダなら「Refresh Folder」と
+/// 「Remove from Library…」、「All」「Recently Opened」なら「Refresh Library」。押されたら `on_menu` が受ける。
+pub fn folder_context<R: Runtime>(
+    app: &AppHandle<R>,
+    s: &Strings,
+    folder: Option<i64>,
+) -> tauri::Result<Menu<R>> {
+    match folder {
+        Some(id) => MenuBuilder::new(app)
+            .item(
+                &MenuItemBuilder::with_id(
+                    format!("{}{id}", ids::CTX_REFRESH_PREFIX),
+                    s.t("ctx.refreshFolder"),
+                )
+                .build(app)?,
+            )
+            .separator()
+            .item(
+                &MenuItemBuilder::with_id(
+                    format!("{}{id}", ids::CTX_REMOVE_PREFIX),
+                    s.t("ctx.removeFolder"),
+                )
+                .build(app)?,
+            )
+            .build(),
+        None => MenuBuilder::new(app)
+            .item(
+                &MenuItemBuilder::with_id(
+                    format!("{}all", ids::CTX_REFRESH_PREFIX),
+                    s.t("ctx.refreshLibrary"),
+                )
+                .build(app)?,
+            )
+            .build(),
+    }
 }
 
 /// 読書の窓のメニューのチェックの付く項目。
@@ -1082,6 +1147,9 @@ fn help_submenu<R: Runtime>(
 impl<R: Runtime> Clone for MenuChecks<R> {
     fn clone(&self) -> Self {
         Self {
+            rescan: self.rescan.clone(),
+            remove_folder: self.remove_folder.clone(),
+            rescan_texts: self.rescan_texts.clone(),
             grid: self.grid.clone(),
             list: self.list.clone(),
             sorts: self.sorts.clone(),

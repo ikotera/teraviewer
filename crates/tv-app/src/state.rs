@@ -349,6 +349,13 @@ impl UiState {
 }
 
 /// サイドバーの項目の名前が正しいか。
+/// サイドバーの項目がフォルダなら、その番号（S10a）。
+pub fn section_folder(s: &str) -> Option<i64> {
+    s.strip_prefix("folder:")
+        .and_then(|n| n.parse::<i64>().ok())
+        .filter(|n| *n > 0)
+}
+
 pub fn is_valid_section(s: &str) -> bool {
     s == "all"
         || s == "recent"
@@ -552,6 +559,10 @@ pub struct EnvOverrides {
     pub connect: Option<String>,
     /// 「Connect to Server」の窓のアドレスの初期値（画面の JS が読む。`connect` から作る）。
     pub connect_url: Option<String>,
+    /// ライブラリの窓の確認用の指定（`TERAVIEWER_LIBRARY=menu=<番号|all>,remove=<番号>,refresh=<番号>,menu_item=<ID>`。画面の JS
+    /// （ui/library.js の libraryCheck）が読む。合成の OS の操作を送らずに、右クリックのメニュー・外す確認・フォルダの
+    /// 再読み込みを本物の経路で起こす。確認用。S10a）。
+    pub library: Option<String>,
 }
 
 impl EnvOverrides {
@@ -636,6 +647,7 @@ impl EnvOverrides {
             epub: s("TERAVIEWER_EPUB"),
             pdf: s("TERAVIEWER_PDF"),
             reader: s("TERAVIEWER_READER"),
+            library: s("TERAVIEWER_LIBRARY"),
         }
     }
 

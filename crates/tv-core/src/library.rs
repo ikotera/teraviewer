@@ -40,7 +40,13 @@ pub const COVERS_DIR: &str = "covers";
 
 /// スキーマの移行。`MIGRATIONS[i]` は版 `i` から `i + 1` への SQL。足すときは末尾に足すだけにし、
 /// 既にある SQL は変えない（配った後のデータベースと食い違うため）。
-pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
+pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4];
+
+/// 版 4（S10a。R-062）: フォルダに届かない（SMB がつながらない・外付けのディスクを外した）印 `unavailable`。
+/// 本の行の `missing` は、この版から「届かないフォルダの本（Unavailable）」の意味になる（走査で見つからなかった本は
+/// 行を消す。読書の記録は書籍 ID に付くので残る）。前の版で「見つからない」だった行は、次の走査で、フォルダに届けば
+/// 消え、届かなければ Unavailable として残る。
+const SCHEMA_V4: &str = "ALTER TABLE folders ADD COLUMN unavailable INTEGER NOT NULL DEFAULT 0;";
 
 /// 版 3（S10。R-005）: 中身が手元に無い本（iCloud Drive でダウンロードされていない）の印 `cloud`。
 /// その本は仮の書籍 ID（`c1-`）で載せ、ダウンロードされた後の走査で中身から ID を作り直す。
@@ -153,6 +159,8 @@ pub struct Folder {
     pub added_at: i64,
     /// 最後に走査を終えた時刻。
     pub last_scan: Option<i64>,
+    /// 最後の走査でフォルダに届かなかった（SMB がつながらない・外付けのディスクを外した。S10a）。
+    pub unavailable: bool,
 }
 
 /// ライブラリの本。
@@ -188,7 +196,8 @@ pub struct BookEntry {
     pub added_at: i64,
     /// 最後に開いた時刻。
     pub last_opened: Option<i64>,
-    /// 見つからない（最後の走査で無かった）。
+    /// 届かない（Unavailable。最後の走査で、本のあるフォルダ・その中のフォルダに届かなかった。S10a）。
+    /// 走査で見つからなかった本は行ごと消すので、この印が付くのは届かないときだけ。
     pub missing: bool,
     /// 読めなかったときの理由。
     pub error: Option<String>,
@@ -274,7 +283,7 @@ pub struct BookQuery {
     pub folder: Option<i64>,
     /// 題名・著者に含む語（NFKC・大文字小文字を同一視）。
     pub text: Option<String>,
-    /// 見つからない本を除く。
+    /// 届かない（Unavailable）本を除く。
     pub hide_missing: bool,
     /// 件数の上限。
     pub limit: Option<usize>,
@@ -347,28 +356,33 @@ pub struct ScanReport {
     pub unchanged: usize,
     /// 動いた本（同じ書籍 ID の見つからなかった本を新しいパスにつないだ）。
     pub moved: usize,
-    /// 新たに「見つからない」になった本。
-    pub missing: usize,
+    /// 見つからなくなったので一覧から消した本（S10a。読書の記録は書籍 ID ごとに残る）。
+    pub removed: usize,
+    /// 新たに「届かない（Unavailable）」になった本（フォルダ・その中のフォルダに届かなかった。S10a）。
+    pub unavailable: usize,
     /// 速い ID が同じで中身が違う本を見つけ、全体のハッシュの ID にした数。
     pub collisions: usize,
     /// 読めなかった本（相対パスと理由）。記録は残す。
     pub errors: Vec<(String, String)>,
-    /// 中止した（途中までの結果は保存済み。「見つからない」の印は付けていない）。
+    /// 中止した（途中までの結果は保存済み。見つからなかった本も消していない）。
     pub cancelled: bool,
     /// 中身が手元に無い（ダウンロードされていない）ので読まずに載せた本（S10）。
     pub cloud: usize,
-    /// つながらなかった SMB のフォルダ（S10。本の行はそのまま残し、「見つからない」にしない）。
+    /// 届かなかったフォルダ（S10 の SMB に加え、S10a からローカルのフォルダごと無いときも。本の行は消さず
+    /// Unavailable にする）。
     pub unreachable: usize,
 }
 
 impl ScanReport {
-    fn add(&mut self, o: ScanReport) {
+    /// 別の走査の結果を足す（複数のフォルダを走査したとき）。
+    pub fn add(&mut self, o: ScanReport) {
         self.found += o.found;
         self.added += o.added;
         self.updated += o.updated;
         self.unchanged += o.unchanged;
         self.moved += o.moved;
-        self.missing += o.missing;
+        self.removed += o.removed;
+        self.unavailable += o.unavailable;
         self.collisions += o.collisions;
         self.errors.extend(o.errors);
         self.cancelled |= o.cancelled;
@@ -538,7 +552,7 @@ impl Library {
         )?;
         self.conn
             .query_row(
-                "SELECT id, path, added_at, last_scan FROM folders WHERE path = ?1",
+                "SELECT id, path, added_at, last_scan, unavailable FROM folders WHERE path = ?1",
                 params![s],
                 folder_from_row,
             )
@@ -567,14 +581,16 @@ impl Library {
         )?;
         self.conn
             .query_row(
-                "SELECT id, path, added_at, last_scan FROM folders WHERE path = ?1",
+                "SELECT id, path, added_at, last_scan, unavailable FROM folders WHERE path = ?1",
                 params![url],
                 folder_from_row,
             )
             .map_err(Error::from)
     }
 
-    /// フォルダを外す。本の行は消すが、読書の記録（書籍 ID ごと）は残す。
+    /// フォルダを外す（ライブラリから外すだけ。フォルダ・本のファイル・`.teraviewer/` には触れない。PLAN §4.1）。
+    /// 本の行は消すが、読書の記録（位置・表示設定・ハイライト。書籍 ID ごと）は残すので、同じ本を再び加えれば
+    /// 引き継ぐ（S10a。R-061）。
     pub fn remove_folder(&self, id: i64) -> Result<bool> {
         Ok(self
             .conn
@@ -586,7 +602,7 @@ impl Library {
     pub fn folders(&self) -> Result<Vec<Folder>> {
         let mut st = self
             .conn
-            .prepare("SELECT id, path, added_at, last_scan FROM folders ORDER BY id")?;
+            .prepare("SELECT id, path, added_at, last_scan, unavailable FROM folders ORDER BY id")?;
         let rows = st.query_map([], folder_from_row)?;
         Ok(rows.collect::<std::result::Result<Vec<_>, _>>()?)
     }
@@ -612,7 +628,42 @@ impl Library {
         Ok(total)
     }
 
-    /// 1 つのフォルダを走査する。
+    /// 指定したフォルダだけを走査する（S10a。R-064: ⌘R は選んでいるフォルダだけ）。無い番号は飛ばす。
+    pub fn scan_only(
+        &self,
+        ids: &[i64],
+        opts: &ScanOptions<'_>,
+        cancel: &AtomicBool,
+        progress: &mut dyn FnMut(&ScanProgress<'_>),
+    ) -> Result<ScanReport> {
+        let mut total = ScanReport::default();
+        for f in self.folders()?.into_iter().filter(|f| ids.contains(&f.id)) {
+            let r = self.scan_folder(&f, opts, cancel, progress)?;
+            total.add(r);
+            if total.cancelled {
+                break;
+            }
+        }
+        Ok(total)
+    }
+
+    /// フォルダに届かない（S10a）: 本の行は消さず、全部を Unavailable にし、フォルダにも印を付ける。
+    fn mark_unreachable(&self, folder: &Folder, why: String, report: &mut ScanReport) -> Result<()> {
+        report.unreachable += 1;
+        report.errors.push((folder.location(), why));
+        report.unavailable += self.conn.execute(
+            "UPDATE books SET missing = 1 WHERE folder_id = ?1 AND missing = 0",
+            params![folder.id],
+        )?;
+        self.conn.execute(
+            "UPDATE folders SET unavailable = 1 WHERE id = ?1",
+            params![folder.id],
+        )?;
+        Ok(())
+    }
+
+    /// 1 つのフォルダを走査する。見つからなくなった本は一覧から消す（読書の記録は残る）。フォルダに届かない
+    /// ときは何も消さず Unavailable にする（S10a。R-062）。
     pub fn scan_folder(
         &self,
         folder: &Folder,
@@ -627,19 +678,15 @@ impl Library {
             let storage = match open_location(&folder.location(), opts.remote) {
                 Ok(s) => s,
                 Err(e) => {
-                    report.unreachable = 1;
-                    report.errors.push((folder.location(), e.to_string()));
+                    self.mark_unreachable(folder, e.to_string(), &mut report)?;
                     return Ok(report);
                 }
             };
             return self.scan_storage(folder, storage, rows, opts, cancel, progress, report);
         }
         if !folder.path.is_dir() {
-            // フォルダごと無い（外した外付けのディスク・SMB 等）: 本は全部「見つからない」
-            report.missing = self.conn.execute(
-                "UPDATE books SET missing = 1 WHERE folder_id = ?1 AND missing = 0",
-                params![folder.id],
-            )?;
+            // フォルダごと無い（外した外付けのディスク・Finder でつないだ共有が外れた等）: 本は消さず Unavailable
+            self.mark_unreachable(folder, "フォルダに届かない".into(), &mut report)?;
             return Ok(report);
         }
         let storage: Arc<dyn Storage> = Arc::new(LocalStorage::new(&folder.path));
@@ -658,10 +705,27 @@ impl Library {
         progress: &mut dyn FnMut(&ScanProgress<'_>),
         mut report: ScanReport,
     ) -> Result<ScanReport> {
-        let Some(candidates) = enumerate(&*storage, &folder.path, opts, cancel, progress)? else {
-            report.cancelled = true;
-            return Ok(report);
+        let listing = match enumerate(&*storage, &folder.path, opts, cancel, progress) {
+            Ok(Some(l)) => l,
+            Ok(None) => {
+                report.cancelled = true;
+                return Ok(report);
+            }
+            // フォルダの一番上が読めない（つながったが一覧で切れた等）: 届かないものとして何も消さない
+            Err(Error::Limit(m)) => return Err(Error::Limit(m)),
+            Err(e) => {
+                self.mark_unreachable(folder, e.to_string(), &mut report)?;
+                return Ok(report);
+            }
         };
+        let Listing {
+            candidates,
+            unreadable,
+        } = listing;
+        self.conn.execute(
+            "UPDATE folders SET unavailable = 0 WHERE id = ?1",
+            params![folder.id],
+        )?;
         report.found = candidates.len();
         let mut seen: HashSet<String> = candidates.iter().map(|c| c.key.clone()).collect();
         let by_key: HashMap<&str, &Row> = rows.iter().map(|r| (r.rel_key.as_str(), r)).collect();
@@ -769,7 +833,7 @@ impl Library {
         if !report.cancelled {
             let now = now_ms();
             for r in &rows {
-                if !r.missing && !seen.contains(r.rel_key.as_str()) {
+                if !seen.contains(r.rel_key.as_str()) {
                     // 動いた本の元の行は、scan_one で新しいパスに付け替え済み（rel_key が変わっている）
                     let still: Option<String> = self
                         .conn
@@ -779,10 +843,21 @@ impl Library {
                             |x| x.get(0),
                         )
                         .optional()?;
-                    if still.as_deref() == Some(r.rel_key.as_str()) {
+                    if still.as_deref() != Some(r.rel_key.as_str()) {
+                        continue;
+                    }
+                    if under_any(&r.rel_key, &unreadable) {
+                        // 読めなかった中のフォルダ（権限・一覧の途中で切れた）の本は消さず Unavailable（S10a）
+                        if !r.missing {
+                            self.conn
+                                .execute("UPDATE books SET missing = 1 WHERE id = ?1", params![r.id])?;
+                            report.unavailable += 1;
+                        }
+                    } else {
+                        // 見つからなかった本は一覧から消す。読書の記録（書籍 ID ごと）は残る（S10a。R-062）
                         self.conn
-                            .execute("UPDATE books SET missing = 1 WHERE id = ?1", params![r.id])?;
-                        report.missing += 1;
+                            .execute("DELETE FROM books WHERE id = ?1", params![r.id])?;
+                        report.removed += 1;
                     }
                 }
             }
@@ -1846,6 +1921,7 @@ fn folder_from_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<Folder> {
         path: PathBuf::from(r.get::<_, String>(1)?),
         added_at: r.get(2)?,
         last_scan: r.get(3)?,
+        unavailable: r.get::<_, i64>(4)? != 0,
     })
 }
 
@@ -1898,14 +1974,34 @@ fn full_id_at(folder: &str, rel: &str, opts: &ScanOptions<'_>) -> Result<BookId>
 }
 
 /// フォルダをたどって本の候補を集める。中止されたら `None`。
+/// フォルダをたどった結果。
+#[derive(Debug, Default)]
+struct Listing {
+    /// 見つけた本の候補。
+    candidates: Vec<Candidate>,
+    /// 一覧を読めなかった中のフォルダ（NFC の相対パス）。この下の本は消さない（S10a）。
+    unreadable: Vec<String>,
+}
+
+/// `key`（NFC の相対パス。書庫の中の本は `<書庫>//<項目>`）が、`dirs` のどれか、またはその下にあるか。
+fn under_any(key: &str, dirs: &[String]) -> bool {
+    dirs.iter().any(|d| {
+        key.strip_prefix(d.as_str())
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+    })
+}
+
+/// フォルダをたどって本の候補を集める。中止したら `None`。一番上のフォルダが読めなければ `Err`（呼ぶ側が
+/// 「届かない」にする）。中のフォルダが読めなければ飛ばして `unreadable` に入れる。
 fn enumerate(
     storage: &dyn Storage,
     root: &Path,
     opts: &ScanOptions<'_>,
     cancel: &AtomicBool,
     progress: &mut dyn FnMut(&ScanProgress<'_>),
-) -> Result<Option<Vec<Candidate>>> {
+) -> Result<Option<Listing>> {
     let mut out = Vec::new();
+    let mut unreadable = Vec::new();
     let mut stack = vec![(String::new(), 0usize)];
     let mut seen_entries = 0usize;
     let mtime = |rel: &str| -> Option<i64> {
@@ -1919,9 +2015,14 @@ fn enumerate(
         if cancel.load(Ordering::Relaxed) {
             return Ok(None);
         }
-        let Ok(entries) = storage.list(&dir) else {
-            // 読めないフォルダ（権限等）は飛ばす
-            continue;
+        let entries = match storage.list(&dir) {
+            Ok(e) => e,
+            Err(e) if dir.is_empty() => return Err(e),
+            Err(_) => {
+                // 読めない中のフォルダ（権限等）は飛ばし、その下の本は消さない（S10a）
+                unreadable.push(nfc(&dir));
+                continue;
+            }
         };
         seen_entries += entries.len();
         if seen_entries > opts.max_entries {
@@ -2019,7 +2120,10 @@ fn enumerate(
     let mut keys = HashSet::new();
     out.retain(|c| keys.insert(c.key.clone()));
     out.sort_by(|a, b| natural_cmp(&a.key, &b.key));
-    Ok(Some(out))
+    Ok(Some(Listing {
+        candidates: out,
+        unreadable,
+    }))
 }
 
 #[cfg(test)]

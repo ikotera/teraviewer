@@ -296,13 +296,14 @@ fn lib_scan(args: &[String]) -> CliResult<()> {
     })?;
     let t_scan = t0.elapsed();
     println!(
-        "見つけた本 {}（新しく {}、読み直し {}、変わらず {}、動いた {}、見つからない {}、ID の衝突 {}、手元に無い（iCloud）{}、つながらない SMB のフォルダ {}）",
+        "見つけた本 {}（新しく {}、読み直し {}、変わらず {}、動いた {}、一覧から消した {}、届かない {}、ID の衝突 {}、手元に無い（iCloud）{}、届かないフォルダ {}）",
         report.found,
         report.added,
         report.updated,
         report.unchanged,
         report.moved,
-        report.missing,
+        report.removed,
+        report.unavailable,
         report.collisions,
         report.cloud,
         report.unreachable
@@ -414,7 +415,7 @@ fn lib_ls(args: &[String]) -> CliResult<()> {
     use std::io::Write;
     for b in &books {
         let state = if b.missing {
-            "  （見つからない）"
+            "  （届かない）"
         } else if b.error.is_some() {
             "  （読めない）"
         } else {

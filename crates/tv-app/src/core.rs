@@ -52,6 +52,30 @@ pub struct ReaderInfo {
     pub opened: i64,
 }
 
+/// フォルダを外す前の確認の窓に出すこと（S10a）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderRemoval {
+    /// 番号。
+    pub id: i64,
+    /// 表示名。
+    pub name: String,
+    /// SMB のフォルダ。
+    pub remote: bool,
+    /// キーチェーンのパスワードを消す選択肢を出すときのアカウント（SMB の名前つきで、ほかのフォルダと共有しない）。
+    pub account: Option<String>,
+}
+
+/// フォルダを外した結果（S10a）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct FolderRemoved {
+    /// 外した（無い番号なら偽）。
+    pub removed: bool,
+    /// キーチェーンのパスワードを消した。
+    pub password_deleted: bool,
+    /// キーチェーンのパスワードを消せなかった（フォルダは外れている）。
+    pub password_failed: bool,
+}
+
 /// アプリの中身。
 pub struct AppCore {
     /// データの場所。
@@ -154,10 +178,18 @@ impl AppCore {
         env: EnvOverrides,
         pdf: Option<Arc<dyn PdfHandler + Send + Sync>>,
     ) -> Result<Self> {
+        Self::open_with_passwords(data_dir, env, pdf, Arc::new(crate::remote::Keychain))
+    }
+
+    /// パスワードの置き場所を渡して開く（試験はキーチェーンの代わりにメモリを渡す。S10a）。
+    pub fn open_with_passwords(
+        data_dir: &Path,
+        env: EnvOverrides,
+        pdf: Option<Arc<dyn PdfHandler + Send + Sync>>,
+        passwords: Arc<dyn crate::remote::PasswordStore>,
+    ) -> Result<Self> {
         let lib = Library::open(data_dir)?;
-        let remote = Arc::new(crate::remote::RemoteService::new(Arc::new(
-            crate::remote::Keychain,
-        )));
+        let remote = Arc::new(crate::remote::RemoteService::new(passwords));
         let covers = CoverService::new(data_dir, pdf.clone())?;
         covers.set_remote(Arc::clone(&remote) as Arc<dyn tv_core::remote::RemoteStorages>);
         Ok(Self {
@@ -708,20 +740,63 @@ impl AppCore {
         self.with_lib(|l| Ok(FolderDto::from(&l.add_folder(path)?)))
     }
 
-    /// フォルダを外す（本の行は消えるが、読書の記録・本のファイルは残る）。SMB のフォルダなら使い回している
-    /// 接続も捨てる（キーチェーンのパスワードは残す。Finder と同じ）。
-    pub fn remove_folder(&self, id: i64) -> Result<bool> {
+    /// 外す前の確認の窓に出すこと（S10a。R-061）。無い番号なら `None`。
+    pub fn removal_info(&self, id: i64) -> Result<Option<FolderRemoval>> {
+        self.with_lib(|l| {
+            let all = l.folders()?;
+            let Some(f) = all.iter().find(|f| f.id == id) else {
+                return Ok(None);
+            };
+            let dto = FolderDto::from(f);
+            // パスワードを消す選択肢は、SMB の名前つきのフォルダで、同じアカウントを使うほかのフォルダが無いときだけ
+            // （ほかのフォルダがつながらなくなるため）
+            let account = f
+                .is_remote()
+                .then(|| crate::remote::RemoteService::account_of(&f.location()))
+                .flatten()
+                .filter(|a| {
+                    !all.iter().any(|o| {
+                        o.id != id
+                            && o.is_remote()
+                            && crate::remote::RemoteService::account_of(&o.location()).as_ref()
+                                == Some(a)
+                    })
+                });
+            Ok(Some(FolderRemoval {
+                id,
+                name: dto.name,
+                remote: dto.remote,
+                account,
+            }))
+        })
+    }
+
+    /// フォルダをライブラリから外す（S10a。R-061）。本の行は消えるが、ディスク・NAS・iCloud の本と
+    /// `.teraviewer/` には触れず、読書の記録（書籍 ID ごと）も残す。SMB のフォルダなら使い回している接続も捨てる。
+    /// `forget_password` なら、このアプリがキーチェーンに保存したそのフォルダのパスワードも消す（既定は残す。
+    /// Finder と同じ）。キーチェーンの失敗は `password_failed` で返す（フォルダは外れている）。
+    pub fn remove_folder(&self, id: i64, forget_password: bool) -> Result<FolderRemoved> {
         let url = self.with_lib(|l| {
             Ok(l.folders()?
                 .into_iter()
                 .find(|f| f.id == id && f.is_remote())
                 .map(|f| f.location()))
         })?;
-        let r = self.with_lib(|l| l.remove_folder(id))?;
+        let removed = self.with_lib(|l| l.remove_folder(id))?;
+        let mut out = FolderRemoved {
+            removed,
+            ..FolderRemoved::default()
+        };
         if let Some(u) = url {
             self.remote.forget(&u);
+            if removed && forget_password {
+                match self.remote.forget_password(&u) {
+                    Ok(()) => out.password_deleted = true,
+                    Err(_) => out.password_failed = true,
+                }
+            }
         }
-        Ok(r)
+        Ok(out)
     }
 
     /// 「Connect to Server」（S10）: SMB の共有のフォルダにつないで確かめ、ライブラリに加える（走査は呼ぶ側が始める）。

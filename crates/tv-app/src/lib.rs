@@ -37,7 +37,7 @@ use tauri::{
     AppHandle, Emitter, LogicalPosition, Manager, RunEvent, Theme, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Wry,
 };
-use tauri_plugin_dialog::DialogExt;
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogResult};
 
 use crate::books::{FolderDto, ListQuery, ListResult};
 use crate::core::{AppCore, ReaderBoot, SettingsPatch};
@@ -46,7 +46,7 @@ use crate::menu::{
     EpubChecks, EpubMenuState, MenuChecks, MenuSet, ReaderChecks, ReaderMenuState, ids,
 };
 use crate::reader::{EffectiveSettings, LayoutDto, PageResponse};
-use crate::scan::ScanEvent;
+use crate::scan::{ScanEvent, ScanTarget};
 use crate::state::{EnvOverrides, Screen, SortKey, ThemeMode, UiState, ViewMode, WindowGeom};
 use crate::strings::Strings;
 use tv_core::record::{Highlight, HighlightAnchor};
@@ -165,12 +165,73 @@ async fn add_folders(
     add_paths(&app, Arc::clone(&st), paths).await
 }
 
+/// フォルダを外す（確認なし。確認の窓は `confirm_remove_folder`）。パスワードは残す。
 #[tauri::command]
 async fn remove_folder(app: AppHandle, st: St<'_>, id: i64) -> Result<bool, String> {
     let core = Arc::clone(&st.core);
-    let r = blocking(move || core.remove_folder(id).map_err(core_error)).await?;
+    let r = blocking(move || core.remove_folder(id, false).map_err(core_error)).await?;
     let _ = app.emit("library-changed", ());
-    Ok(r)
+    Ok(r.removed)
+}
+
+/// フォルダを外す前に確認の窓を出す（S10a。R-061。右クリック・File メニュー・確認用の指定から）。
+#[tauri::command]
+async fn confirm_remove_folder(app: AppHandle, st: St<'_>, id: i64) -> Result<(), String> {
+    let st2: Arc<Shared> = Arc::clone(&st);
+    blocking(move || {
+        confirm_remove(&app, &st2, id);
+        Ok(())
+    })
+    .await
+}
+
+/// 確認用（`TERAVIEWER_LIBRARY=…,menu_item=<ID>` のときだけ）: メニューの項目を押したときと同じ処理を呼ぶ（S10a。
+/// 合成のキー（⌘R）を送らずに、メニューの経路を確かめる）。
+#[tauri::command]
+async fn debug_menu(app: AppHandle, st: St<'_>, id: String) -> Result<(), String> {
+    if st.core.env.library.is_none() {
+        return Err(unexpected("TERAVIEWER_LIBRARY is unset"));
+    }
+    st.measure(&format!("debug_menu id={id}"));
+    let app2 = app.clone();
+    app.run_on_main_thread(move || on_menu(&app2, &id))
+        .map_err(unexpected)
+}
+
+/// 1 つのフォルダを読み直す（S10a。R-063 の右クリックの「Refresh Folder」と同じ）。
+#[tauri::command]
+async fn refresh_folder(app: AppHandle, st: St<'_>, id: i64) -> Result<bool, String> {
+    Ok(start_scan_target(&app, &st, ScanTarget::folder(id)))
+}
+
+/// サイドバーの項目の右クリックのメニューを出す（S10a。R-061・R-063）。WebKit の既定のメニュー（Reload）の代わり。
+/// 位置は窓の左上からの CSS の画素。メニューが開いている間は主スレッドが待つので、裏のスレッドから出す
+/// （ロックは持たない。v0.10.2）。押された項目は `on_menu` が受ける。
+#[tauri::command]
+async fn folder_menu(
+    window: WebviewWindow,
+    st: St<'_>,
+    id: Option<i64>,
+    x: Option<f64>,
+    y: Option<f64>,
+) -> Result<(), String> {
+    let strings = st.strings;
+    st.measure(&format!(
+        "folder_menu id={}",
+        id.map_or_else(|| "all".to_string(), |i| i.to_string())
+    ));
+    blocking(move || {
+        let app = window.app_handle().clone();
+        let m = menu::folder_context(&app, strings, id).map_err(unexpected)?;
+        match (x, y) {
+            (Some(x), Some(y)) if x.is_finite() && y.is_finite() => {
+                window.popup_menu_at(&m, tauri::LogicalPosition::new(x, y))
+            }
+            _ => window.popup_menu(&m),
+        }
+        .map_err(unexpected)
+    })
+    .await
 }
 
 /// 「Connect to Server」（S10）: SMB の共有のフォルダにつなぎ、ライブラリに加えて走査を始める。失敗は英語の文言で返す。
@@ -911,15 +972,25 @@ fn emit_scan(app: &AppHandle, st: &Arc<Shared>) -> scan::Emit {
             *t = Instant::now();
             let _ = app.emit("library-changed", ());
         }
+        if let ScanEvent::Started {
+            folders, folder_id, ..
+        } = &ev
+        {
+            st.measure(&format!("scan_started folders={folders} folder={folder_id:?}"));
+        }
         if let ScanEvent::Done {
             found,
             ms,
             cancelled,
+            removed,
+            unavailable,
+            unreachable,
+            folder_id,
             ..
         } = &ev
         {
             st.measure(&format!(
-                "scan_done found={found} scan_ms={ms} cancelled={cancelled}"
+                "scan_done found={found} scan_ms={ms} cancelled={cancelled} removed={removed} unavailable={unavailable} unreachable={unreachable} folder={folder_id:?}"
             ));
         }
         let done = matches!(ev, ScanEvent::Done { .. } | ScanEvent::Failed { .. });
@@ -932,6 +1003,94 @@ fn emit_scan(app: &AppHandle, st: &Arc<Shared>) -> scan::Emit {
 
 fn start_scan(app: &AppHandle, st: &Arc<Shared>) -> bool {
     st.core.scan.start(emit_scan(app, st))
+}
+
+/// 範囲を決めて走査を始める（S10a）。
+fn start_scan_target(app: &AppHandle, st: &Arc<Shared>, target: ScanTarget) -> bool {
+    st.measure(&format!("scan_request target={target:?}"));
+    st.core.scan.start_target(target, emit_scan(app, st))
+}
+
+/// 選んでいるサイドバーの項目に合う走査の範囲（S10a。R-064: ⌘R はフォルダを選んでいればそれだけ、ほかは全部）。
+fn selected_target(st: &Shared) -> ScanTarget {
+    selected_folder(st).map_or(ScanTarget::All, ScanTarget::folder)
+}
+
+/// 選んでいるフォルダの番号（「All」「Recently Opened」なら無し）。
+fn selected_folder(st: &Shared) -> Option<i64> {
+    state::section_folder(&st.core.state.get().section)
+}
+
+/// フォルダを外す前の確認の窓（S10a。R-061）。OS の警告の窓（NSAlert）をライブラリの窓のシートとして出し、
+/// 押されたボタンで外す。SMB の名前つきのフォルダには「Remove and Delete Password」も出す。主スレッドで待たない。
+fn confirm_remove(app: &AppHandle, st: &Arc<Shared>, id: i64) {
+    let info = match st.core.removal_info(id) {
+        Ok(Some(i)) => i,
+        Ok(None) => return,
+        Err(e) => {
+            let _ = app.emit("error", core_error(e));
+            return;
+        }
+    };
+    let s = st.strings;
+    let mut msg = s.t(if info.remote {
+        "remove.messageServer"
+    } else {
+        "remove.message"
+    });
+    if let Some(a) = &info.account {
+        msg.push_str("\n\n");
+        msg.push_str(&s.t("remove.messagePassword").replace("{account}", a));
+    }
+    let remove = s.t("remove.remove");
+    let forget = s.t("remove.removeAndForget");
+    let cancel = s.t("remove.cancel");
+    let buttons = if info.account.is_some() {
+        MessageDialogButtons::YesNoCancelCustom(remove.clone(), forget.clone(), cancel)
+    } else {
+        MessageDialogButtons::OkCancelCustom(remove.clone(), cancel)
+    };
+    let mut d = app
+        .dialog()
+        .message(msg)
+        .title(s.t("remove.title").replace("{name}", &info.name))
+        .buttons(buttons);
+    if let Some(w) = app.get_webview_window(LIBRARY) {
+        d = d.parent(&w);
+    }
+    st.measure(&format!(
+        "remove_confirm_shown id={id} remote={} password_choice={}",
+        info.remote,
+        info.account.is_some()
+    ));
+    let app2 = app.clone();
+    let st2 = Arc::clone(st);
+    d.show_with_result(move |r| {
+        let forget_pw = match r {
+            MessageDialogResult::Custom(ref b) if *b == remove => false,
+            MessageDialogResult::Custom(ref b) if *b == forget => true,
+            MessageDialogResult::Ok | MessageDialogResult::Yes => false,
+            _ => {
+                st2.measure(&format!("remove_confirm id={id} answer=cancel"));
+                return;
+            }
+        };
+        match st2.core.remove_folder(id, forget_pw) {
+            Ok(out) => {
+                st2.measure(&format!(
+                    "remove_confirm id={id} answer=remove forget={forget_pw} removed={} password_deleted={}",
+                    out.removed, out.password_deleted
+                ));
+                if out.password_failed {
+                    let _ = app2.emit("error", st2.strings.t("remove.error.keychain"));
+                }
+            }
+            Err(e) => {
+                let _ = app2.emit("error", core_error(e));
+            }
+        }
+        let _ = app2.emit("library-changed", ());
+    });
 }
 
 async fn add_paths(
@@ -1420,13 +1579,39 @@ fn on_menu(app: &AppHandle, id: &str) {
             let _ = show_connect(app, &st);
         }
         ids::RESCAN => {
-            start_scan(app, &st);
+            // 選んでいるフォルダだけ（S10a。R-064）
+            start_scan_target(app, &st, selected_target(&st));
+        }
+        ids::REMOVE_FOLDER => {
+            if let Some(fid) = selected_folder(&st) {
+                let app2 = app.clone();
+                let st2 = Arc::clone(&st);
+                // ライブラリの問い合わせは主スレッドの外で
+                std::thread::spawn(move || confirm_remove(&app2, &st2, fid));
+            }
         }
         ids::CANCEL_SCAN => st.core.scan.cancel(),
         ids::LIBRARY => {
             let _ = open_library_window(app, &st);
         }
         _ => {
+            // 右クリックのメニュー（S10a）
+            if let Some(rest) = id.strip_prefix(ids::CTX_REFRESH_PREFIX) {
+                let target = rest
+                    .parse::<i64>()
+                    .map_or(ScanTarget::All, ScanTarget::folder);
+                start_scan_target(app, &st, target);
+                return;
+            }
+            if let Some(fid) = id
+                .strip_prefix(ids::CTX_REMOVE_PREFIX)
+                .and_then(|r| r.parse::<i64>().ok())
+            {
+                let app2 = app.clone();
+                let st2 = Arc::clone(&st);
+                std::thread::spawn(move || confirm_remove(&app2, &st2, fid));
+                return;
+            }
             if let Some(t) = id
                 .strip_prefix(ids::THEME_PREFIX)
                 .and_then(ThemeMode::parse)
@@ -1606,6 +1791,10 @@ pub fn run() {
             add_folder_dialog,
             add_folders,
             remove_folder,
+            confirm_remove_folder,
+            refresh_folder,
+            folder_menu,
+            debug_menu,
             rescan,
             cancel_scan,
             scan_running,

@@ -42,6 +42,14 @@
 .nav-item.missing span { color: var(--text2); }
 .nav-item.selected.missing span { color: var(--text); }
 #nav:focus .nav-item.selected.missing span { color: var(--sel-text); }
+/* 走査中のフォルダ（S10a）: 名前の右に小さな回る輪（Finder のサイドバーの取り出し中の印に近い） */
+.nav-item.scanning::after {
+  content: ''; flex: none; width: 10px; height: 10px; margin-left: auto;
+  border: 1.6px solid currentColor; border-right-color: transparent; border-radius: 50%;
+  opacity: .7; animation: tv-spin .8s linear infinite;
+}
+@keyframes tv-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .nav-item.scanning::after { animation-duration: 2.4s; } }
 .nav-icon { width: 16px; height: 16px; flex: none; color: var(--sel-bg); }
 #nav:focus .nav-item.selected .nav-icon { color: var(--sel-text); }
 .nav-add { color: var(--text2); margin-top: 2px; }
@@ -50,7 +58,11 @@
 
 #scan-status { padding: 8px 16px 4px; font-size: 11px; color: var(--text2); }
 .scan-row { display: flex; align-items: center; gap: 6px; }
-#scan-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 走査の文（フォルダの名前・消した数・届かないフォルダを足すと長い。S10a）は 3 行まで折り返す */
+#scan-text {
+  flex: 1; overflow: hidden; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-height: 1.35;
+}
 #scan-cancel {
   border: 0; background: var(--field-bg); color: var(--text); border-radius: 50%;
   width: 16px; height: 16px; line-height: 14px; font-size: 12px; padding: 0;

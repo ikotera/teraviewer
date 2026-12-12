@@ -103,6 +103,8 @@ pub trait PasswordStore: Send + Sync {
     fn get(&self, account: &str) -> Option<String>;
     /// 保存する。
     fn set(&self, account: &str, password: &str) -> Result<()>;
+    /// 消す（無ければ何もしない。S10a: フォルダを外すとき、利用者が選んだら）。
+    fn delete(&self, account: &str) -> Result<()>;
 }
 
 /// macOS のキーチェーン（このアプリの汎用パスワードの項目だけ）。
@@ -115,6 +117,9 @@ impl PasswordStore for Keychain {
     }
     fn set(&self, account: &str, password: &str) -> Result<()> {
         tv_mac::keychain::set_password(account, password)
+    }
+    fn delete(&self, account: &str) -> Result<()> {
+        tv_mac::keychain::delete_password(account)
     }
 }
 
@@ -215,6 +220,24 @@ impl RemoteService {
         if let Ok(u) = SmbUrl::parse(url) {
             self.connector.forget(&u);
         }
+    }
+
+    /// フォルダの URL のキーチェーンのアカウント（`[ドメイン;]ユーザー@ホスト[:ポート]`。ゲストなら無し。S10a）。
+    pub fn account_of(url: &str) -> Option<String> {
+        SmbUrl::parse(url).ok()?.account()
+    }
+
+    /// フォルダの URL のパスワード（キーチェーンの項目と、この起動の間だけ覚えたもの）を消す（S10a。R-061）。
+    /// 消すのはこのアプリの項目（サービス「teraviewer SMB」）だけ。ゲストの URL では何もしない。
+    pub fn forget_password(&self, url: &str) -> Result<()> {
+        let Some(account) = Self::account_of(url) else {
+            return Ok(());
+        };
+        self.session
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&account);
+        self.store.delete(&account)
     }
 }
 
@@ -365,6 +388,13 @@ mod tests {
                 .lock()
                 .map_err(|_| Error::Io(std::io::Error::other("lock")))?
                 .insert(account.into(), password.into());
+            Ok(())
+        }
+        fn delete(&self, account: &str) -> Result<()> {
+            self.0
+                .lock()
+                .map_err(|_| Error::Io(std::io::Error::other("lock")))?
+                .remove(account);
             Ok(())
         }
     }
