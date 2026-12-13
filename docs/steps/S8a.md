@@ -1,5 +1,7 @@
 # S8a の詳細: EPUB の読書の改善（v0.11.0）
 
+> 画像は公開しない方針（PLAN §9.1 Q19）でリポジトリ直下の `.private/docs/steps/`（assets-S8a/）に置いており、クローンした環境には無い。
+
 対象の要望: R-046〜R-055（原文は WISHLIST.md）。参照アプリはブック（PLAN §3）。画面の文言は英語（ui/strings/en.json）。
 
 ## 1. 要望ごとの実装
@@ -55,7 +57,7 @@ flowchart LR
 
 - 確かめたこと: 見えている窓（`screencapture -l` で自分の窓だけ）と WebView の撮影で、縦書き・横書き・100 章の本、単ページ・見開きから切り替えた直後を撮ったが、**何も出ない状態は手元では再現できなかった**（窓は描かれていた）。同じ経路に次の不具合があった（試験 `TERAVIEWER_EPUB=switch=continuous,page=3`。切り替える前のページの最初の文字が窓の中に見えるか、交差する向きのずれが 0 か、窓の真ん中に本文があるか）。
   1. 読んでいた位置が失われる: 縦書きの 100 章の本の 7 / 13 ページから切り替えると、章の始めから 1 画面分の所へ飛んだ。原因は、S7 の連続スクロールの位置の戻し方が、畳んだ範囲（CFI の位置）の `getBoundingClientRect` を使っていたこと。WebKit は畳んだ範囲に 0 の矩形を返すので、位置が「章の始め＋余白」に戻っていた。読書位置が章の途中なら、切り替えた直後に見えるのは読んでいた所ではない（推測: 利用者には「何も出ない」（読んでいた所が出ない）に見えた可能性がある）。
-  2. ページ割りのときのスクロールの位置が連続スクロールに持ち越され、交差する向きに 17 px ずれていた（R-049 のスクロールバーも出ていた: [直す前の画像](assets-S8a/before-continuous-cross-scrollbars.png)）。
+  2. ページ割りのときのスクロールの位置が連続スクロールに持ち越され、交差する向きに 17 px ずれていた（R-049 のスクロールバーも出ていた: [直す前の画像](../../.private/docs/steps/assets-S8a/before-continuous-cross-scrollbars.png)）。
   - 直す前の試験: 4 通り（縦書きの素材・100 章の本の単ページと見開き・英語の本）すべて ok=false（縦書き 3 つは位置が窓の外、4 つとも交差のずれ 17 px）。直した後: 4 通りすべて ok=true（位置が窓の中、ずれ 0）。
 - 対処: 並べ方を変えたら章の iframe を作り直す（前の割り方の状態を持ち越さない。WebKit の描画が古いまま残る型の不具合もこれで避けられると考える。推測）。位置は文字の矩形で測る（畳んだ範囲は後ろの最初の文字の矩形。`targetRect`）。位置の文字（CFI）は文字の上の点を優先して探す（行の間・ルビの上で要素の境目を拾うと、ページをまたぐ段落では段落の始め＝前のページへ戻った）。縦横を切り替えるときは、設定を書き換える前の書字方向で位置を覚える（後で覚えると新しい向きの点で古い組みの文字を探してずれた。縦横の切替の試験で見つけて直した）。
 - 実機の確認: 利用者に、前に何も出なかった本で同じ操作をしてもらう（§7）。
@@ -66,12 +68,12 @@ flowchart LR
 
 | 画像 | 見たこと |
 |---|---|
-| [縦書きの連続スクロールの章の境](assets-S8a/continuous-vertical-chapter-boundary.png) | 第 1 章の終わりと第 2 章の始めが切れ目なく続く。スクロールバーは横（本の流れの向き）だけ |
-| [横書きの連続スクロールの章の境](assets-S8a/continuous-horizontal-chapter-boundary.png) | Chapter 1 の終わりと Chapter 2。スクロールバーは縦だけ |
-| [連続スクロールに切り替えた直後](assets-S8a/after-switch-to-continuous.png) | スクロールせずに本文が出る。直す前の同じ操作: [交差する向きのスクロールバーが出ていた](assets-S8a/before-continuous-cross-scrollbars.png) |
-| [Aa のパネル（縦書き・ラテン文字のフォント）](assets-S8a/prefs-vertical-latin-font.png) | フォントの検索欄と一覧（No Japanese の印）、縦書きで日本語の字形が無い旨、行間・余白のスライダー、言語ごとの既定のボタン |
-| [Aa のパネル（英語の本・ダーク）](assets-S8a/prefs-english-dark.png) | 「Save as Default for English and Other Books」 |
-| [縦書きの本を横書きにした](assets-S8a/vertical-book-toggled-horizontal.png) | ツールバーのアイコンが横書きの印になる |
+| [縦書きの連続スクロールの章の境](../../.private/docs/steps/assets-S8a/continuous-vertical-chapter-boundary.png) | 第 1 章の終わりと第 2 章の始めが切れ目なく続く。スクロールバーは横（本の流れの向き）だけ |
+| [横書きの連続スクロールの章の境](../../.private/docs/steps/assets-S8a/continuous-horizontal-chapter-boundary.png) | Chapter 1 の終わりと Chapter 2。スクロールバーは縦だけ |
+| [連続スクロールに切り替えた直後](../../.private/docs/steps/assets-S8a/after-switch-to-continuous.png) | スクロールせずに本文が出る。直す前の同じ操作: [交差する向きのスクロールバーが出ていた](../../.private/docs/steps/assets-S8a/before-continuous-cross-scrollbars.png) |
+| [Aa のパネル（縦書き・ラテン文字のフォント）](../../.private/docs/steps/assets-S8a/prefs-vertical-latin-font.png) | フォントの検索欄と一覧（No Japanese の印）、縦書きで日本語の字形が無い旨、行間・余白のスライダー、言語ごとの既定のボタン |
+| [Aa のパネル（英語の本・ダーク）](../../.private/docs/steps/assets-S8a/prefs-english-dark.png) | 「Save as Default for English and Other Books」 |
+| [縦書きの本を横書きにした](../../.private/docs/steps/assets-S8a/vertical-book-toggled-horizontal.png) | ツールバーのアイコンが横書きの印になる |
 
 確認用の指定（`TERAVIEWER_EPUB` に足したもの）: `switch=continuous`（並べ方を切り替えて見えている物を出す。`switchwait`）、`scrolltest=回数,back=1`（ホイールの処理を合成の DOM のイベントで呼ぶ。`dy`・`wheelgap`）、`uitest=1`（下の 7 つ。`uifont`）、`scrollby=px`（連続スクロールで開いた後に進める）、`trace=1`（割り直しの位置）。`scripts/shot_app.py` に `--wait-for`（この文字列が出てから撮る）を足した。
 

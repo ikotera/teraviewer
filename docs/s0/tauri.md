@@ -1,5 +1,7 @@
 # S0: Tauri 2 ＋ Rust コアの最小試作と計測
 
+> 画像は公開しない方針（PLAN §9.1 Q19）でリポジトリ直下の `.private/docs/s0/`（assets-tauri/）に置いており、クローンした環境には無い。
+
 - 計測日: 2026-12-09
 - 試作: [prototypes/s0-tauri/](../../prototypes/s0-tauri/)（本体の Cargo ワークスペースには入れない独立したプロジェクト）
 - 比較の基準: GPUI の値は knowledge-base の [[GPUIアプリの計測値（S0）]]（teraclaw の S0。2026-12-08、同じ M1・8 GB の Mac）
@@ -156,11 +158,11 @@
 
 | 画像 | 確かめたこと |
 |---|---|
-| [epub-p1.png](assets-tauri/epub-p1.png) | 1/5 ページ。縦書きで右から左へ行が進み、見出し「羅生門」と著者名、ルビ（げにん・らしょうもん・きりぎりす等）が親文字の右に出る。行の途中で切れた字・はみ出しは無い |
-| [epub-p2.png](assets-tauri/epub-p2.png) | 2/5 ページ。1 ページ目の最後の行「…選んでいれば、」に続き「築土（ついじ）の下か、」から始まる。ページの境目で行が欠けたり重なったりしていない |
-| [epub-p5.png](assets-tauri/epub-p5.png) | 5/5 ページ（最後）。本文の末尾「（大正四年九月）」と、見本に付けた底本の注記で終わる |
-| [heic-p1.jpg](assets-tauri/heic-p1.jpg) | 4K の HEIC が WKWebView の `<img>` で表示される（縮小して JPEG で保存） |
-| [pdf-p1.png](assets-tauri/pdf-p1.png) | PDFium で Rust 側で描いた PDF の 1 ページ目（日本語の本文とベクターの曲線）。pdf.js でも同じ見た目になった |
+| [epub-p1.png](../../.private/docs/s0/assets-tauri/epub-p1.png) | 1/5 ページ。縦書きで右から左へ行が進み、見出し「羅生門」と著者名、ルビ（げにん・らしょうもん・きりぎりす等）が親文字の右に出る。行の途中で切れた字・はみ出しは無い |
+| [epub-p2.png](../../.private/docs/s0/assets-tauri/epub-p2.png) | 2/5 ページ。1 ページ目の最後の行「…選んでいれば、」に続き「築土（ついじ）の下か、」から始まる。ページの境目で行が欠けたり重なったりしていない |
+| [epub-p5.png](../../.private/docs/s0/assets-tauri/epub-p5.png) | 5/5 ページ（最後）。本文の末尾「（大正四年九月）」と、見本に付けた底本の注記で終わる |
+| [heic-p1.jpg](../../.private/docs/s0/assets-tauri/heic-p1.jpg) | 4K の HEIC が WKWebView の `<img>` で表示される（縮小して JPEG で保存） |
+| [pdf-p1.png](../../.private/docs/s0/assets-tauri/pdf-p1.png) | PDFium で Rust 側で描いた PDF の 1 ページ目（日本語の本文とベクターの曲線）。pdf.js でも同じ見た目になった |
 
 - `writing-mode: vertical-rl` と CSS の段組みによるページ割りは、WKWebView で崩れなかった（§6 の未検証事項の 1 行目は、この見本の範囲では「問題なし」）。ただし、確かめたのは 1 章・画像なし・1 種類の窓の大きさだけ。縦中横・圏点・画像・注釈・窓の大きさの変更・フォントの大きさの変更は未確認。
 - ページ割りの計算は `body.scrollHeight` から段の数を出すだけの簡易なもの（EPUB の CFI での位置の保持はしていない）。

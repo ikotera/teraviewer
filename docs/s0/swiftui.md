@@ -1,5 +1,7 @@
 # S0: SwiftUI / AppKit ＋ Rust コアの試作と計測
 
+> 画像は公開しない方針（PLAN §9.1 Q19）でリポジトリ直下の `.private/docs/s0/`（assets-swiftui/）に置いており、クローンした環境には無い。
+
 - 日付: 2026-12-09（JST 01:15〜02:15）
 - 試作: [prototypes/s0-swiftui/](../../prototypes/s0-swiftui/)（再現の手順は同フォルダの README.md）
 - 環境: Apple M1・メモリ 8 GB、macOS 27.2.1、Xcode 27.2（Swift 6.4.2）、Rust 1.96.0。内蔵の Retina（2 倍）の画面に窓 1200×800 pt
@@ -33,11 +35,11 @@
 
 | EPUB 1 ページ目 | EPUB 4 ページ目 | EPUB 7 ページ目（最後） |
 |---|---|---|
-| ![EPUB 1](assets-swiftui/epub_p0.jpg) | ![EPUB 4](assets-swiftui/epub_p3.jpg) | ![EPUB 7](assets-swiftui/epub_p6.jpg) |
+| ![EPUB 1](../../.private/docs/s0/assets-swiftui/epub_p0.jpg) | ![EPUB 4](../../.private/docs/s0/assets-swiftui/epub_p3.jpg) | ![EPUB 7](../../.private/docs/s0/assets-swiftui/epub_p6.jpg) |
 
 | 4K の HEIC（縮小して復号） | PDF の 1 ページ |
 |---|---|
-| ![HEIC](assets-swiftui/image_p1_heic.jpg) | ![PDF](assets-swiftui/pdf_p0.jpg) |
+| ![HEIC](../../.private/docs/s0/assets-swiftui/image_p1_heic.jpg) | ![PDF](../../.private/docs/s0/assets-swiftui/pdf_p0.jpg) |
 
 - 【実測】縦書きで行が右から左へ進み、ルビは親文字の右に小さく出た。ページの上下の端で文字が切れたり、前後のページの行が見切れたりしていない。最後のページの奥付（小さい文字）も切れていない。
 - 【実測】画像は縦横比を保って窓に収まり、PDF は文字・画像・図形とも描かれた。
