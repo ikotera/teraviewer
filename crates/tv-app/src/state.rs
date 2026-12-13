@@ -195,6 +195,8 @@ pub struct UiState {
     pub sync: bool,
     /// 最後にうまくいった同期の時刻（S11。設定の窓に出す）。
     pub sync_last: Option<i64>,
+    /// どこでもポップアップ辞書にマウスの下の単語を渡す（S12。R-007。既定は入）。
+    pub dict_link: bool,
 }
 
 /// EPUB の本文の表示の好み（S7。R-010・R-018・R-022・R-023・R-025・R-027）。
@@ -305,6 +307,7 @@ impl Default for UiState {
             reader_en: None,
             sync: true,
             sync_last: None,
+            dict_link: true,
         }
     }
 }
@@ -340,6 +343,7 @@ impl UiState {
         field!(reader_en);
         field!(sync);
         field!(sync_last);
+        field!(dict_link);
         out.reader = out.reader.sanitized();
         out.reader_ja = out
             .reader_ja

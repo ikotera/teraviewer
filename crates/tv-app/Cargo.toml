@@ -37,9 +37,14 @@ serde_json = "1.0.157"
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = "0.6.3"
 block2 = "0.6.2"
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSError"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSData", "NSError", "NSString", "NSGeometry", "objc2-core-foundation"] }
 objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSImage"] }
 objc2-web-kit = { version = "0.3.2", default-features = false, features = ["std", "WKWebView", "WKSnapshotConfiguration", "block2", "objc2-app-kit"] }
+
+# S12: どこでもポップアップ辞書との受け渡しのソケット（相手のユーザー ID・利用者の一時フォルダ・残ったソケットの掃除）。
+# 既に依存の中にある版（新しいクレートは増えない）
+[target.'cfg(unix)'.dependencies]
+libc = "0.2.191"
 
 [dev-dependencies]
 # テストの中で本（画像の束）を作る。tv-core が既に使っている版（新しいクレートは増えない）

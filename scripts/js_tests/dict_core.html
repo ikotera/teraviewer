@@ -1,0 +1,146 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>dict-core の試験</title></head>
+<body>
+<!-- S12: どこでもポップアップ辞書への受け渡し（ui/dict-core.js・EpubCore.hoverAt・PdfCore.hoverAt）の試験。
+     scripts/run_js_tests.py が画面に出さない WKWebView で開く。EPUB は本物の文書を描いて文字の矩形の点で引く -->
+<script src="../../ui/dict-core.js"></script>
+<script src="../../ui/epub-core.js"></script>
+<script src="../../ui/pdf-core.js"></script>
+<script>
+'use strict';
+const post = (s) => { try { window.webkit.messageHandlers.tv.postMessage(String(s)); } catch (e) { console.log(s); } };
+let pass = 0, fail = 0;
+function ok(cond, name, extra) {
+  if (cond) pass++; else { fail++; post(`FAIL ${name}${extra !== undefined ? ' ' + JSON.stringify(extra) : ''}`); }
+}
+function eq(a, b, name) { ok(JSON.stringify(a) === JSON.stringify(b), name, { got: a, want: b }); }
+const flat = (arr) => Float32Array.from(arr.flat());
+
+/** 文書 d の要素 id の中の文字 [i, i+1) の矩形の中の点（frac: 文字の中の位置 0〜1） */
+function pointOf(d, node, i, fx, fy) {
+  const r = d.createRange(); r.setStart(node, i); r.setEnd(node, i + 1);
+  const b = r.getClientRects()[0];
+  return [b.left + b.width * (fx == null ? 0.5 : fx), b.top + b.height * (fy == null ? 0.5 : fy)];
+}
+async function frame(html) {
+  const f = document.createElement('iframe');
+  f.style.cssText = 'width:640px;height:420px;border:0';
+  f.srcdoc = html;
+  const loaded = new Promise((r) => { f.onload = r; setTimeout(r, 3000); });
+  document.body.appendChild(f);
+  await loaded;
+  return f.contentDocument;
+}
+
+async function run() {
+  // ---------------------------------------------------------------- 純粋な関数
+  eq(DictCore.collapse('a \n\t b\u00a0c'), 'a b c', '空白をまとめる');
+  eq(DictCore.joinWindow('The  increased ', 'cost of\nborrowing', 60), { text: 'The increased cost of borrowing', idx: 14 }, '窓（空白をまとめる）');
+  const long = 'x'.repeat(100);
+  const jw = DictCore.joinWindow(long, 'y' + long, 60);
+  eq([jw.text.length, jw.idx], [120, 60], '窓は前後 60 字まで');
+  eq(DictCore.joinWindow('😀😀', '猫', 1), { text: '😀猫', idx: 2 }, '窓はスカラー値で数える（サロゲートを割らない）');
+  eq(DictCore.pickWord('The increased cost', 6, 'en'), { start: 4, end: 13 }, '英語の単語');
+  eq(DictCore.pickWord('The increased cost', 3, 'en'), { start: 4, end: 13 }, '空白の上は右の単語');
+  eq(DictCore.pickWord('end.', 3, 'en'), null, '行末の記号は単語なし');
+  eq(DictCore.pickWord('abc', 5, 'en'), null, '範囲の外');
+  const jp = DictCore.pickWord('吾輩は猫である。', 3, 'ja');
+  eq(jp, { start: 3, end: 4 }, '日本語の単語（猫）');
+  const r1 = DictCore.result('The ', 'increased cost of borrowing.', 'en', { vertical: false, rect: [1, 2, 3, 4] });
+  eq([r1.status, r1.word, r1.start, r1.end, r1.lang, r1.rect], ['word', 'increased', 4, 13, 'en', [1, 2, 3, 4]], '返事の形');
+  const r2 = DictCore.result('😀 ', 'cat', null, null);
+  eq([r2.word, r2.start, r2.end, r2.lang], ['cat', 2, 5, 'en'], 'start・end はスカラー値（絵文字の後ろ）');
+  eq(DictCore.result('a ', ' ', 'en').status, 'none', '空白だけは none');
+  eq(DictCore.result('', '吾輩は', null).lang, 'ja', '言語の推測');
+
+  // 入口: 本文が無い・例外
+  eq(JSON.parse(DictCore.at(10, 10)), { status: 'no_text' }, '本文の無い窓は no_text');
+  window.__tvPdf = { dictAt: () => DictCore.result('', 'hello world', 'en') };
+  const a1 = JSON.parse(DictCore.at(1, 1));
+  eq([a1.status, a1.source, a1.word], ['word', 'pdf', 'hello'], '入口は source を足す');
+  window.__tvPdf = { dictAt: () => { throw new Error('boom'); } };
+  eq(JSON.parse(DictCore.at(1, 1)).status, 'error', '例外は error');
+  delete window.__tvPdf;
+
+  // ---------------------------------------------------------------- EPUB: 横書きの英語
+  {
+    const d = await frame('<html lang="en"><body style="margin:20px;font:20px/1.6 serif"><p id="a">The <i>increased</i> cost of borrowing weighed on markets.</p><p id="b">Second para.</p></body></html>');
+    const it = d.querySelector('i').firstChild;
+    const [x, y] = pointOf(d, it, 2);
+    const w = EpubCore.hoverAt(d, x, y, 60);
+    ok(w && w.after.startsWith('creased cost of borrowing') && w.before === 'The in' && w.lang === 'en' && !w.vertical, 'EPUB 横書き: 前後の文字列（段落の中の要素をまたぐ）', w);
+    const res = DictCore.result(w.before, w.after, w.lang, {});
+    eq([res.word, res.start, res.end], ['increased', 4, 13], 'EPUB 横書き: 単語');
+    ok(!res.text.includes('Second'), 'EPUB 横書き: 次の段落を含まない', res.text);
+    // 文字の後半（caretRangeFromPoint は次の文字の前を返す）
+    const [x2, y2] = pointOf(d, it, 2, 0.75);
+    const w2 = EpubCore.hoverAt(d, x2, y2, 60);
+    ok(w2 && w2.after.startsWith('creased'), 'EPUB 横書き: 文字の後半でもその文字', w2);
+    eq(EpubCore.hoverAt(d, 630, 410, 60), null, 'EPUB: 文字の無い所は null');
+  }
+
+  // ---------------------------------------------------------------- EPUB: 縦書きの日本語とルビ
+  {
+    const d = await frame('<html lang="ja"><body style="margin:20px;height:380px;writing-mode:vertical-rl;font:24px/1.8 serif"><p id="a">吾輩は<ruby>猫<rt>ねこ</rt></ruby>である。名前はまだ<ruby>無<rt>な</rt></ruby>い。</p></body></html>');
+    const p = d.getElementById('a');
+    const t0 = p.firstChild; // 「吾輩は」
+    const [x, y] = pointOf(d, t0, 1); // 「輩」
+    const w = EpubCore.hoverAt(d, x, y, 60);
+    ok(w && w.vertical && w.before === '吾' && w.after.startsWith('輩は猫である。'), 'EPUB 縦書き: 前後（ルビの rt を除く）', w);
+    const res = DictCore.result(w.before, w.after, w.lang, {});
+    eq([res.word, res.text], ['吾輩', '吾輩は猫である。名前はまだ無い。'], 'EPUB 縦書き: 単語と文脈');
+    // ルビ（rt）の上 → 親字
+    const rt = d.querySelector('rt').firstChild;
+    const [rx, ry] = pointOf(d, rt, 1);
+    const wr = EpubCore.hoverAt(d, rx, ry, 60);
+    ok(wr && wr.ruby === 'ねこ' && wr.after.startsWith('猫である') && wr.before === '吾輩は', 'EPUB: ルビの上は親字を優先', wr);
+    const rr = DictCore.result(wr.before, wr.after, 'ja', { ruby: wr.ruby });
+    eq([rr.word, rr.ruby], ['猫', 'ねこ'], 'EPUB: ルビの上の単語は親字');
+    // 親字の上（ルビを添える）
+    const base = d.querySelector('ruby').firstChild;
+    const [bx, by] = pointOf(d, base, 0);
+    const wb = EpubCore.hoverAt(d, bx, by, 60);
+    ok(wb && wb.ruby === 'ねこ' && wb.after.startsWith('猫である'), 'EPUB: 親字の上はルビも添える', wb);
+  }
+  // 複数の字の親字（黒洞々）: rt の上でも親字の 2 字目の上でも、親字の全体が 1 語
+  {
+    const d = await frame('<html lang="ja"><body style="margin:20px;height:380px;writing-mode:vertical-rl;font:24px/1.8 serif"><p>外には、ただ、<ruby>黒洞々<rt>こくとうとう</rt></ruby>たる夜があるばかりである。</p></body></html>');
+    const rt = d.querySelector('rt').firstChild;
+    const [rx, ry] = pointOf(d, rt, 4);
+    const w1 = EpubCore.hoverAt(d, rx, ry, 60);
+    const r1 = w1 && DictCore.result(w1.before, w1.after, 'ja', { ruby: w1.ruby }, w1.wordLen);
+    ok(r1 && r1.word === '黒洞々' && r1.ruby === 'こくとうとう', 'EPUB: 長いルビの上は親字の全体', r1);
+    const base = d.querySelector('ruby').firstChild;
+    const [bx, by] = pointOf(d, base, 1);
+    const w2 = EpubCore.hoverAt(d, bx, by, 60);
+    const r2 = w2 && DictCore.result(w2.before, w2.after, 'ja', {}, w2.wordLen);
+    ok(r2 && r2.word === '黒洞々' && r2.text.startsWith('外には、ただ、黒洞々たる'), 'EPUB: 親字の 2 字目でも親字の全体', r2);
+  }
+
+  // ---------------------------------------------------------------- PDF: 文字と矩形から
+  {
+    // 横書き 2 行: "The increased" / "cost"（行末の補った改行）
+    const text = 'The increased\ncost';
+    const cs = PdfCore.chars(text);
+    const rects = [];
+    for (let i = 0; i < 13; i++) rects.push([i * 10, 0, 10, 12]);
+    rects.push([0, 0, 0, 0]);
+    for (let i = 0; i < 4; i++) rects.push([i * 10, 20, 10, 12]);
+    const w = PdfCore.hoverAt(cs, flat(rects), 65, 5, 60);
+    ok(w && w.before === 'The in' && w.after === 'creased cost' && !w.vertical, 'PDF 横書き: 行をまたぐ（改行は空白）', w);
+    eq(DictCore.result(w.before, w.after, null).word, 'increased', 'PDF 横書き: 単語');
+    eq(PdfCore.hoverAt(cs, flat(rects), 500, 500, 60), null, 'PDF: 文字の外は null');
+    // 縦書き: 右の列「吾輩は猫」、左の列「である」（読む順）。行末の改行は両側が漢字・かななのでつなぐ
+    const vt = '吾輩は猫\nである';
+    const vc = PdfCore.chars(vt);
+    const vr = [[100, 10, 14, 12], [100, 22, 14, 12], [100, 34, 14, 12], [100, 46, 14, 12], [0, 0, 0, 0], [80, 10, 14, 12], [80, 22, 14, 12], [80, 34, 14, 12]];
+    const wv = PdfCore.hoverAt(vc, flat(vr), 105, 50, 60);
+    ok(wv && wv.vertical && wv.before === '吾輩は' && wv.after === '猫である', 'PDF 縦書き: 列をまたいでつなぐ', wv);
+    eq(DictCore.result(wv.before, wv.after, null).word, '猫', 'PDF 縦書き: 単語');
+  }
+
+  post(`done pass=${pass} fail=${fail}`);
+}
+run().catch((e) => { post(`FAIL exception ${e} ${e.stack}`); post(`done pass=${pass} fail=${fail + 1}`); });
+</script>
+</body></html>

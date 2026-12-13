@@ -10,6 +10,8 @@
 pub mod books;
 pub mod core;
 pub mod covers;
+#[cfg(unix)]
+pub mod dict_link;
 pub mod epub;
 pub mod menu;
 pub mod pdf;
@@ -86,6 +88,9 @@ pub struct Shared {
     sides: Mutex<std::collections::HashMap<String, String>>,
     /// iCloud Drive の本のダウンロードの中止の印（行ごと。S10）。
     downloads: Mutex<std::collections::HashMap<i64, Arc<std::sync::atomic::AtomicBool>>>,
+    /// どこでもポップアップ辞書への受け渡しの口（S12。起動の setup で作る）。
+    #[cfg(unix)]
+    dict: std::sync::OnceLock<dict_link::DictLink>,
 }
 
 /// メニューの種類（前面の窓に合わせて切り替える）。
@@ -388,6 +393,47 @@ async fn sync_take_notice(
     st: St<'_>,
 ) -> Result<sync_svc::PendingNotices, String> {
     Ok(st.core.sync.take_notice(window.label()))
+}
+
+// ------------------------------------------------------------ どこでもポップアップ辞書との連携（S12。R-007）
+
+/// 連携を入れる・切る（設定の窓）。切るとソケットを消し、辞書のアプリは今までどおり OCR で読む。
+#[tauri::command]
+async fn dict_link_set_enabled(st: St<'_>, on: bool) -> Result<(), String> {
+    st.core.state.update(|s| s.dict_link = on);
+    #[cfg(unix)]
+    if let Some(l) = st.dict.get() {
+        l.set_enabled(on);
+    }
+    st.measure(&format!("dict_link_enabled on={on}"));
+    Ok(())
+}
+
+/// 受け渡しの口を作る（macOS）。ソケットは利用者の一時フォルダの `teraviewer-dict/<pid>.sock`。
+#[cfg(target_os = "macos")]
+fn start_dict_link(app: &AppHandle, st: &Arc<Shared>) {
+    let Some(base) = dict_link::base_dir() else {
+        return;
+    };
+    let on = st.core.state.get().dict_link;
+    let log: Option<dict_link::Log> = if st.core.env.measure {
+        let st2 = Arc::clone(st);
+        Some(Arc::new(move |l: &str| st2.measure(l)))
+    } else {
+        None
+    };
+    let resolver = Arc::new(dict_link::mac::MacResolver {
+        app: app.clone(),
+        measure: st.core.env.measure,
+    });
+    let link = dict_link::DictLink::new(base.join(dict_link::DIR_NAME), resolver, on, log);
+    st.measure(&format!(
+        "dict_link on={on} socket={}",
+        link.socket_path()
+            .map(|p| p.display().to_string())
+            .unwrap_or_default()
+    ));
+    let _ = st.dict.set(link);
 }
 
 /// 同期の知らせを画面へ送る（ロックを持たずに呼ばれる）。最後に同期した時刻は状態に覚える。
@@ -1608,7 +1654,7 @@ fn show_settings(app: &AppHandle, st: &Arc<Shared>) -> tauri::Result<()> {
     }
     let win = WebviewWindowBuilder::new(app, SETTINGS, WebviewUrl::App("settings.html".into()))
         .title(st.strings.t("settings.title"))
-        .inner_size(560.0, 430.0)
+        .inner_size(560.0, 520.0)
         .resizable(false)
         .minimizable(false)
         .maximizable(false)
@@ -1734,6 +1780,8 @@ pub fn run() {
         thumbs: Mutex::new(std::collections::HashMap::new()),
         sides: Mutex::new(std::collections::HashMap::new()),
         downloads: Mutex::new(std::collections::HashMap::new()),
+        #[cfg(unix)]
+        dict: std::sync::OnceLock::new(),
     });
     shared.measure("rust_main");
 
@@ -1904,7 +1952,8 @@ pub fn run() {
             sync_status,
             sync_set_enabled,
             sync_now,
-            sync_take_notice
+            sync_take_notice,
+            dict_link_set_enabled
         ])
         .on_menu_event(|app, ev| on_menu(app, ev.id().as_ref()))
         .on_page_load(|w, p| {
@@ -1941,6 +1990,8 @@ pub fn run() {
                 .sync
                 .set_emit(Some(sync_emitter(&handle, st.core.state.clone())));
             open_library_window(&handle, &st)?;
+            #[cfg(target_os = "macos")]
+            start_dict_link(&handle, &st);
             if !st.core.env.no_scan {
                 // 起動の走査（差分。変わっていない 1,000 冊で約 17 ms。PLAN §11.2）。最初の描画を待たずに裏で
                 start_scan(&handle, &st);
@@ -1998,6 +2049,10 @@ pub fn run() {
                 let flushed = st.core.sync.flush(std::time::Duration::from_secs(3));
                 st.measure(&format!("sync_flush_on_exit done={flushed}"));
                 let _ = st.core.state.flush();
+                #[cfg(unix)]
+                if let Some(l) = st.dict.get() {
+                    l.stop();
+                }
             }
         }
         _ => {}

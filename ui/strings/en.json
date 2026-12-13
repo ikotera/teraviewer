@@ -434,5 +434,8 @@
   "settings.syncPending": "“{name}”: {count} sync files from other devices aren’t downloaded from iCloud yet. They’re downloaded when you open a book in this folder or choose Sync Now.",
   "settings.syncPendingOne": "“{name}”: 1 sync file from another device isn’t downloaded from iCloud yet. It’s downloaded when you open a book in this folder or choose Sync Now.",
   "settings.syncSkipped": "“{name}”: {count} damaged or unsupported sync files were skipped.",
-  "settings.syncSkippedOne": "“{name}”: 1 damaged or unsupported sync file was skipped."
+  "settings.syncSkippedOne": "“{name}”: 1 damaged or unsupported sync file was skipped.",
+  "settings.dict": "Dictionary",
+  "settings.dictOn": "Let Popup Dictionary Anywhere read the word under the pointer",
+  "settings.dictNote": "When Popup Dictionary Anywhere is on, it asks teraviewer for the word under the pointer in EPUB and PDF text instead of reading the screen, so lookups are faster and exact. Only apps running as you can ask, and only for the word at the pointer. Images and scanned pages are still read from the screen."
 }

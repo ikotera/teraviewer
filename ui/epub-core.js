@@ -450,6 +450,89 @@ const EpubCore = (() => {
     return { word: word.trim(), context: text.slice(ctxStart, Math.min(text.length, start + word.length + 20)), offset: start - ctxStart };
   }
 
+  /**
+   * どこでもポップアップ辞書への受け渡し（S12）: 文書の中の点（iframe の中の座標）の文字と、その段落（ブロック）の
+   * 前後の文字列（ルビの rt・rp を除く）。ルビの上なら親字の始めを点の文字にする。点が文字の上でなければ null。
+   * 返り値 { before, after, lang, vertical, ruby, wordLen, rect }（wordLen はルビの親字の字数（親字を 1 語にする）、
+   * rect は点の文字の矩形 [左, 上, 幅, 高さ]、文書の座標）
+   */
+  function hoverAt(doc, x, y, radius) {
+    const lim = (radius || 60) * 2;
+    const r = doc.caretRangeFromPoint ? doc.caretRangeFromPoint(x, y) : null;
+    if (!r || !isText(r.startContainer)) return null;
+    let node = r.startContainer;
+    // caretRangeFromPoint は点に近い「文字の間」を返すので、点が文字の後半なら文字はその 1 つ前（斜体などではさらにずれるので前後 2 字を見る）
+    // （まず余裕なしで試し、無ければ 1 px、3 px の余裕で。ルビで字間が空いた縦書きの隙間でも近い字を拾う）
+    const boxAt = (n, i, t) => {
+      if (i < 0 || i >= n.data.length) return null;
+      const p = doc.createRange();
+      p.setStart(n, i); p.setEnd(n, Math.min(n.data.length, i + 1));
+      for (const b of p.getClientRects()) if (x >= b.left - t && x <= b.right + t && y >= b.top - t && y <= b.bottom + t) return b;
+      return null;
+    };
+    // 両方が点を含む（斜体などで矩形が重なる）ときは、中心が点に近い方
+    let i = -1, box = null;
+    for (const t of [0, 1, 3]) {
+      let best = Infinity;
+      for (const k of [r.startOffset, r.startOffset - 1, r.startOffset + 1, r.startOffset - 2]) {
+        const b = boxAt(node, k, t);
+        if (!b) continue;
+        const d = Math.hypot(x - (b.left + b.width / 2), y - (b.top + b.height / 2));
+        if (d < best) { best = d; box = b; i = k; }
+      }
+      if (box) break;
+    }
+    if (!box) return null;
+    if (i > 0 && /[\udc00-\udfff]/.test(node.data[i])) i--; // サロゲートの後ろ半分
+    const skip = (n) => !!(n.parentElement && n.parentElement.closest('rt, rp, script, style'));
+    let ruby = null;
+    const el = node.parentElement;
+    const rt = el && el.closest('rt, rp');
+    const rb = el && el.closest('ruby');
+    // ルビの付いた語（rt の上でも親字の上でも）: 親字の全体を 1 語にする（親字の始めを点の文字に）
+    let wordLen = null;
+    if (rt && !rb) return null;
+    if (rb) {
+      const t = rb.querySelector('rt');
+      ruby = t ? t.textContent.trim() : (rt ? rt.textContent.trim() : null);
+      const w = doc.createTreeWalker(rb, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (skip(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+      let base = '', first = null, b;
+      while ((b = w.nextNode())) { if (!first) first = b; base += b.data; }
+      if (!first) return null;
+      node = first; i = 0;
+      wordLen = Array.from(base.trim()).length || null;
+    }
+    // 段落（表示がインラインでない最も近い祖先）
+    const win = doc.defaultView;
+    let blk = node.parentElement;
+    while (blk && blk.parentElement && blk !== doc.body) {
+      const d = win.getComputedStyle(blk).display;
+      if (!/^(inline|contents|ruby)/.test(d)) break;
+      blk = blk.parentElement;
+    }
+    const walker = doc.createTreeWalker(blk || doc.body, NodeFilter.SHOW_TEXT, { acceptNode: (n) => (skip(n) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT) });
+    let before = '', after = '', found = false, n;
+    while ((n = walker.nextNode())) {
+      if (!found) {
+        if (n === node) { before += n.data.slice(0, i); after = n.data.slice(i); found = true; }
+        else { before += n.data; if (before.length > lim * 2) before = before.slice(-lim); }
+      } else {
+        if (after.length > lim) break;
+        after += n.data;
+      }
+    }
+    if (!found) return null;
+    let lang = '';
+    for (let e = node.parentElement; e && !lang; e = e.parentElement) {
+      lang = e.getAttribute('lang') || e.getAttributeNS('http://www.w3.org/XML/1998/namespace', 'lang') || '';
+    }
+    const wm = win.getComputedStyle(node.parentElement).writingMode || '';
+    return {
+      before, after, lang: lang || null, vertical: /^(vertical|tb)/.test(wm), ruby: ruby || null, wordLen,
+      rect: [box.left, box.top, box.width, box.height],
+    };
+  }
+
   // ---------------------------------------------------------------- ページ割りの計算
 
   /** 段組みの大きさ（スクロールの大きさ）と 1 ページの大きさからページ数 */
@@ -479,6 +562,6 @@ const EpubCore = (() => {
 
   return {
     INERT, sanitize, elementSteps, pointSteps, cfiFromPoint, cfiFromRange, parseCfi, parseCfiEnd, rangeFromCfi,
-    walkText, elementAtSteps, rangeForHit, findText, textOfRange, textAtPoint, pageCount, pageOfOffset, isInert, scrollThumb,
+    walkText, elementAtSteps, rangeForHit, findText, textOfRange, textAtPoint, hoverAt, pageCount, pageOfOffset, isInert, scrollThumb,
   };
 })();

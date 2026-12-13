@@ -65,6 +65,10 @@ function syncStatusLines(s, now) {
       msgs.appendChild(d);
     }
   }
+  // どこでもポップアップ辞書との連携（S12）
+  const dictOn = document.getElementById('dict-on');
+  dictOn.checked = TV.state.dict_link !== false;
+  dictOn.addEventListener('change', () => { invoke('dict_link_set_enabled', { on: dictOn.checked }).catch(() => {}); });
   on.checked = TV.state.sync !== false;
   on.addEventListener('change', () => { invoke('sync_set_enabled', { on: on.checked }).catch(() => {}); });
   now.addEventListener('click', () => { invoke('sync_now').catch(() => {}); });

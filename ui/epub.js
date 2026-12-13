@@ -1603,7 +1603,24 @@ function startEpub() {
     out.views = E.views.length;
     return out;
   }
-  window.__tvEpub = { selectionCfi, wordAt, state: () => ({ c: E.c, p: E.p, geom: E.geom, views: E.views.map((v) => ({ c: v.c, pages: v.pages })) }) };
+  /**
+   * どこでもポップアップ辞書への受け渡し（S12。ui/dict-core.js の DictCore.at から呼ぶ）。点（読書の窓の CSS 画素）が
+   * 本文の iframe の上なら、その文字の単語と前後の文字列。ツールバー・浮き窓の上、文字の無い所（画像）は null（OCR に戻る）
+   */
+  function dictAt(clientX, clientY) {
+    const top = document.elementFromPoint(clientX, clientY);
+    if (!top || top.tagName !== 'IFRAME') return null;
+    const v = shownViews().find((s) => s.iframe === top);
+    if (!v || !v.doc) return null;
+    const r = v.iframe.getBoundingClientRect();
+    const sc = v.fixed ? scaleOf(v) : 1;
+    const w = EpubCore.hoverAt(v.doc, (clientX - r.left) / sc, (clientY - r.top) / sc, DictCore.RADIUS);
+    if (!w) return null;
+    const lang = w.lang || (v.doc.documentElement && v.doc.documentElement.lang) || null;
+    const rect = [r.left + w.rect[0] * sc, r.top + w.rect[1] * sc, w.rect[2] * sc, w.rect[3] * sc];
+    return DictCore.result(w.before, w.after, lang, { vertical: w.vertical, ruby: w.ruby, rect }, w.wordLen);
+  }
+  window.__tvEpub = { selectionCfi, wordAt, dictAt, state: () => ({ c: E.c, p: E.p, geom: E.geom, views: E.views.map((v) => ({ c: v.c, pages: v.pages })) }) };
 
   // ------------------------------------------------------------ ハイライトとメモ（S9。R-028。参照アプリ: ブック）
   // 保存は Rust（S4 の形式。CFI の範囲・色・メモ・抜き書き。本のファイルには書かない）。描くのは CSS Custom Highlight

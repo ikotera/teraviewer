@@ -489,7 +489,26 @@ function startPdf(V) {
     const t = P.text.get(h.p);
     return t ? PdfCore.textAtPoint(t.chars, t.rects, h.pt[0], h.pt[1]) : null;
   }
-  window.__tvPdf = { selectionAnchor, wordAt, state: () => ({ page: S.page, sel: P.sel, hits: P.hits.length, back: P.back.length }) };
+  /**
+   * どこでもポップアップ辞書への受け渡し（S12。ui/dict-core.js の DictCore.at から呼ぶ）。点（読書の窓の CSS 画素）の
+   * 単語。ページの上でない・文字の索引がまだ無い・文字の無い所（スキャンの PDF・図）は null（辞書のアプリは OCR に戻る）
+   */
+  function dictAt(clientX, clientY) {
+    const top = document.elementFromPoint(clientX, clientY);
+    if (!top || !scroller.contains(top)) return null;
+    const h = hit({ clientX, clientY });
+    if (!h) return null;
+    const t = P.text.get(h.p);
+    if (!t) { ensureText(h.p); return null; }
+    const w = PdfCore.hoverAt(t.chars, t.rects, h.pt[0], h.pt[1], DictCore.RADIUS);
+    if (!w) return null;
+    const place = V.placed.get(h.p);
+    const r = sheet.getBoundingClientRect();
+    const k = w.index * 4;
+    const c = PdfCore.toCss([t.rects[k], t.rects[k + 1], t.rects[k + 2], t.rects[k + 3]], place, sizeOf(h.p), fracOf(h.p));
+    return DictCore.result(w.before, w.after, null, { vertical: w.vertical, rect: [r.left + c[0], r.top + c[1], c[2], c[3]] });
+  }
+  window.__tvPdf = { selectionAnchor, wordAt, dictAt, state: () => ({ page: S.page, sel: P.sel, hits: P.hits.length, back: P.back.length }) };
 
   // ------------------------------------------------------------ ハイライトとメモ（S9。R-042。参照アプリ: ブック）
   // 保存は Rust（S4 の形式。ページ＋文字の番号の範囲＋矩形（ページの点）。本のファイルには書かない）。描くのは重ねる層

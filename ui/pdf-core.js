@@ -130,6 +130,33 @@ const PdfCore = (() => {
     return { word: word.trim(), context: ctx, offset: start, index: i, start: ws, end: ws + chars(word).length };
   }
 
+  /**
+   * どこでもポップアップ辞書への受け渡し（S12）: 点（ページの点）の文字と、前後の文字列（行をまたぐ。行末の改行は、
+   * 両側が漢字・かなならつなぎ、そうでなければ空白にする）。文字の上でなければ null。
+   * 返り値 { before, after, vertical, index }
+   */
+  function hoverAt(cs, rects, x, y, radius) {
+    const i = charAt(rects, x, y, 1);
+    if (i < 0) return null;
+    const lim = (radius || 60) * 2;
+    const cjk = (c) => /[\u3000-\u30ff\u3400-\u9fff\uf900-\ufaff\uff00-\uffef]/.test(c || '');
+    const piece = (a, b) => {
+      let s = '';
+      for (let k = a; k < b; k++) {
+        const c = cs[k];
+        if (c === '\n' || c === '\r') s += cjk(cs[k - 1]) && cjk(cs[k + 1]) ? '' : ' ';
+        else s += c;
+      }
+      return s;
+    };
+    return {
+      before: piece(Math.max(0, i - lim), i),
+      after: piece(i, Math.min(cs.length, i + lim)),
+      vertical: verticalAt(rects, i),
+      index: i,
+    };
+  }
+
   /** 入力（ページラベルか通し番号）からページ（0 始まり。無ければ -1）。ラベルが先（プレビューと同じ） */
   function resolvePage(input, labels, n) {
     const q = String(input || '').trim();
@@ -199,7 +226,7 @@ const PdfCore = (() => {
   function safeUrl(u) { return /^(https?:\/\/|mailto:)/i.test(String(u || '').trim()); }
 
   return {
-    chars, rangeRects, verticalAt, charAt, nearestChar, caretAt, ordered, rangeText, textAtPoint,
+    chars, rangeRects, verticalAt, charAt, nearestChar, caretAt, ordered, rangeText, textAtPoint, hoverAt,
     resolvePage, pageLabel, flattenOutline, currentOutline, toCss, fromCss, contains, safeUrl,
   };
 })();
