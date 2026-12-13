@@ -2531,6 +2531,59 @@ function startEpub() {
       }
       report('epub_scrolltest ' + JSON.stringify({ before, after, back: dbg.back ? { c: E.c, p: E.p } : null, chapters: [...seen], views: E.views.length, check: visibleCheck() }));
     }
+    if (dbg.wheeltest) {
+      // 確認用（S11a。R-065）: 全ての並べ方（単ページ・見開き・連続スクロール。固定レイアウトの本も）で、合成の DOM の
+      // WheelEvent（トラックパッドの慣性つきのスワイプ・マウスの目盛り）を本文に送り、下へで次・上へで前に進むかを
+      // 確かめる。OS の合成の操作は送らない
+      const out = {};
+      const send = async (seq, notch) => {
+        for (const d of seq) {
+          const v = shown[0] && shown[0].v;
+          const target = v && v.doc ? (v.doc.body || v.doc.documentElement) : stage;
+          const W = (target.ownerDocument && target.ownerDocument.defaultView || window).WheelEvent;
+          const init = { deltaY: d, deltaMode: 0, bubbles: true, cancelable: true };
+          if (notch) init.wheelDeltaY = -120 * Math.sign(d);
+          target.dispatchEvent(new W('wheel', init));
+          await sleep(notch ? 150 : 16);
+        }
+        await sleep(400);
+      };
+      const swipe = (peak, sign) => {
+        const a = [];
+        for (let i = 1; i <= 6; i++) a.push(sign * peak * i / 6);
+        let v = peak;
+        for (let i = 0; i < 90; i++) { v *= 0.93; if (v < 0.5) break; a.push(sign * v); }
+        return a;
+      };
+      const at = () => E.c * 10000 + E.p;
+      const lays = E.fixed ? ['single', 'spread'] : ['single', 'spread', 'continuous'];
+      try {
+        for (const lay of lays) {
+          await setBookSettings({ layout: lay });
+          await sleep(900);
+          if (lay === 'continuous') {
+            const p0 = getPos();
+            await send(swipe(30, 1));
+            const p1 = getPos();
+            await send(swipe(30, -1));
+            out.continuous = { from: Math.round(p0), to: Math.round(p1), back: Math.round(getPos()), ok: p1 > p0 + 50 && getPos() < p1 - 50 };
+            continue;
+          }
+          if (at() === 0) { step(1); await sleep(500); } // 最初のページだと戻れないので 1 つ進めておく
+          const a = at();
+          await send(swipe(30, 1)); const b = at();
+          await send(swipe(30, -1)); const c = at();
+          // マウスの 2 目盛り（短い本の終わりで止まらないように 2 つ）で進み、2 目盛りで戻る
+          await send([4, 4], true); const d = at();
+          await send([-4, -4], true); const e = at();
+          out[lay] = { spread: E.geom.spread, a, b, c, notch2: d, notchBack: e, ok: b > a && c === a && d > c && e === c };
+        }
+      } catch (err) {
+        out.error = { ok: false, message: String(err) };
+      }
+      out.ok = Object.values(out).every((v) => v && v.ok);
+      report(`epub_wheeltest fixed=${E.fixed} wm=${E.settings.writing_mode} dir=${E.settings.direction} ` + JSON.stringify(out));
+    }
     if (dbg.uitest) {
       // 確認用（S8a）: 画面の中の関数を合成の DOM のイベントで動かし、結果を 1 行ずつ出す（OS の合成の操作は送らない）
       const out = {};

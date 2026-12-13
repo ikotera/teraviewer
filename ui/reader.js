@@ -1023,12 +1023,52 @@ function startViewer() {
     if (pinch) zoomBy(e.scale, [pinch.x, pinch.y]);
     pinch = null;
   });
-  scroller.addEventListener('wheel', (e) => {
-    if (!e.ctrlKey) return;
+  // ホイール・トラックパッド（S11a。R-065。量の扱いは ui/wheel.js）:
+  // - ⌃＋ホイール（Chromium 系のピンチ）: 拡大縮小
+  // - 連続スクロール: 何もしない（WebKit の既定のスクロール）
+  // - 単ページ・見開き: 下へ（上へ）で次（前）のページ。開きの向き（右開き）に関係なく下が次。ページが窓より大きい
+  //   （拡大・幅に合わせる）ときは、まずページの中をスクロールし、端に着いてからさらに回すとめくる（プレビューと同じ）。
+  //   トラックパッドの 1 回のスワイプ（慣性を含む）で 1 ページだけ。横のスワイプは横の向きで（右開きは逆向き）
+  const wheelPager = TvWheel.createEdgePager();
+  let wheelLast = -1e9;
+  function canScrollToward(horizontal, d) {
+    if (horizontal) {
+      const max = scroller.scrollWidth - scroller.clientWidth;
+      return d > 0 ? scroller.scrollLeft < max - 1 : scroller.scrollLeft > 1;
+    }
+    const max = scroller.scrollHeight - scroller.clientHeight;
+    return d > 0 ? scroller.scrollTop < max - 1 : scroller.scrollTop > 1;
+  }
+  function onWheel(e) {
+    if (e.ctrlKey) {
+      e.preventDefault();
+      const r = scroller.getBoundingClientRect();
+      zoomBy(Math.exp(-e.deltaY * 0.01), [e.clientX - r.left, e.clientY - r.top]);
+      return;
+    }
+    if (!S.L || isCont() || e.metaKey) return;
+    const now = performance.now();
+    const since = now - wheelLast;
+    wheelLast = now;
+    const notch = TvWheel.isNotch(e, since);
+    const { dx, dy } = TvWheel.normalize(e, scroller.clientHeight);
+    const { delta, horizontal } = TvWheel.pagerDelta(dx, dy, S.settings.direction === 'rtl');
+    // スクロールの向き（画面の座標）。横は deltaX の向きそのもの（右開きでもスクロールは画面の向き）
+    const r = wheelPager.feed(delta, now, notch, canScrollToward(horizontal, horizontal ? dx : dy));
+    if (r === 'scroll') return; // 既定のスクロールに任せる
     e.preventDefault();
-    const r = scroller.getBoundingClientRect();
-    zoomBy(Math.exp(-e.deltaY * 0.01), [e.clientX - r.left, e.clientY - r.top]);
-  }, { passive: false });
+    if (!r) return;
+    const before = S.si;
+    step(r);
+    if (S.si === before) return;
+    // 戻ったときは前のページの終わり（下端・読み終わりの側）から読む（プレビューと同じ）
+    if (r < 0) {
+      if (horizontal) scroller.scrollLeft = S.settings.direction === 'rtl' ? 0 : scroller.scrollWidth;
+      else scroller.scrollTop = scroller.scrollHeight;
+    }
+    report(`reader_wheel step=${r} si=${S.si} page=${S.page}${notch ? ' notch=1' : ''}`);
+  }
+  scroller.addEventListener('wheel', onWheel, { passive: false });
 
   // 拡大中のドラッグでの移動。動かさずに離したら、窓の左右のクリックでめくる
   let drag = null;
@@ -1441,6 +1481,95 @@ function startViewer() {
     report('reader_uitest ' + JSON.stringify(out));
   }
 
+  // 画面の中の確認（S11a。R-065。TERAVIEWER_READER=wheeltest=1）: 合成の DOM の WheelEvent を #scroller に送り、
+  // 全ての並べ方（単ページ・見開き・窓いっぱい・幅に合わせた拡大・連続スクロール）でページが進む・戻るかを確かめる。
+  // 合成のイベントでは WebKit はスクロールしないので、preventDefault されなかったときは既定の動き（スクロール）を
+  // ここで同じように行う。OS の合成の操作は送らない
+  async function wheelTest() {
+    const out = {};
+    const settle = async (ms) => {
+      const t0 = performance.now();
+      while (S.pending && performance.now() - t0 < 5000) await sleep(30);
+      await sleep(ms || 80);
+    };
+    // トラックパッドの 1 回のスワイプ（指の動き 6 回 → 慣性。ui/wheel.js の試験と同じ形）
+    const swipe = (peak, sign) => {
+      const a = [];
+      for (let i = 1; i <= 6; i++) a.push(sign * peak * i / 6);
+      let v = peak;
+      for (let i = 0; i < 120; i++) { v *= 0.93; if (v < 0.5) break; a.push(sign * v); }
+      return a;
+    };
+    let prevented = 0, passed = 0;
+    const send = async (seq, opt) => {
+      opt = opt || {};
+      for (const d of seq) {
+        const init = { deltaMode: 0, bubbles: true, cancelable: true, clientX: 300, clientY: 300 };
+        if (opt.x) init.deltaX = d; else init.deltaY = d;
+        if (opt.notch) { if (opt.x) init.wheelDeltaX = -120 * Math.sign(d); else init.wheelDeltaY = -120 * Math.sign(d); }
+        const ev = new WheelEvent('wheel', init);
+        scroller.dispatchEvent(ev);
+        if (ev.defaultPrevented) prevented++;
+        else { passed++; if (opt.x) scroller.scrollLeft += d; else scroller.scrollTop += d; }
+        await sleep(opt.dt || 16);
+      }
+      await sleep(250); // 指を離して止まる（gap 180 ms より長く）
+      await settle(60);
+    };
+    const pos = () => ({ si: S.si, page: S.page, top: Math.round(scroller.scrollTop), max: Math.round(scroller.scrollHeight - scroller.clientHeight) });
+    const rtl = S.settings.direction === 'rtl';
+    try {
+      for (const layout of ['single', 'spread']) {
+        await setSettings({ layout }); await settle(300);
+        setZoom('fit', 1, null, { keepFill: true }); await settle(150);
+        goPage(2); await settle(200);
+        // 1. ページが窓に収まる（全体を表示・見開きの窓いっぱい）: 1 回のスワイプで 1 組進み、上へで戻る
+        const a = pos();
+        await send(swipe(30, 1)); const b = pos();
+        await send(swipe(30, -1)); const c = pos();
+        out[layout + 'Fit'] = { a: a.si, b: b.si, c: c.si, filled: isFilled(), ok: b.si === a.si + 1 && c.si === a.si };
+        report(`reader_wheeltest_step ${layout}Fit ${JSON.stringify(out[layout + 'Fit'])}`);
+        // 2. マウスの目盛り（3 目盛り・150 ms ごと）で 3 組
+        const n0 = S.si;
+        await send([4, 4, 4], { notch: true, dt: 150 });
+        out[layout + 'Notch'] = { from: n0, to: S.si, ok: S.si === n0 + 3 };
+        await send([-4, -4, -4], { notch: true, dt: 150 });
+        // 3. 横のスワイプ: 左開きは右へ（deltaX 正）で次、右開きは左へで次
+        const h0 = S.si;
+        await send(swipe(30, rtl ? -1 : 1), { x: true });
+        out[layout + 'Horizontal'] = { from: h0, to: S.si, rtl, ok: S.si === h0 + 1 };
+        await send(swipe(30, rtl ? 1 : -1), { x: true });
+      }
+      // 4. 幅に合わせた拡大（ページが窓より縦に大きい）: スクロールしてから、端でさらに回すと次のページ
+      await setSettings({ layout: 'single' }); await settle(300);
+      setZoom('width', 1); await settle(300);
+      goPage(2); await settle(200);
+      scroller.scrollTop = 0; await sleep(50);
+      const z0 = pos();
+      const trace = [];
+      let swipes = 0;
+      while (swipes < 12 && S.si === z0.si) { await send(swipe(30, 1)); swipes++; trace.push(pos().top); }
+      report(`reader_wheeltest_step zoom ${JSON.stringify(trace)}`);
+      const z1 = pos();
+      // めくった直後: 次のページの上端（慣性で勝手にスクロールしない）
+      out.zoomEdge = { from: z0, to: z1, swipes, scrolledFirst: trace.length > 1 && trace[0] > 0, overflow: z0.max > 0,
+        ok: z0.max > 0 && z1.si === z0.si + 1 && z1.top === 0 && trace.length > 1 && trace[0] > 0 };
+      // 上へ: 上端でさらに回すと前のページの下端へ
+      await send(swipe(30, -1)); const z2 = pos();
+      out.zoomBack = { to: z2, ok: z2.si === z0.si && z2.top >= z2.max - 1 && z2.max > 0 };
+      setZoom('fit', 1, null, { keepFill: true }); await settle(150);
+      // 5. 連続スクロール: ホイールは既定のスクロールのまま（ページ送りの処理は preventDefault しない）
+      await setSettings({ layout: 'continuous' }); await settle(400);
+      const p0 = prevented, q0 = passed, t0 = scroller.scrollTop;
+      await send(swipe(30, 1));
+      out.continuous = { prevented: prevented - p0, passed: passed - q0, scrolled: Math.round(scroller.scrollTop - t0), ok: prevented === p0 && scroller.scrollTop > t0 };
+    } catch (e) {
+      out.error = { ok: false, message: String(e) + ' ' + (e && e.stack) };
+    }
+    out.ok = Object.values(out).every((v) => v && v.ok);
+    report('reader_wheeltest ' + JSON.stringify(out));
+  }
+
   // 画面の中の確認（S9。TERAVIEWER_READER=adjtest=1）: スライダーの input・change を画面の中で送り、Rust が補正した
   // 画像に入れ替わるか・保存されるか・リセットで戻るかを確かめる（OS の合成の操作は送らない）
   async function adjTest() {
@@ -1543,6 +1672,7 @@ function startViewer() {
     if (env.snapshot_steps) for (let i = 0; i < env.snapshot_steps; i++) step(1);
     if (RX.shift) { const k = Number(RX.shift) || 0; for (let i = 0; i < Math.abs(k); i++) await stepOne(k > 0 ? 1 : -1); }
     if (RX.uitest) await uiTest();
+    if (RX.wheeltest) await wheelTest();
     if (env.snapshot_delay_ms != null && TV.env.snapshot_delay_ms > 0 && TV.env.measure) {
       // 確認用（TERAVIEWER_SNAPSHOT）: 描き終わるのを待って撮る。Rust が env の撮る先を持つ
       const t0 = performance.now();

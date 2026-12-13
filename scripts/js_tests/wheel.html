@@ -1,7 +1,7 @@
 <!doctype html>
 <html><head><meta charset="utf-8"><title>wheel の試験</title></head>
 <body>
-<!-- ui/wheel.js の純粋な関数の試験（S8a。R-046・R-053）。scripts/run_js_tests.py が画面に出さない WKWebView で開く -->
+<!-- ui/wheel.js の純粋な関数の試験（S8a。R-046・R-053。S11a。R-065）。scripts/run_js_tests.py が画面に出さない WKWebView で開く -->
 <script src="../../ui/wheel.js"></script>
 <script>
 'use strict';
@@ -75,6 +75,73 @@ function run() {
     let m = 0;
     for (let i = 0; i < 6; i++) m += Math.abs(g.feed(4, 2000 + i * 30, true));
     ok(m >= 2 && m <= 3, '速く回した 6 目盛り（30 ms ごと）は 90 ms に 1 ページ', m);
+  }
+
+  // ---------------------------------------------------------------- 画像・PDF のページ送り（S11a。R-065）
+  // ページ（スクロールの位置 pos・最大 max）の模型に量を流す。'scroll' なら既定のスクロールと同じく pos を動かし、
+  // めくったら次のページの上端（戻ったら下端）へ
+  function page(max) { return { pos: 0, max, flips: [], scrolls: 0, scrollAfterFlip: 0, page: 0 }; }
+  function feedPage(g, P, seq, t0, dt, notch) {
+    let t = t0, flippedNow = false;
+    for (const d of seq) {
+      const can = d > 0 ? P.pos < P.max - 1 : P.pos > 1;
+      const r = g.feed(d, t, !!notch, can);
+      if (r === 'scroll') { P.scrolls++; if (flippedNow) P.scrollAfterFlip++; P.pos = Math.max(0, Math.min(P.max, P.pos + d)); }
+      else if (r) { P.flips.push({ r, t }); P.page += r; P.pos = r > 0 ? 0 : P.max; flippedNow = true; }
+      t += dt;
+    }
+    return t;
+  }
+  {
+    // ページが窓に収まる（canScroll は常に false）: createPager と同じ
+    const g = TvWheel.createEdgePager(), P = page(0);
+    let t = feedPage(g, P, swipe(30, 6, 120, 1), 0, 16);
+    eq(P.flips.length, 1, '端: 収まるページは 1 回のスワイプ（慣性つき）で 1 ページだけ');
+    t = feedPage(g, P, swipe(30, 6, 120, 1), t + 400, 16);
+    eq(P.page, 2, '端: 間を空けた 2 回のスワイプは 2 ページ');
+    feedPage(g, P, swipe(30, 6, 120, -1), t + 400, 16);
+    eq(P.page, 1, '端: 上へのスワイプで戻る');
+    const g2 = TvWheel.createEdgePager(), P2 = page(0);
+    for (let i = 0; i < 5; i++) feedPage(g2, P2, [4], i * 150, 16, true);
+    eq(P2.page, 5, '端: 収まるページはマウスの 1 目盛りで 1 ページ');
+  }
+  {
+    // ページが窓より大きい（max 900）: まずスクロールし、端に着いた動きの続きではめくらず、次の動きでめくる
+    const g = TvWheel.createEdgePager(), P = page(900);
+    let t = feedPage(g, P, swipe(30, 6, 120, 1), 0, 16);
+    ok(P.flips.length === 0 && P.pos > 0, '端: 最初のスワイプはページの中をスクロールする', P);
+    const posAfter = [];
+    let n = 0;
+    while (P.page === 0 && n < 10) { t = feedPage(g, P, swipe(30, 6, 120, 1), t + 300, 16); posAfter.push(P.pos); n++; }
+    eq(P.flips.length, 1, '端: 端に着いてからさらに回すと 1 ページだけめくる');
+    ok(n >= 2 && posAfter[n - 2] >= 899, '端: 端に着いたスワイプではめくらず、次のスワイプでめくる', posAfter);
+    eq(P.scrollAfterFlip, 0, '端: めくった後の慣性で次のページをスクロールしない');
+    eq(P.pos, 0, '端: めくると次のページの上端');
+    // 上へ: スクロールして上端へ戻り、上端でさらに回すと前のページ（の下端）
+    let m = 0;
+    while (P.page === 1 && m < 10) { t = feedPage(g, P, swipe(30, 6, 120, -1), t + 300, 16); m++; }
+    ok(P.page === 0 && P.pos === 900, '端: 上端でさらに上へ回すと前のページの下端', P);
+  }
+  {
+    // 指を加速させながら端に着いても、同じ動きのうちにはめくらない
+    const g = TvWheel.createEdgePager(), P = page(30);
+    feedPage(g, P, swipe(40, 8, 150, 1), 0, 16);
+    ok(P.flips.length === 0 && P.pos === 30, '端: 加速しながら端に着いた動きではめくらない', P);
+  }
+  {
+    // 端で慣性が流れている間の新しい一押しはめくる
+    const g = TvWheel.createEdgePager(), P = page(200);
+    const s1 = swipe(30, 6, 40, 1); // 端に着いて慣性の途中まで
+    const t = feedPage(g, P, s1, 0, 16);
+    eq(P.flips.length, 0, '端: 端に着いた慣性ではめくらない');
+    feedPage(g, P, [6, 12, 20, 28, 34, 34, 30], t, 16);
+    eq(P.flips.length, 1, '端: 慣性の途中の新しい一押しでめくる');
+  }
+  {
+    // マウスの目盛り: スクロールできる間はスクロール、端では 1 目盛りで 1 ページ
+    const g = TvWheel.createEdgePager(), P = page(300);
+    for (let i = 0; i < 4; i++) feedPage(g, P, [100], i * 150, 16, true);
+    ok(P.scrolls === 3 && P.flips.length === 1 && P.page === 1 && P.pos === 0, '端: 目盛りはスクロールしてから端で 1 ページ', P);
   }
 
   // ---------------------------------------------------------------- ⌘＋ホイールの文字の大きさ（R-053）
