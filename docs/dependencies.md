@@ -2,6 +2,8 @@
 
 PLAN.md から移した（2026-12-09、PLAN.md が 60 KB を超えたため。workflow.md の E）。今後の追記もこのファイルに行う。
 
+依存・PDFium・`ui/` を変えたときは、同梱条件を確認し、`scripts/fetch_pdfium.sh && python3 scripts/gen_third_party_notices.py` で [表記](../THIRD_PARTY_NOTICES.md) を更新する（上流の許諾原文を取得するため通信が必要。`--check` で再生成結果と照合）。
+
 | 対象 | 流用元・方針 |
 |---|---|
 | zip | **採用（S1）** `zip` 9.9.0（MIT）。`default-features = false` に `deflate-flate2-zlib-rs`（Deflate の読み書き。flate2＋zlib-rs、純 Rust）だけを足した。理由: 漫画の zip は無圧縮か Deflate がほとんどで、AES・bzip2・LZMA・zstd 等の既定の機能は要らない。中央ディレクトリと必要な項目だけを `Read + Seek` で読むので、1 GB の zip も 2 ms で開ける（§11.2） |

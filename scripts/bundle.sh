@@ -41,21 +41,27 @@ if [[ $install == 1 && $skip_tests == 0 ]]; then
   cargo test -j "$JOBS" --quiet -p "$GUI_CRATE"
 fi
 
+PDFIUM=vendor/pdfium
+NOTICES=THIRD_PARTY_NOTICES.md
+scripts/fetch_pdfium.sh
+for license in "$NOTICES" "$PDFIUM/LICENSE" "$PDFIUM/licenses/pdfium.txt"; do
+  [[ -s $license ]] || { echo "ライセンス表記が無い: $license" >&2; exit 1; }
+done
+
 echo "==> $NAME $VERSION をビルド（リリース）"
-cargo build -j "$JOBS" --release -p "$GUI_CRATE"
+cargo build -j "$JOBS" --locked --release -p "$GUI_CRATE"
 BIN=target/release/$NAME
 [[ -x $BIN ]] || { echo "実行ファイルが無い: $BIN" >&2; exit 1; }
-
-PDFIUM=vendor/pdfium/lib/libpdfium.dylib
-[[ -f $PDFIUM ]] || scripts/fetch_pdfium.sh
 
 echo "==> $APP を作る"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Frameworks"
 cp "$BIN" "$APP/Contents/MacOS/$NAME"
-# PDFium（tv-pdf は実行ファイルの ../Frameworks/libpdfium.dylib を探す）とその許諾書
-cp "$PDFIUM" "$APP/Contents/Frameworks/libpdfium.dylib"
-[[ -f vendor/pdfium/LICENSE ]] && cp vendor/pdfium/LICENSE "$APP/Contents/Resources/PDFium-LICENSE.txt"
+# PDFium と配布物付属の許諾原文は一式を同梱し、表記を置いてから署名する。
+cp "$PDFIUM/lib/libpdfium.dylib" "$APP/Contents/Frameworks/libpdfium.dylib"
+cp "$NOTICES" "$APP/Contents/Resources/"
+cp "$PDFIUM/LICENSE" "$APP/Contents/Resources/PDFium-LICENSE.txt"
+cp -R "$PDFIUM/licenses" "$APP/Contents/Resources/PDFium-Licenses"
 
 # アイコン: scripts/make_icon.swift で描いた PNG から icns を作る
 work=$(mktemp -d)

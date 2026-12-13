@@ -22,8 +22,9 @@
 //! - `TV_SMB_TEST_WRITE=1`: 同期ファイル（`.teraviewer/sync/<端末 ID>.json`）を書く試験もする。
 //! - `TV_SMB_TEST_DATA`: ライブラリのデータの場所（スクラッチ。本物の Application Support には書かない）。
 //!
-//! 本物の NAS（利用者の手順。docs/steps/S10.md）: `TV_SMB_TEST_URL=smb://<ユーザー>@nas.example/share/test` と
-//! パスワードのファイルだけを渡す（`TV_SMB_TEST_LOCAL_DIR`・`TV_SMB_TEST_SERVER_DIR` は付けない）。
+//! 本物の NAS（利用者の手順。docs/steps/S10.md）: `TV_SMB_TEST_URL` にユーザー名付きの実際の検証用 URL を設定し、
+//! `TV_SMB_TEST_PASSWORD_FILE` にパスワードのファイルを渡す。`smb://nas.example/share/test` は架空例。
+//! `TV_SMB_TEST_LOCAL_DIR`・`TV_SMB_TEST_SERVER_DIR` は付けない。
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
 use std::io::{Cursor, Write};

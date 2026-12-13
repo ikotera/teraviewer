@@ -226,12 +226,12 @@ mod tests {
 
     #[test]
     fn parses_and_prints_the_canonical_form() -> Result<()> {
-        let u = SmbUrl::parse("smb://nas.example/share/test")?;
-        assert_eq!(u.host, "nas.example");
+        let u = SmbUrl::parse("smb://192.0.2.10/share/test")?;
+        assert_eq!(u.host, "192.0.2.10");
         assert_eq!((u.port, u.user.as_deref()), (445, None));
         assert_eq!((u.share.as_str(), u.share_path().as_str()), ("share", "test"));
-        assert_eq!(u.to_string(), "smb://nas.example/share/test");
-        assert_eq!(u.addr(), "nas.example:445");
+        assert_eq!(u.to_string(), "smb://192.0.2.10/share/test");
+        assert_eq!(u.addr(), "192.0.2.10:445");
         assert_eq!(u.account(), None);
         assert_eq!(u.display_name(), "test");
 
